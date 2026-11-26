@@ -154,6 +154,18 @@
 
   htmx.createEventSource = (url) => new VisibleEventSource(url);
 
+  function closeThread() {
+    document.getElementById("thread").replaceChildren();
+    document.body.classList.remove("thread-open");
+  }
+
+  // 열어 둔 쓰레드의 원글이 지워지면 패널을 닫는다.
+  document.body.addEventListener("htmx:sseBeforeMessage", (event) => {
+    if (!event.detail.type.startsWith("root-") || event.detail.data.includes("thread-root")) return;
+    event.preventDefault();
+    closeThread();
+  });
+
   // 다시 연결하는 사이에 같은 글이 두 번 들어오지 않게 한다.
   document.body.addEventListener("htmx:sseBeforeMessage", (event) => {
     const found = /id="((?:post|flow-row)-\d+)"/.exec(event.detail.data);
@@ -171,7 +183,12 @@
     if (found && document.getElementById(`post-${found[1]}`)) event.detail.shouldSwap = false;
   });
 
-  document.body.addEventListener("htmx:responseError", (event) => showToast(errorText(event.detail.xhr)));
+  document.body.addEventListener("htmx:responseError", (event) => {
+    // 놓친 사이 원글이 지워져 쓰레드를 다시 불러오지 못하면 패널을 닫는다.
+    const target = event.detail.target;
+    if (event.detail.xhr.status === 404 && target && target.id === "thread") closeThread();
+    showToast(errorText(event.detail.xhr));
+  });
   document.body.addEventListener("htmx:sendError", () => showToast("서버에 연결하지 못했습니다."));
 
   document.body.addEventListener("htmx:afterRequest", (event) => {
@@ -270,10 +287,7 @@
   });
 
   document.body.addEventListener("click", (event) => {
-    if (event.target.matches(".js-close-thread")) {
-      document.getElementById("thread").replaceChildren();
-      document.body.classList.remove("thread-open");
-    }
+    if (event.target.matches(".js-close-thread")) closeThread();
   });
 
   // 첨부: 파일 고르기, 끌어 놓기, 캡처 붙여넣기, 사진 찍기를 모두 name=files 입력 하나에 모은다.

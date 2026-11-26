@@ -63,6 +63,30 @@ def test_write_only_user_receives_nothing_about_others_posts(space) -> None:
     assert deliver("updated", channel, post, owner, writer) == []
 
 
+def test_deleted_post_is_removed_from_open_screens(space) -> None:
+    owner, channel = space
+    reader = add_user("reader")
+    grant(channel, reader, **FULL)
+    author = browser(owner)
+    post = created(author, channel)
+    author.post(f"/posts/{post}/delete")
+    messages = deliver("updated", channel, post, owner, reader)
+    assert [name for name, _ in messages] == [f"post-{post}", f"root-{post}"]
+    assert all("비밀내용" not in html and "post-" not in html for _, html in messages)
+    # 브라우저는 data가 빈 SSE 이벤트를 버리므로 내용이 있어야 한다.
+    assert "data: <!--" in format_event(*messages[0])
+
+
+def test_deleted_reply_is_removed_and_parent_count_updates(space) -> None:
+    owner, channel = space
+    author = browser(owner)
+    parent = created(author, channel)
+    child = post_id(author.post(f"/posts/{parent}/replies", data={"body": "답글"}))
+    author.post(f"/posts/{child}/delete")
+    messages = deliver("updated", channel, child, owner, owner)
+    assert [name for name, _ in messages] == [f"post-{child}", f"post-{parent}"]
+
+
 def test_pins_event_filters_for_write_only_user(space) -> None:
     owner, channel = space
     writer = add_user("writer")

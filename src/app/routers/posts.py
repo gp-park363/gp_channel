@@ -47,7 +47,14 @@ from app.services.permissions import (
     can_write_reply,
     document_users,
 )
-from app.services.post_views import EMOJIS, build_views, can_view_any, pinned_views, timeline_posts
+from app.services.post_views import (
+    EMOJIS,
+    REMOVED_HTML,
+    build_views,
+    can_view_any,
+    pinned_views,
+    timeline_posts,
+)
 from app.services.realtime import Event, publish, publish_counts
 from app.services.storage import mime_for, put_file
 
@@ -214,17 +221,23 @@ async def create_post(
 @router.get("/posts/{post_id}/thread", response_class=HTMLResponse)
 async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
     post, parent, channel, access = await post_context(session, authz, post_id)
-    if parent is not None or not can_view_replies(access, post, authz.user.id):
+    if (
+        parent is not None
+        or post.deleted_at is not None
+        or not can_view_replies(access, post, authz.user.id)
+    ):
         raise not_found()
     replies = await session.scalars(
-        select(Post).where(Post.parent_post_id == post.id).order_by(Post.id)
+        select(Post)
+        .where(Post.parent_post_id == post.id, Post.deleted_at.is_(None))
+        .order_by(Post.id)
     )
     (root,) = await build_views(session, [post], authz, channel, access)
     return fragment(
         "partials/thread.html",
         root=root,
         views=await build_views(session, list(replies), authz, channel, access, post),
-        can_reply=can_write_reply(access, post, authz.user.id) and post.deleted_at is None,
+        can_reply=can_write_reply(access, post, authz.user.id),
     )
 
 
@@ -278,6 +291,8 @@ async def post_page(
 ) -> Response:
     """글 하나만 보는 화면. 검색 결과와 문서 보기가 쓴다. 답글은 원글로 보낸다."""
     post, parent, channel, access = await post_context(session, authz, post_id)
+    if parent is None and post.deleted_at is not None:
+        raise not_found()
     if parent is not None:
         return RedirectResponse(f"/posts/{parent.id}#post-{post.id}", status.HTTP_303_SEE_OTHER)
     if channel.type == "approval":
@@ -555,7 +570,7 @@ async def delete_post(post_id: int, session: SessionDep, authz: AuthzDep) -> HTM
     if was_pinned:
         await publish(session, Event("pins", channel.id, post.id, authz.user.id))
     await session.commit()
-    return await card(session, authz, post, parent, channel, access)
+    return HTMLResponse(REMOVED_HTML)
 
 
 @router.post("/posts/{post_id}/reactions", response_class=HTMLResponse)

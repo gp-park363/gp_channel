@@ -20,7 +20,7 @@ from app.services.flow_views import flow_todo_count, rows_for, stalled_flows
 from app.services.mentions import pending_acks
 from app.services.navigation import build_navigation, unread_payload
 from app.services.permissions import Authorizer, can_view_replies
-from app.services.post_views import build_views, can_view_any, pinned_views
+from app.services.post_views import REMOVED_HTML, build_views, can_view_any, pinned_views
 from app.services.realtime import Event
 
 Message = tuple[str, str]
@@ -114,7 +114,12 @@ async def messages_for(event: Event, user_id: int) -> list[Message] | None:
         messages: list[Message] = []
         if channel.type == "flow":
             messages += await flow_row_messages(session, event, channel, parent or post)
-        if event.kind == "updated":
+        if view.is_deleted:
+            # 지운 글은 화면에서 뺀다. 원글이면 열린 쓰레드도 브라우저가 닫는다.
+            messages.append((f"post-{post.id}", REMOVED_HTML))
+            if parent is None:
+                messages.append((f"root-{post.id}", REMOVED_HTML))
+        elif event.kind == "updated":
             messages.append((f"post-{post.id}", card))
             if parent is None and can_view_replies(access, post, user_id):
                 root = render_text("partials/thread_root.html", root=view)

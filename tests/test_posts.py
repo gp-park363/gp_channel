@@ -143,14 +143,16 @@ def test_admin_cannot_delete_others_post_without_being_author(space) -> None:
     assert browser(admin).post(f"/posts/{created}/delete").status_code == 403
 
 
-def test_deleted_post_leaves_placeholder_keeps_body_and_audit(space) -> None:
+def test_deleted_post_is_hidden_but_keeps_body_and_audit(space) -> None:
     owner, channel = space
     signed_in = browser(owner)
     created = write(signed_in, channel, "지울내용")
     response = signed_in.post(f"/posts/{created}/delete")
-    assert "삭제된 글" in response.text and "지울내용" not in response.text
+    assert response.status_code == 200 and f'id="post-{created}"' not in response.text
     page = signed_in.get(f"/channels/{channel.id}").text
-    assert "삭제된 글" in page and "지울내용" not in page
+    assert f'id="post-{created}"' not in page and "삭제된 글" not in page
+    assert signed_in.get(f"/posts/{created}").status_code == 404
+    assert signed_in.get(f"/posts/{created}/thread").status_code == 404
 
     stored = load_post(created)
     assert stored.body_md == "지울내용" and stored.deleted_by == owner.id
@@ -172,6 +174,8 @@ def test_post_with_live_reply_cannot_be_deleted_until_reply_author_deletes(space
     child = reply(other, created)
     assert author.post(f"/posts/{created}/delete").status_code == 409
     assert other.post(f"/posts/{child}/delete").status_code == 200
+    thread = author.get(f"/posts/{created}/thread").text
+    assert f'id="post-{child}"' not in thread and "삭제된 글" not in thread
     assert author.post(f"/posts/{created}/delete").status_code == 200
 
 

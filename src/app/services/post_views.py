@@ -23,6 +23,9 @@ from app.services.work import WorkView, work_views
 
 EMOJIS = ("👍", "❤️", "😄", "🎉", "👀", "✅")
 PAGE_SIZE = 50
+# 지운 글의 카드 자리에 넣는다. outerHTML 교체로 카드가 사라진다.
+# SSE는 빈 data를 보내지 않으므로 내용이 있는 주석을 쓴다.
+REMOVED_HTML = "<!-- removed -->"
 
 
 @dataclass
@@ -258,6 +261,7 @@ async def timeline_posts(
     query = select(Post).where(
         Post.channel_id == channel.id,
         Post.parent_post_id.is_(None),
+        Post.deleted_at.is_(None),
         or_(Post.is_draft.is_(False), Post.author_id == user_id),
     )
     if not access.read:
