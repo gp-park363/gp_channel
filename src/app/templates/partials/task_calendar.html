@@ -1,0 +1,35 @@
+<div class="calendar" id="task-calendar">
+  <div class="row calendar-head">
+    <button type="button" hx-get="/channels/{{ channel.id }}/calendar?month={{ calendar.previous }}" hx-target="#task-box" hx-swap="innerHTML" aria-label="이전 달">‹</button>
+    <h3>{{ calendar.title }}</h3>
+    <button type="button" hx-get="/channels/{{ channel.id }}/calendar?month={{ calendar.following }}" hx-target="#task-box" hx-swap="innerHTML" aria-label="다음 달">›</button>
+    <button type="button" class="link" hx-get="/channels/{{ channel.id }}/calendar" hx-target="#task-box" hx-swap="innerHTML">오늘</button>
+  </div>
+  <table class="calendar-grid">
+    <thead><tr>{% for name in "일월화수목금토" %}<th scope="col">{{ name }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for week in calendar.weeks %}
+      <tr>
+        {% for day in week %}
+        <td class="{% if not day.in_month %}is-other{% endif %}{% if day.is_today %} is-today{% endif %}">
+          <button type="button" class="calendar-day" hx-get="/channels/{{ channel.id }}/calendar/day?date={{ day.day.isoformat() }}" hx-target="#task-day" hx-swap="innerHTML" aria-label="{{ day.day.month }}월 {{ day.day.day }}일 보기">{{ day.day.day }}</button>
+          {% for item in day.shown %}
+          <a class="calendar-item {{ item.kind }}{% if not item.starts_here %} continues{% endif %}{% if item.done %} is-done{% endif %}" href="/tasks/{{ item.post_id }}" title="{{ item.label }} · {{ item.title }}">{% if item.kind == "task" %}• {% endif %}{{ item.title }}</a>
+          {% endfor %}
+          {% if day.more %}<button type="button" class="link calendar-more" hx-get="/channels/{{ channel.id }}/calendar/day?date={{ day.day.isoformat() }}" hx-target="#task-day" hx-swap="innerHTML">+{{ day.more }}</button>{% endif %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="calendar-week">
+    <div class="row calendar-head">
+      <button type="button" hx-get="/channels/{{ channel.id }}/calendar?month={{ calendar.previous_week.strftime('%Y-%m') }}&amp;week={{ calendar.previous_week.isoformat() }}" hx-target="#task-box" hx-swap="innerHTML" aria-label="이전 주">‹</button>
+      <h3>{{ calendar.week_start.strftime("%m-%d") }} 주</h3>
+      <button type="button" hx-get="/channels/{{ channel.id }}/calendar?month={{ calendar.next_week.strftime('%Y-%m') }}&amp;week={{ calendar.next_week.isoformat() }}" hx-target="#task-box" hx-swap="innerHTML" aria-label="다음 주">›</button>
+    </div>
+    {% for day in calendar.week %}{% include "partials/task_day.html" %}{% endfor %}
+  </div>
+  <div id="task-day" class="calendar-picked"></div>
+</div>

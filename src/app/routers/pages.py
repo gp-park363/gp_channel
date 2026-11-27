@@ -31,6 +31,7 @@ from app.services.navigation import build_navigation
 from app.services.permissions import ChannelAccess
 from app.services.post_views import build_views, pinned_views, timeline_posts
 from app.services.realtime import publish_counts
+from app.services.task_views import VIEWS, board, calendar, parse_month, pick_view
 from app.services.tasks import task_list
 from app.services.unread import COUNTED_TYPES, mark_read
 
@@ -148,7 +149,9 @@ async def channel_page(
             if channel.type == "doc"
             else [],
             "listing": await flow_list(session, channel, access, authz.user.id) if flows else None,
-            "tasks": await task_list(session, channel, access, authz.user.id) if tasks else None,
+            **(
+                await task_screen(request, session, channel, access, authz.user.id) if tasks else {}
+            ),
         },
     )
 
@@ -169,3 +172,19 @@ async def read_channel(channel_id: int, session: SessionDep, authz: AuthzDep) ->
         await publish_counts(session, {authz.user.id})
         await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+async def task_screen(
+    request: Request, session, channel: Channel, access: ChannelAccess, user_id: int
+) -> dict[str, object]:
+    """할 일·일정 채널은 목록·보드·달력 중 고른 보기 하나를 그린다(9절)."""
+    view = pick_view(request.query_params.get("view"), channel)
+    found: dict[str, object] = {"task_view": view, "task_views": VIEWS, "tasks": None}
+    if view == "board":
+        found["board"] = await board(session, channel, access, user_id, False)
+    elif view == "calendar":
+        month = parse_month(request.query_params.get("month"))
+        found["calendar"] = await calendar(session, channel, access, user_id, month)
+    else:
+        found["tasks"] = await task_list(session, channel, access, user_id)
+    return found

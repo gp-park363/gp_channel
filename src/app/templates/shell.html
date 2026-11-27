@@ -31,7 +31,10 @@
       {% elif channel.type == "flow" %}
       <div id="flow-box">{% include "partials/flow_list.html" %}</div>
       {% elif channel.type == "task" %}
-      <div id="task-box">{% include "partials/task_list.html" %}</div>
+      <nav class="view-switch" aria-label="보기">
+        {% for key, label in task_views.items() %}<a class="chip{% if key == task_view %} mine{% endif %}" href="/channels/{{ channel.id }}?view={{ key }}"{% if key == task_view %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+      </nav>
+      <div id="task-box">{% if task_view == "board" %}{% include "partials/task_board.html" %}{% elif task_view == "calendar" %}{% include "partials/task_calendar.html" %}{% else %}{% include "partials/task_list.html" %}{% endif %}</div>
       {% else %}
       <div id="timeline" sse-swap="ch-{{ channel.id }}" hx-swap="beforeend">
         {% include "partials/post_page.html" %}

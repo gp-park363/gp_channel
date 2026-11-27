@@ -25,6 +25,7 @@ from app.routers.posts import (
 from app.routers.schedule import event_page
 from app.routers.spaces import REFRESH, managed_channel
 from app.services import task_approvals as linking
+from app.services import task_views as views
 from app.services import tasks as engine
 from app.services.approvals import people_rows, search_people
 from app.services.audit import record_audit
@@ -550,6 +551,120 @@ async def save_approval_target(
         is_default=is_default,
         before=before,
         after=sorted(rows),
+    )
+    await session.commit()
+    return Response(headers=REFRESH)
+
+
+# 보드와 달력(9절)
+
+
+@router.get("/channels/{channel_id}/board", response_class=HTMLResponse)
+async def board_view(
+    channel_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    mine: Annotated[bool, Query()] = False,
+) -> HTMLResponse:
+    channel, access = await task_channel(session, authz, channel_id)
+    data = await views.board(session, channel, access, authz.user.id, mine)
+    return fragment("partials/task_board.html", channel=channel, board=data)
+
+
+@router.post("/tasks/{post_id}/move", response_class=HTMLResponse)
+async def move_card(
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    to: Annotated[str, Form(max_length=20)],
+    expected: Annotated[str, Form(alias="from", max_length=20)],
+    note: Note = "",
+    mine: Annotated[bool, Form()] = False,
+) -> HTMLResponse:
+    """보드에서 끌어 놓은 칸을 상태 동작으로 바꿔 처리하고 보드를 다시 그린다."""
+    doc, access = await open_doc(session, authz, post_id, lock=True)
+    action = views.move_action(expected, to)
+    if action is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"{STATUS_LABELS.get(expected, expected)}에서 "
+            f"{STATUS_LABELS.get(to, to)}(으)로는 옮길 수 없습니다.",
+        )
+    try:
+        touched = await engine.change_status(
+            session,
+            doc,
+            authz.user,
+            action,
+            expected,
+            note,
+            is_manager=await authz.is_manager(doc.channel),
+        )
+    except TaskError as error:
+        raise failed(error) from error
+    others = {*touched, *([doc.parent.post_id] if doc.parent else [])}
+    for one in [doc.post.id, *sorted(others - {doc.post.id})]:
+        await publish(session, Event("updated", doc.channel.id, one, authz.user.id))
+    await publish_counts(session, doc.people | {authz.user.id})
+    await session.commit()
+    data = await views.board(
+        session, doc.channel, await authz.access(doc.channel), authz.user.id, mine
+    )
+    return fragment("partials/task_board.html", channel=doc.channel, board=data)
+
+
+@router.get("/channels/{channel_id}/calendar", response_class=HTMLResponse)
+async def calendar_view(
+    channel_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    month: Annotated[str, Query(max_length=7)] = "",
+    week: Annotated[str, Query(max_length=10)] = "",
+) -> HTMLResponse:
+    channel, access = await task_channel(session, authz, channel_id)
+    data = await views.calendar(
+        session, channel, access, authz.user.id, views.parse_month(month), views.parse_day(week)
+    )
+    return fragment("partials/task_calendar.html", channel=channel, calendar=data)
+
+
+@router.get("/channels/{channel_id}/calendar/day", response_class=HTMLResponse)
+async def calendar_day(
+    channel_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    day: Annotated[str, Query(alias="date", max_length=10)],
+) -> HTMLResponse:
+    channel, access = await task_channel(session, authz, channel_id)
+    picked = views.parse_day(day)
+    if picked is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "날짜 형식이 맞지 않습니다.")
+    data = await views.one_day(session, channel, access, authz.user.id, picked)
+    return fragment("partials/task_day.html", channel=channel, day=data)
+
+
+@router.post("/channels/{channel_id}/task/default-view")
+async def save_default_view(
+    channel_id: int,
+    session: SessionDep,
+    user: CurrentUser,
+    view: Annotated[str, Form(max_length=10)],
+) -> Response:
+    channel = await managed_channel(session, channel_id, user)
+    if channel.type != "task":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일·일정 채널이 아닙니다.")
+    if view not in views.VIEWS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "목록, 보드, 달력 중에서 골라 주세요.")
+    before = channel.default_view or "list"
+    channel.default_view = view
+    record_audit(
+        session,
+        actor_id=user.id,
+        action="channel.update",
+        target_type="channel",
+        target_id=channel.id,
+        before={"default_view": before},
+        after={"default_view": view},
     )
     await session.commit()
     return Response(headers=REFRESH)

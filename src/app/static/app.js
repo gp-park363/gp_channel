@@ -885,6 +885,50 @@
   // 워크플로우 설정 편집기(flow-editor.js)도 같은 사람 검색을 쓴다.
   window.baroPeople = { attachPeopleSearch, personText, iconButton, spacer };
 
+  // 할 일 보드: 카드를 다른 칸에 끌어 놓으면 상태를 바꾼다. 되돌리기는 사유를 묻는다.
+  let draggedCard = null;
+  document.body.addEventListener("dragstart", (event) => {
+    const card = event.target.closest && event.target.closest(".board-card[draggable=true]");
+    if (!card) return;
+    draggedCard = card;
+    card.classList.add("dragging");
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", card.dataset.post);
+  });
+  document.body.addEventListener("dragend", () => {
+    if (draggedCard) draggedCard.classList.remove("dragging");
+    document.querySelectorAll(".board-column.drop-here").forEach((column) => column.classList.remove("drop-here"));
+    draggedCard = null;
+  });
+  document.body.addEventListener("dragover", (event) => {
+    const column = draggedCard && event.target.closest(".board-column");
+    if (!column) return;
+    event.preventDefault();
+    document.querySelectorAll(".board-column.drop-here").forEach((other) => { if (other !== column) other.classList.remove("drop-here"); });
+    column.classList.add("drop-here");
+  });
+  document.body.addEventListener("drop", (event) => {
+    const column = draggedCard && event.target.closest(".board-column");
+    if (!column) return;
+    event.preventDefault();
+    const card = draggedCard;
+    const from = card.dataset.status;
+    const to = column.dataset.status;
+    if (from === to) return;
+    let note = "";
+    if (from === "review" && to === "doing") {
+      note = window.prompt("되돌리는 사유를 입력해 주세요.") || "";
+      if (!note.trim()) return;
+    }
+    const board = column.closest(".task-board");
+    htmx.ajax("POST", `/tasks/${card.dataset.post}/move`, {
+      source: column,
+      target: "#task-box",
+      swap: "innerHTML",
+      values: { to, from, note, mine: board.dataset.mine },
+    });
+  });
+
   // 처음 화면과, htmx로 새로 들어온 조각(할 일 목록에서 펼친 하위 할 일 칸 등)의 사람 고르기를 한 번씩 살린다.
   function setupPickers(root) {
     root.querySelectorAll(".people-picker[data-url]:not([data-ready])").forEach((picker) => {

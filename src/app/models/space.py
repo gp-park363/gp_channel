@@ -60,6 +60,8 @@ class Channel(Base):
     pin_limit: Mapped[int] = mapped_column(Integer, default=5)
     approval_template_md: Mapped[str | None] = mapped_column(Text)
     default_publish_channel_id: Mapped[int | None] = mapped_column(ForeignKey("channel.id"))
+    # 할 일·일정 채널을 열 때의 보기: list, board, calendar. 비어 있으면 목록이다.
+    default_view: Mapped[str | None] = mapped_column(String(10))
 
     group: Mapped[WorkspaceGroup] = relationship(lazy="joined")
 

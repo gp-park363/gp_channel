@@ -566,3 +566,42 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .upcoming-events h3 { font-size: 14px; margin: 0 0 6px; }
 .event-attendees { display: flex; flex-wrap: wrap; gap: 8px 14px; list-style: none; margin: 0; padding: 0; }
 .event-attendees li { align-items: center; display: flex; gap: 6px; }
+/* 할 일·일정 채널: 보기 전환, 보드, 달력 */
+.view-switch { display: flex; gap: 6px; margin-bottom: 10px; }
+.board-tools { align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.board-tools .muted { font-size: 13px; }
+.task-board { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(220px, 1fr)); overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
+.board-column { background: var(--fill); border-radius: var(--radius); display: flex; flex-direction: column; gap: 8px; min-height: 120px; padding: 10px; scroll-snap-align: start; }
+.board-column.drop-here { outline: 2px dashed var(--accent); }
+.board-column h3 { font-size: 14px; margin: 0; }
+.board-card { background: var(--surface); border-radius: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px; padding: 10px; }
+.board-card[draggable=true] { cursor: grab; }
+.board-card.dragging { opacity: .5; }
+.board-card.is-overdue { border-left: 3px solid var(--danger); }
+.board-card .muted { font-size: 12px; margin: 0; }
+.board-card-tags { gap: 4px; margin: 0; }
+.board-empty { font-size: 13px; }
+.calendar-head { align-items: center; gap: 8px; margin-bottom: 8px; }
+.calendar-head h3 { font-size: 16px; margin: 0; }
+.calendar-grid { border-collapse: collapse; table-layout: fixed; width: 100%; }
+.calendar-grid th { color: var(--text-2); font-size: 12px; font-weight: 600; padding: 4px; }
+.calendar-grid td { border: 1px solid var(--fill); height: 96px; padding: 4px; vertical-align: top; }
+.calendar-grid td.is-other { background: var(--fill); opacity: .6; }
+.calendar-grid td.is-today .calendar-day { background: var(--accent); color: var(--on-accent); }
+.calendar-day { background: none; border-radius: 999px; font-size: 12px; font-weight: 700; min-height: 0; padding: 2px 6px; }
+.calendar-item { border-radius: 4px; color: inherit; display: block; font-size: 12px; margin-top: 2px; overflow: hidden; padding: 1px 4px; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-item.event { background: var(--accent-soft); color: var(--accent-soft-text); }
+.calendar-item.event.continues { border-radius: 0; opacity: .8; }
+.calendar-item.is-done { text-decoration: line-through; opacity: .6; }
+.calendar-more { font-size: 12px; }
+.calendar-week { display: none; }
+.calendar-picked:not(:empty) { margin-top: 12px; }
+.calendar-agenda-day h4 { font-size: 14px; margin: 10px 0 4px; }
+.calendar-agenda { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.calendar-agenda li.is-done a { text-decoration: line-through; }
+@media (max-width: 720px) {
+  .task-board { grid-template-columns: repeat(4, 85%); }
+  .calendar-grid { display: none; }
+  .calendar-week { display: block; }
+  .calendar > .calendar-head { display: none; }
+}

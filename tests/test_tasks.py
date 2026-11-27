@@ -814,3 +814,65 @@ def test_event_delete_and_audit():
     assert browser(kim).get(f"/tasks/{post_id}").status_code == 404
     actions = fetch(select(AuditLog.action).where(AuditLog.target_id == post_id))
     assert "event.create" in actions and "post.delete" in actions
+
+
+# 5단계: 보드와 달력
+
+
+def move(page, post_id, before, after, note=""):
+    return page.post(f"/tasks/{post_id}/move", data={"from": before, "to": after, "note": note})
+
+
+def test_view_switch_and_default_view():
+    channel, manager, lead, _, _, _, _ = setup_channel()
+    page = browser(lead)
+    assert 'id="task-list"' in page.get(f"/channels/{channel.id}").text
+    assert "task-board" in page.get(f"/channels/{channel.id}?view=board").text
+    assert "calendar-grid" in page.get(f"/channels/{channel.id}?view=calendar").text
+    url = f"/channels/{channel.id}/task/default-view"
+    assert page.post(url, data={"view": "board"}).status_code == 403
+    assert browser(manager).post(url, data={"view": "wall"}).status_code == 400
+    assert browser(manager).post(url, data={"view": "calendar"}).status_code == 200
+    assert "calendar-grid" in page.get(f"/channels/{channel.id}").text
+    assert 'id="task-list"' in page.get(f"/channels/{channel.id}?view=list").text
+
+
+def test_board_columns_and_drag_rules():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    owner, worker = browser(lead), browser(kim)
+    top = created_id(create(owner, channel, title="보드 할 일", owner=lead, assignees=[kim]))
+    child = created_id(sub(owner, top, "보드 하위", lead, [kim]))
+    shown = worker.get(f"/channels/{channel.id}/board").text
+    assert shown.count('class="board-card') == 2 and "보드 할 일 ›" not in shown
+    assert 'data-status="todo" draggable="true"' in shown
+    # 담당자는 완료 요청 칸까지, 책임자는 완료 칸까지 옮긴다.
+    assert move(worker, child, "todo", "doing").status_code == 200
+    assert move(worker, child, "doing", "done").status_code == 403
+    assert move(worker, child, "doing", "todo").status_code == 400  # 없는 짝
+    response = move(worker, child, "doing", "review")
+    assert response.status_code == 200 and "task-board" in response.text
+    assert move(owner, child, "review", "doing").status_code == 400  # 사유 필요
+    assert move(owner, child, "review", "doing", "다시").status_code == 200
+    assert move(owner, child, "doing", "done").status_code == 200
+    assert status_of(child) == "done"
+    mine = browser(add_user("남")).get(f"/channels/{channel.id}/board?mine=true")
+    assert mine.status_code == 404  # 채널 권한 없음
+    assert "보드 하위" in worker.get(f"/channels/{channel.id}/board?mine=true").text
+
+
+def test_calendar_places_events_and_due_tasks():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    create(page, channel, title="원고 마감", owner=lead, assignees=[kim], due_date="2030-12-03")
+    make_event(page, channel, title="워크숍", all_day="true", start_time="", end_date="2030-12-05")
+    canceled = created_id(make_event(page, channel, title="취소한 회의"))
+    page.post(f"/events/{canceled}/cancel")
+    text = page.get(f"/channels/{channel.id}/calendar?month=2030-12").text
+    assert "2030년 12월" in text and "원고 마감" in text
+    assert text.count("워크숍") >= 4  # 12-02~12-05 날마다
+    assert "continues" in text and "취소한 회의" not in text
+    day = page.get(f"/channels/{channel.id}/calendar/day?date=2030-12-03").text
+    assert "원고 마감" in day and "워크숍" in day and "할 일 · 기한" in day
+    assert page.get(f"/channels/{channel.id}/calendar/day?date=nope").status_code == 400
+    week = page.get(f"/channels/{channel.id}/calendar?month=2030-12&week=2030-12-01").text
+    assert "12-01 주" in week

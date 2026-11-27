@@ -1,0 +1,25 @@
+<div class="board-tools row">
+  <button type="button" class="chip{% if not board.mine %} mine{% endif %}" hx-get="/channels/{{ channel.id }}/board" hx-target="#task-box" hx-swap="innerHTML">전체</button>
+  <button type="button" class="chip{% if board.mine %} mine{% endif %}" hx-get="/channels/{{ channel.id }}/board?mine=true" hx-target="#task-box" hx-swap="innerHTML">내 할 일</button>
+  <span class="muted">카드를 끌어 다른 칸에 놓으면 상태가 바뀝니다. 완료는 최근 14일만 보입니다.</span>
+</div>
+<div class="task-board" data-mine="{{ 'true' if board.mine else 'false' }}">
+  {% for column in board.columns %}
+  <section class="board-column" data-status="{{ column.status }}" aria-label="{{ column.label }}">
+    <h3>{{ column.label }} <span class="muted">{{ column.rows|length }}</span></h3>
+    {% for row in column.rows %}
+    <article class="board-card{% if row.overdue %} is-overdue{% endif %}" data-post="{{ row.post_id }}" data-status="{{ row.status }}"{% if row.mine %} draggable="true"{% endif %}>
+      {% if row.path %}<p class="muted task-path">{{ row.path|join(" › ") }}</p>{% endif %}
+      <a class="list-link" href="/tasks/{{ row.post_id }}">{{ row.title }}</a>
+      <p class="muted">책임 {{ row.owner_name }} · 담당 {{ row.assignee_text }}</p>
+      <p class="row board-card-tags">
+        {% if row.due %}<span class="tag{% if row.overdue %} danger{% endif %}">{{ row.due }}</span>{% endif %}
+        {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
+      </p>
+    </article>
+    {% else %}
+    <p class="muted board-empty">없음</p>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>

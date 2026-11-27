@@ -104,6 +104,16 @@
 </section>
 {% endif %}
 {% if channel.type == "task" %}
+<section class="section stack" id="task-default-view">
+  <h2>기본 보기</h2>
+  <p class="muted">채널을 열 때 처음 보이는 화면입니다. 보는 사람은 언제든 목록·보드·달력을 바꿔 봅니다.</p>
+  <form class="row wrap" hx-post="/channels/{{ channel.id }}/task/default-view">
+    <select name="view" aria-label="기본 보기">
+      {% for key, label in {"list": "목록", "board": "보드", "calendar": "달력"}.items() %}<option value="{{ key }}"{% if (channel.default_view or "list") == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button>저장</button>
+  </form>
+</section>
 <section class="section stack" id="task-approval-targets">
   <h2>결재 연계</h2>
   <p class="muted">할 일을 참조해 결재를 올릴 수 있는 결재 채널입니다. 지정하지 않으면 결재 올리기가 나오지 않습니다. 할 일의 책임자·담당자 중 그 결재 채널의 쓰기 권한이 있는 사람이 올립니다.</p>
