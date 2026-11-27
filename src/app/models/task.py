@@ -55,7 +55,9 @@ class TaskAssignee(Base):
 
 
 class TaskChange(Base):
-    """책임자·담당자·기한·상태·제목을 바꾼 기록. 쓰레드에 한 줄로 보인다.
+    """할 일의 책임자·담당자·기한·상태·제목, 일정의 일시·장소·참석자를 바꾼 기록.
+
+    쓰레드에 한 줄로 보인다.
 
     전후 값은 바꿀 때의 표시 문구로 남긴다. 나중에 이름이 바뀌어도 기록은 그대로다.
     """
@@ -63,7 +65,8 @@ class TaskChange(Base):
     __tablename__ = "task_change"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    post_id: Mapped[int] = mapped_column(ForeignKey("task.post_id"), index=True)
+    # 할 일과 일정이 함께 쓴다. 그래서 글을 가리킨다.
+    post_id: Mapped[int] = mapped_column(ForeignKey("post.id"), index=True)
     actor_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
     field: Mapped[str] = mapped_column(String(20))
     before: Mapped[str | None] = mapped_column(Text)
@@ -92,3 +95,38 @@ class TaskApproval(Base):
     task_post_id: Mapped[int] = mapped_column(ForeignKey("task.post_id"), index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("user.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+EVENT_RESPONSES = {"yes": "참석", "no": "불참", "maybe": "미정"}
+
+
+class ScheduleEvent(Base):
+    """할 일·일정 채널의 일정. 제목과 본문은 글에 둔다.
+
+    종일 일정은 시작을 그날 0시(한국 시간), 끝을 마지막 날 다음 날 0시로 둔다.
+    """
+
+    __tablename__ = "event"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="period"),
+        Index("ix_event_starts_at", "starts_at"),
+    )
+
+    post_id: Mapped[int] = mapped_column(ForeignKey("post.id"), primary_key=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    all_day: Mapped[bool] = mapped_column(Boolean, default=False)
+    location: Mapped[str | None] = mapped_column(String(100))
+    canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    canceled_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+
+
+class EventAttendee(Base):
+    __tablename__ = "event_attendee"
+    __table_args__ = (CheckConstraint("response IN ('yes', 'no', 'maybe')", name="response"),)
+
+    post_id: Mapped[int] = mapped_column(ForeignKey("event.post_id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True, index=True)
+    # 비어 있으면 아직 응답하지 않았다.
+    response: Mapped[str | None] = mapped_column(String(10))
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import SessionDep
 from app.core.deps import AuthzDep, CurrentUser, current_user
 from app.core.templating import fragment, templates
-from app.models import Channel, TaskApprovalTarget
+from app.models import Channel, Post, ScheduleEvent, TaskApprovalTarget
 from app.routers.posts import (
     Body,
     Files,
@@ -22,6 +22,7 @@ from app.routers.posts import (
     post_context,
     store_attachments,
 )
+from app.routers.schedule import event_page
 from app.routers.spaces import REFRESH, managed_channel
 from app.services import task_approvals as linking
 from app.services import tasks as engine
@@ -319,6 +320,9 @@ async def task_rows(
 async def task_page(
     request: Request, post_id: int, session: SessionDep, authz: AuthzDep
 ) -> HTMLResponse:
+    if await session.get(ScheduleEvent, post_id) is not None:
+        # 할 일·일정 채널의 글은 한 주소로 연다. 일정이면 일정 화면이다.
+        return await event_page(request, session, authz, await session.get(Post, post_id))
     doc, access = await open_doc(session, authz, post_id)
     (view,) = await build_views(session, [doc.post], authz, doc.channel, access)
     is_manager = await authz.is_manager(doc.channel)

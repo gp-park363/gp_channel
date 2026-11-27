@@ -1,0 +1,40 @@
+{% extends "channel_page.html" %}
+{% from "partials/icons.html" import icon %}
+{% from "partials/editor.html" import editor %}
+{% from "partials/flow_fields.html" import people_picker %}
+{% block title %}{{ "일정 고치기" if doc else "새 일정" }} · 바로채널{% endblock %}
+{% block content %}
+{% if doc %}
+<a class="back" href="/tasks/{{ doc.post.id }}">{{ icon("back") }}{{ doc.post.title }}</a>
+<h1>일정 고치기</h1>
+{% else %}
+<a class="back" href="/channels/{{ channel.id }}">{{ icon("back") }}{{ channel.name }}</a>
+<h1>새 일정</h1>
+{% endif %}
+<form class="section stack" hx-post="{{ '/events/%d/edit' % doc.post.id if doc else '/channels/%d/events' % channel.id }}" hx-encoding="multipart/form-data" hx-swap="none">
+  <label><span>제목 <b class="required">필수</b></span> <input name="title" required maxlength="200" value="{{ doc.post.title if doc else '' }}"></label>
+  <fieldset class="planner-group">
+    <legend>일시 <b class="required">필수</b> <small class="muted">한국 시간 · 끝 날짜를 비우면 시작과 같은 날, 끝 시각을 비우면 1시간</small></legend>
+    <label class="check"><input type="checkbox" name="all_day" value="true"{% if doc and doc.event.all_day %} checked{% endif %}> 종일 <span class="muted">시각은 쓰지 않습니다</span></label>
+    <div class="row wrap">
+      <span class="muted">시작</span>
+      <input type="date" name="start_date" required value="{{ values.start_date or '' }}" aria-label="시작 날짜">
+      <input type="time" name="start_time" value="{{ values.start_time or '' }}" aria-label="시작 시각">
+    </div>
+    <div class="row wrap">
+      <span class="muted">끝</span>
+      <input type="date" name="end_date" value="{{ values.end_date or '' }}" aria-label="끝 날짜">
+      <input type="time" name="end_time" value="{{ values.end_time or '' }}" aria-label="끝 시각">
+    </div>
+  </fieldset>
+  <label><span>장소 <small class="muted">선택 · 회의실 예약은 하지 않습니다</small></span> <input name="location" maxlength="100" value="{{ doc.event.location or '' if doc else '' }}"></label>
+  <fieldset class="planner-group">
+    <legend>참석자 <small class="muted">{{ max_attendees }}명까지 · 이 채널을 읽을 수 있는 사람</small></legend>
+    {{ people_picker("attendees", people_url, attendees, max_attendees) }}
+  </fieldset>
+  {{ editor("본문", value=doc.post.body_md if doc else "", rows=6, mentions="/channels/%d/mention-candidates" % channel.id) }}
+  {% if not doc %}{% include "partials/file_picker.html" %}{% endif %}
+  {% if doc %}<p class="muted">일시나 장소를 바꿔도 참석자의 응답은 그대로 둡니다. 지나간 일정은 고칠 수 없습니다.</p>{% endif %}
+  <div class="row"><button class="primary">{{ "저장" if doc else "올리기" }}</button></div>
+</form>
+{% endblock %}

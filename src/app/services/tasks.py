@@ -690,10 +690,18 @@ def change_sentence(change: TaskChange, actor: str) -> str:
         return f"{change.before} 채널의 결재가 {change.after}(으)로 끝났습니다"
     if change.field == "subtask":
         return f"{actor}님이 하위 할 일 '{change.after}'을(를) 더했습니다"
+    if change.field == "event_cancel":
+        return f"{actor}님이 일정을 취소했습니다"
     # 받침에 맞춘 조사를 붙여 둔다.
-    label = {"assignees": "담당자를", "owner": "책임자를", "due": "기한을", "title": "제목을"}.get(
-        change.field, change.field
-    )
+    label = {
+        "assignees": "담당자를",
+        "owner": "책임자를",
+        "due": "기한을",
+        "title": "제목을",
+        "period": "일시를",
+        "location": "장소를",
+        "attendees": "참석자를",
+    }.get(change.field, change.field)
     before, after = change.before or "없음", change.after or "없음"
     return f"{actor}님이 {label} {before}에서 {after}(으)로 바꿨습니다"
 
@@ -755,6 +763,8 @@ TABS = {
     "canceled": "취소",
     "all": "전체",
 }
+# 일정 탭. 할 일 탭과 같은 줄에 둔다.
+EVENT_TABS = {"events": "일정", "past": "지난 일정"}
 
 
 # 사람으로 거르는 탭은 단계와 관계없이 그 사람의 할 일을 모두 보여준다(6절).
@@ -770,6 +780,13 @@ class TaskListing:
     pages: int
     # 참이면 하위를 들여써 보여준다. 사람으로 거르는 탭은 상위 경로를 단 평평한 목록이다.
     tree: bool = True
+    # 일정 탭의 행, 또는 "진행 중인 일" 탭 위에 보여줄 다가오는 일정.
+    events: list = field(default_factory=list)
+    upcoming: list = field(default_factory=list)
+
+    @property
+    def is_events(self) -> bool:
+        return self.tab in EVENT_TABS
 
 
 def tab_condition(tab: str, user_id: int):
@@ -867,14 +884,39 @@ async def task_list(
     tab: str = "open",
     page: int = 1,
 ) -> TaskListing:
-    tab = tab if tab in TABS else "open"
-    counts = {}
-    for key in TABS:
-        query = visible_tasks(channel, access, user_id, top_only=key not in PERSON_TABS)
-        counts[key] = await session.scalar(
-            select(func.count()).select_from(query.where(tab_condition(key, user_id)).subquery())
+    # 일정은 events가 tasks를 쓰므로 여기서 불러온다.
+    from app.services import events as schedule
+
+    tab = tab if tab in TABS or tab in EVENT_TABS else "open"
+    upcoming_count, past_count = await schedule.event_counts(session, channel, access, user_id)
+    event_tabs = [
+        ("events", EVENT_TABS["events"], upcoming_count),
+        ("past", EVENT_TABS["past"], past_count),
+    ]
+    if tab in EVENT_TABS:
+        total = upcoming_count if tab == "events" else past_count
+        pages = max(1, -(-total // PAGE_SIZE))
+        page = min(max(page, 1), pages)
+        tab_counts = await task_tab_counts(session, channel, access, user_id)
+        return TaskListing(
+            tab=tab,
+            tabs=[*[(key, TABS[key], tab_counts[key]) for key in TABS], *event_tabs],
+            rows=[],
+            page=page,
+            pages=pages,
+            tree=False,
+            events=await schedule.event_list(
+                session,
+                channel,
+                access,
+                user_id,
+                past=tab == "past",
+                offset=(page - 1) * PAGE_SIZE,
+                limit=PAGE_SIZE,
+            ),
         )
-    total = counts[tab] or 0
+    counts = await task_tab_counts(session, channel, access, user_id)
+    total = counts[tab]
     pages = max(1, -(-total // PAGE_SIZE))
     page = min(max(page, 1), pages)
     # 기한 순. 기한 없는 할 일은 아래, 같은 기한이면 먼저 올린 순.
@@ -898,12 +940,34 @@ async def task_list(
         pairs = await with_descendants(session, pairs, tab in ("canceled", "all"))
     return TaskListing(
         tab=tab,
-        tabs=[(key, label, counts[key] or 0) for key, label in TABS.items()],
+        tabs=[*[(key, label, counts[key]) for key, label in TABS.items()], *event_tabs],
         rows=await build_rows(session, pairs, user_id, access.write),
         page=page,
         pages=pages,
         tree=tree,
+        upcoming=await schedule.event_list(
+            session, channel, access, user_id, past=False, limit=schedule.UPCOMING, live_only=True
+        )
+        if tab == "open" and page == 1
+        else [],
     )
+
+
+async def task_tab_counts(
+    session: AsyncSession, channel: Channel, access: ChannelAccess, user_id: int
+) -> dict[str, int]:
+    counts = {}
+    for key in TABS:
+        query = visible_tasks(channel, access, user_id, top_only=key not in PERSON_TABS)
+        counts[key] = (
+            await session.scalar(
+                select(func.count()).select_from(
+                    query.where(tab_condition(key, user_id)).subquery()
+                )
+            )
+            or 0
+        )
+    return counts
 
 
 async def with_descendants(

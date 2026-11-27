@@ -559,3 +559,10 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .task-quick summary::-webkit-details-marker { display: none; }
 .task-quick[open] summary { margin-bottom: 8px; }
 .task-quick-form { background: var(--fill); border-radius: 10px; padding: 12px; }
+/* 할 일·일정 채널: 일정 */
+.event-period { color: var(--accent-soft-text); font-size: 13px; font-weight: 700; }
+.event-row.is-canceled .list-link { text-decoration: line-through; }
+.upcoming-events { margin-bottom: 14px; }
+.upcoming-events h3 { font-size: 14px; margin: 0 0 6px; }
+.event-attendees { display: flex; flex-wrap: wrap; gap: 8px 14px; list-style: none; margin: 0; padding: 0; }
+.event-attendees li { align-items: center; display: flex; gap: 6px; }

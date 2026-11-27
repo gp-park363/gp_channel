@@ -1,0 +1,42 @@
+{% extends "channel_page.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ v.post.title }} · 바로채널{% endblock %}
+{% block content %}
+<a class="back" href="/channels/{{ channel.id }}">{{ icon("back") }}{{ channel.name }}</a>
+<h1 class="task-title">{{ v.post.title }}
+  <span class="tag">일정</span>
+  {% if doc.is_canceled %}<span class="tag danger">취소</span>{% elif doc.is_over %}<span class="tag">지난 일정</span>{% endif %}
+</h1>
+<section class="section task-facts" id="event-facts">
+  <dl>
+    <dt>일시</dt><dd>{{ period }}</dd>
+    {% if doc.event.location %}<dt>장소</dt><dd>{{ doc.event.location }}</dd>{% endif %}
+    <dt>올린 사람</dt><dd>{{ author_name }}</dd>
+    {% if doc.is_canceled %}<dt>취소</dt><dd>{{ doc.event.canceled_at|time }}</dd>{% endif %}
+  </dl>
+  {% if can_edit %}
+  <div class="row">
+    <a class="button soft" href="/events/{{ v.post.id }}/edit">고치기</a>
+    <form hx-post="/events/{{ v.post.id }}/cancel" hx-swap="none"><button class="danger" data-confirm="이 일정을 취소할까요? 지우지 않고 취소 표시로 남깁니다.">일정 취소</button></form>
+  </div>
+  {% endif %}
+</section>
+{% if can_respond %}
+<section class="section stack" id="event-response">
+  <h2>내 응답 <span class="muted">{{ responses[mine] if mine else "아직 응답하지 않았습니다" }}</span></h2>
+  <form class="row" hx-post="/events/{{ v.post.id }}/response" hx-swap="none">
+    {% for key, label in responses.items() %}<button name="answer" value="{{ key }}"{% if key == mine %} class="primary" aria-pressed="true"{% endif %}>{{ label }}</button>{% endfor %}
+  </form>
+</section>
+{% endif %}
+<section class="section stack" id="event-attendees">
+  <h2>참석자 <span class="muted">{{ row.summary or "없음" }}</span></h2>
+  {% if attendee_rows %}
+  <ul class="event-attendees">
+    {% for name, label in attendee_rows %}<li><span>{{ name }}</span> <span class="tag{% if label == '참석' %} blue{% endif %}">{{ label }}</span></li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted">참석자를 지정하지 않았습니다.</p>{% endif %}
+</section>
+{% include "partials/post_card.html" %}
+{% if show_thread %}<div hidden data-auto-thread="/posts/{{ v.post.id }}/thread"></div>{% endif %}
+{% endblock %}

@@ -3,10 +3,25 @@
   <button type="button" class="chip{% if key == tasks.tab %} mine{% endif %}"{% if key == tasks.tab %} aria-current="true"{% endif %} hx-get="/channels/{{ channel.id }}/tasks?tab={{ key }}" hx-target="#task-box" hx-swap="innerHTML">{{ label }} {{ count }}</button>
   {% endfor %}
 </nav>
+{% if tasks.is_events %}
+<ul class="list flow-list event-list" id="event-list">
+  {% for row in tasks.events %}{% include "partials/event_row.html" %}{% endfor %}
+</ul>
+{% if not tasks.events %}<p class="muted flow-empty">{{ "다가오는 일정이 없습니다." if tasks.tab == "events" else "지난 일정이 없습니다." }}</p>{% endif %}
+{% else %}
+{% if tasks.upcoming %}
+<section class="upcoming-events" aria-label="다가오는 일정">
+  <h3>다가오는 일정</h3>
+  <ul class="list flow-list event-list">
+    {% for row in tasks.upcoming %}{% include "partials/event_row.html" %}{% endfor %}
+  </ul>
+</section>
+{% endif %}
 <ul class="list flow-list{% if tasks.tree %} task-tree-list{% endif %}" id="task-list"{% if tasks.tab in ("open", "all") and tasks.page == 1 %} sse-swap="ch-{{ channel.id }}" hx-swap="afterbegin"{% endif %}>
   {% for row in tasks.rows %}{% include "partials/task_row.html" %}{% endfor %}
 </ul>
 {% if not tasks.rows %}<p class="muted flow-empty">해당하는 할 일이 없습니다.</p>{% endif %}
+{% endif %}
 {% if tasks.pages > 1 %}
 <div class="row flow-pager">
   {% if tasks.page > 1 %}<button type="button" hx-get="/channels/{{ channel.id }}/tasks?tab={{ tasks.tab }}&amp;page={{ tasks.page - 1 }}" hx-target="#task-box" hx-swap="innerHTML">이전</button>{% endif %}

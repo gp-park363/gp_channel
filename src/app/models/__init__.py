@@ -39,7 +39,10 @@ from app.models.space import (
     WorkspaceGroup,
 )
 from app.models.task import (
+    EVENT_RESPONSES,
     TASK_STATUSES,
+    EventAttendee,
+    ScheduleEvent,
     Task,
     TaskApproval,
     TaskApprovalTarget,
@@ -85,6 +88,9 @@ __all__ = [
     "PushSubscription",
     "PostRevision",
     "Reaction",
+    "EVENT_RESPONSES",
+    "EventAttendee",
+    "ScheduleEvent",
     "TASK_STATUSES",
     "Task",
     "TaskApproval",

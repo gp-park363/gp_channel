@@ -1,6 +1,6 @@
 # 할 일·일정 채널 기획
 
-2026-11-27 · 기준 문서 [barochannel.md](barochannel.md) · 상태: 3단계(결재 올리기)까지 개발 완료, 시연 대기(17절) · 3절은 권장안으로 개발, #7 알림 시각은 추후 수정
+2026-11-27 · 기준 문서 [barochannel.md](barochannel.md) · 상태: 4단계(일정)까지 개발 완료, 시연 대기(17절) · 3절은 권장안으로 개발, #7 알림 시각은 추후 수정
 
 ## 1. 개요
 
@@ -336,7 +336,7 @@ flowchart LR
 | `task_assignee` | post_id, user_id, added_by, added_at. (post_id, user_id) 고유 |
 | `task_approval_target` | channel_id, target_channel_id, is_default. 워크플로우의 `flow_approval_target`과 같다 |
 | `task_approval` | approval_id(PK), task_post_id, created_by, created_at. 워크플로우의 `flow_approval`과 같다 |
-| `event` | post_id(PK), title, starts_at, ends_at, all_day, location, canceled_at |
+| `event` | post_id(PK), starts_at, ends_at, all_day, location, canceled_at, canceled_by. 제목과 본문은 글에 둔다. 모델 이름은 `ScheduleEvent`(실시간 `Event`와 겹치지 않게) |
 | `event_attendee` | post_id, user_id, response(`yes`·`no`·`maybe`·null), responded_at. (post_id, user_id) 고유 |
 | `task_change` | id, post_id, actor_id, field, before, after, note(되돌린 사유, 완료 요청 의견), created_at. 전후 값은 바꿀 때의 표시 문구로 남긴다 |
 | `push_outbox` | `scheduled_at` 추가(10절) |
@@ -457,7 +457,8 @@ flowchart LR
 | 2. 하위 할 일 | 개발 완료(2026-11-27), 시연 대기 | 마이그레이션 없음(1단계에서 칸을 만들어 둠). 할 일 시험 24건과 전체 시험 통과 |
 | 목록 보완 | 개발 완료(2026-11-27), 시연 대기 | 채널 목록의 하위 들여쓰기와 바로 더하기(6절). 마이그레이션 없음. 할 일 시험 32건과 전체 시험 통과 |
 | 3. 결재 올리기 | 개발 완료(2026-11-27), 시연 대기 | 마이그레이션 `278c4572634e`(`task_approval_target`, `task_approval`). 할 일 시험 29건과 전체 시험 통과 |
-| 4~7 | 시작 전 | |
+| 4. 일정 | 개발 완료(2026-11-27), 시연 대기 | 마이그레이션 `9ad10a76623a`(`event`, `event_attendee`, `task_change`가 글을 가리키게 바꿈). 할 일·일정 시험 38건과 전체 시험 통과 |
+| 5~7 | 시작 전 | |
 
 **1단계에서 정한 구현 사항**
 
@@ -482,3 +483,14 @@ flowchart LR
 - 결재가 승인 완료·반려·기안 취소·폐기로 끝나면 할 일 쓰레드에 "# 채널의 결재가 ○○(으)로 끝났습니다"를 남긴다. 할 일 상태는 바꾸지 않는다.
 - 결재 채널의 권한이 아예 없는 사람에게는 그 결재 채널이 보이지 않는다(404). 읽기만 있으면 올릴 수 없다고 알린다(403).
 - 다른 사람이 하위 할 일을 더하면 상위 행의 진행률은 실시간으로 바뀌지만, 새 하위 행은 목록을 다시 열어야 보인다. 바로 더한 본인 화면은 곧바로 다시 그린다.
+
+**4단계에서 정한 구현 사항**
+
+- 할 일과 일정은 한 주소(`/tasks/{글}`)로 연다. 일정이면 일정 화면이 열린다. 고치기·취소·응답은 `/events/{글}/…`이다.
+- 채널 목록 탭에 **일정**(다가오는·진행 중인 일정, 가까운 순, 취소 포함)과 **지난 일정**(최근 순)을 더했다. "진행 중인 일" 탭 위에는 취소하지 않은 다가오는 일정 5개를 보여준다.
+- 일정 작성 화면: 끝 날짜를 비우면 시작과 같은 날, 끝 시각을 비우면 시작부터 1시간이다. 종일을 고르면 시각은 쓰지 않는다. 참석자 기본값은 비어 있지 않고 작성자 본인이다.
+- 참석자를 빼면 그 사람의 응답도 지운다. 일시·장소만 바꾸면 응답은 그대로 둔다.
+- 응답은 지나거나 취소한 일정에는 할 수 없다. 응답은 감사 로그에 남기지 않는다(12절).
+- 일정 취소는 되돌리지 않는다. 다시 하려면 새로 올린다.
+- 참석자 @소속 펼치기는 담당자와 함께 6단계에서 넣는다.
+- 변경 알림·시작 알림은 6단계에서 보낸다. 그때 쓸 수 있게 고치기 처리가 알릴 사람을 돌려준다.

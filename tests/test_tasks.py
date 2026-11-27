@@ -654,3 +654,163 @@ def test_quick_add_subtask_from_channel_list():
     assert (child.owner_id, child.depth) == (kim.id, 2)
     # 상위의 책임자·담당자가 아니고 쓰기 권한도 없으면 칸을 열 수 없다.
     assert browser(viewer).get(f"/tasks/{top}/quick-subtask").status_code == 403
+
+
+# 4단계: 일정
+
+
+def make_event(page, channel, title="주간 회의", attendees=(), **extra):
+    data = {
+        "title": title,
+        "start_date": "2030-12-02",
+        "start_time": "10:00",
+        "end_time": "11:00",
+        "location": "3층 회의실",
+        "attendees": [str(person.id) for person in attendees],
+        **extra,
+    }
+    return page.post(f"/channels/{channel.id}/events", data=data)
+
+
+def answer(page, post_id, value):
+    return page.post(f"/events/{post_id}/response", data={"answer": value})
+
+
+def move_to_past(post_id):
+    from sqlalchemy import update
+
+    from app.models import ScheduleEvent
+
+    async def go():
+        async with SessionLocal() as session:
+            await session.execute(
+                update(ScheduleEvent)
+                .where(ScheduleEvent.post_id == post_id)
+                .values(
+                    starts_at=datetime(2020, 1, 1, 1, tzinfo=UTC),
+                    ends_at=datetime(2020, 1, 1, 2, tzinfo=UTC),
+                )
+            )
+            await session.commit()
+
+    run(go())
+
+
+def test_create_event_and_attendees_respond():
+    channel, _, lead, kim, lee, viewer, outsider = setup_channel()
+    page = browser(lead)
+    assert "새 일정" in page.get(f"/channels/{channel.id}/events/new").text
+    post_id = created_id(make_event(page, channel, attendees=[kim, lee, viewer]))
+    shown = page.get(f"/tasks/{post_id}").text
+    assert "12-02(월) 10:00–11:00" in shown and "3층 회의실" in shown
+    assert "응답 전 3" in shown
+    assert answer(browser(kim), post_id, "yes").status_code == 200
+    assert answer(browser(viewer), post_id, "maybe").status_code == 200
+    assert answer(browser(kim), post_id, "no").status_code == 200  # 바꿀 수 있다
+    assert answer(browser(lead), post_id, "yes").status_code == 403  # 참석자가 아니다
+    assert answer(browser(kim), post_id, "later").status_code == 400
+    shown = page.get(f"/tasks/{post_id}").text
+    assert "불참 1 · 미정 1 · 응답 전 1" in shown
+    assert browser(outsider).get(f"/tasks/{post_id}").status_code == 404
+    assert make_event(page, channel, attendees=[outsider]).status_code == 400
+    assert page.get(f"/posts/{post_id}").headers["location"] == f"/tasks/{post_id}"
+
+
+def test_event_period_rules():
+    channel, _, lead, _, _, _, _ = setup_channel()
+    page = browser(lead)
+    assert make_event(page, channel, end_time="09:00").status_code == 400
+    assert make_event(page, channel, end_date="2031-01-10").status_code == 400  # 31일 넘음
+    assert make_event(page, channel, start_time="").status_code == 400  # 종일이 아니면 시각 필요
+    whole = created_id(
+        make_event(
+            page, channel, title="워크숍", all_day="true", start_time="", end_date="2030-12-04"
+        )
+    )
+    from app.models import ScheduleEvent
+
+    event = fetch(select(ScheduleEvent).where(ScheduleEvent.post_id == whole))[0]
+    # 한국 시간 12-02 0시부터 12-05 0시까지다.
+    assert event.starts_at == datetime(2030, 12, 1, 15, tzinfo=UTC)
+    assert event.ends_at == datetime(2030, 12, 4, 15, tzinfo=UTC)
+    assert "12-02(월)~12-04(수)" in page.get(f"/tasks/{whole}").text
+    one_day = created_id(make_event(page, channel, title="창립일", all_day="true", start_time=""))
+    assert "12-02(월) 종일" in page.get(f"/tasks/{one_day}").text
+
+
+def test_author_edits_event_and_responses_stay():
+    channel, _, lead, kim, lee, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(make_event(page, channel, attendees=[kim, lee]))
+    assert answer(browser(kim), post_id, "yes").status_code == 200
+    url = f"/events/{post_id}/edit"
+    assert browser(kim).get(url).status_code == 403
+    assert page.get(url).status_code == 200
+    response = page.post(
+        url,
+        data={
+            "title": "주간 회의",
+            "start_date": "2030-12-02",
+            "start_time": "14:00",
+            "end_time": "15:00",
+            "location": "5층 회의실",
+            "attendees": [str(kim.id)],
+        },
+    )
+    assert response.status_code == 200
+    shown = page.get(f"/tasks/{post_id}").text
+    assert "14:00–15:00" in shown and "5층 회의실" in shown and "참석 1" in shown
+    assert "이담당" not in shown.split('id="event-attendees"')[1].split("</section>")[0]
+    thread = page.get(f"/posts/{post_id}/thread").text
+    assert "일시를 12-02(월) 10:00–11:00에서 12-02(월) 14:00–15:00(으)로" in thread
+    assert "장소를 3층 회의실에서 5층 회의실(으)로" in thread
+    assert "참석자를 김담당, 이담당에서 김담당(으)로" in thread
+
+
+def test_cancel_and_past_events_are_locked():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    canceled = created_id(make_event(page, channel, attendees=[kim]))
+    assert page.post(f"/events/{canceled}/cancel").status_code == 200
+    assert "일정 취소" not in page.get(f"/tasks/{canceled}").text
+    assert answer(browser(kim), canceled, "yes").status_code == 409
+    assert page.post(f"/events/{canceled}/cancel").status_code == 409
+    assert "님이 일정을 취소했습니다" in page.get(f"/posts/{canceled}/thread").text
+    past = created_id(make_event(page, channel, title="지난 회의", attendees=[kim]))
+    move_to_past(past)
+    assert page.get(f"/events/{past}/edit").status_code == 403
+    assert answer(browser(kim), past, "yes").status_code == 409
+    # 쓰레드는 계속 쓴다.
+    assert browser(kim).post(f"/posts/{past}/replies", data={"body": "회의록"}).status_code == 200
+
+
+def test_event_tabs_and_upcoming_block():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    soon = created_id(make_event(page, channel, title="다가오는 회의", attendees=[kim]))
+    past = created_id(make_event(page, channel, title="지난 회의"))
+    move_to_past(past)
+    canceled = created_id(make_event(page, channel, title="취소한 회의"))
+    page.post(f"/events/{canceled}/cancel")
+    opened = page.get(f"/channels/{channel.id}").text
+    assert "다가오는 일정" in opened and "다가오는 회의" in opened
+    assert "취소한 회의" not in opened and "지난 회의" not in opened
+    events = page.get(f"/channels/{channel.id}/tasks?tab=events").text
+    assert "일정 2" in events and "지난 일정 1" in events
+    assert events.index("다가오는 회의") and "취소한 회의" in events and "지난 회의" not in events
+    assert "지난 회의" in page.get(f"/channels/{channel.id}/tasks?tab=past").text
+    assert "응답 전" in browser(kim).get(f"/channels/{channel.id}/tasks?tab=events").text
+    messages = run(messages_for(Event("updated", channel.id, soon, lead.id), kim.id))
+    assert f"row-{soon}" in [name for name, _ in messages]
+    messages = run(messages_for(Event("created", channel.id, soon, lead.id), kim.id))
+    assert not [name for name, _ in messages if name.startswith("ch-")]
+
+
+def test_event_delete_and_audit():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(make_event(page, channel, attendees=[kim]))
+    assert page.post(f"/posts/{post_id}/delete").status_code == 200
+    assert browser(kim).get(f"/tasks/{post_id}").status_code == 404
+    actions = fetch(select(AuditLog.action).where(AuditLog.target_id == post_id))
+    assert "event.create" in actions and "post.delete" in actions
