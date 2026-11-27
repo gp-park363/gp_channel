@@ -21,6 +21,7 @@ CHANNEL_TYPES = {
     "approval": "결재",
     "work": "업무",
     "flow": "워크플로우",
+    "task": "할 일·일정",
 }
 
 
@@ -45,7 +46,9 @@ class GroupManager(Base):
 class Channel(Base):
     __tablename__ = "channel"
     __table_args__ = (
-        CheckConstraint("type IN ('talk', 'vote', 'doc', 'approval', 'work', 'flow')", name="type"),
+        CheckConstraint(
+            "type IN ('talk', 'vote', 'doc', 'approval', 'work', 'flow', 'task')", name="type"
+        ),
         CheckConstraint("pin_limit >= 0", name="pin_limit"),
     )
 

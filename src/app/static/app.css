@@ -533,3 +533,11 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 @media (max-width: 640px) {
   .modal.confirm-modal { border-radius: 20px; height: fit-content; max-height: calc(100dvh - 48px); max-width: 400px; width: calc(100% - 32px); }
 }
+/* 할 일·일정 채널 */
+.task-title { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.task-facts dl { display: grid; gap: 6px 14px; grid-template-columns: max-content 1fr; margin: 0 0 10px; }
+.task-facts dt { color: var(--text-2); font-size: 14px; }
+.task-facts dd { margin: 0; }
+.task-overdue { color: var(--danger); font-weight: 600; }
+.task-change { border-left: 2px solid var(--fill); font-size: 13px; margin: 8px 0; padding: 2px 0 2px 10px; }
+.task-change-note { color: var(--text); white-space: pre-wrap; }

@@ -31,6 +31,7 @@ from app.services.navigation import build_navigation
 from app.services.permissions import ChannelAccess
 from app.services.post_views import build_views, pinned_views, timeline_posts
 from app.services.realtime import publish_counts
+from app.services.tasks import task_list
 from app.services.unread import COUNTED_TYPES, mark_read
 
 router = APIRouter(tags=["pages"], include_in_schema=False)
@@ -116,8 +117,11 @@ async def channel_page(
     if channel is None or access is None or not access.can_enter:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "채널을 찾을 수 없습니다.")
     flows = channel.type == "flow"
+    tasks = channel.type == "task"
     posts, has_more = (
-        ([], False) if flows else await timeline_posts(session, channel, access, authz.user.id)
+        ([], False)
+        if flows or tasks
+        else await timeline_posts(session, channel, access, authz.user.id)
     )
     if counts_unread(channel, access):
         await mark_read(session, authz.user.id, channel.id)
@@ -144,6 +148,7 @@ async def channel_page(
             if channel.type == "doc"
             else [],
             "listing": await flow_list(session, channel, access, authz.user.id) if flows else None,
+            "tasks": await task_list(session, channel, access, authz.user.id) if tasks else None,
         },
     )
 

@@ -30,6 +30,8 @@
       </ul>
       {% elif channel.type == "flow" %}
       <div id="flow-box">{% include "partials/flow_list.html" %}</div>
+      {% elif channel.type == "task" %}
+      <div id="task-box">{% include "partials/task_list.html" %}</div>
       {% else %}
       <div id="timeline" sse-swap="ch-{{ channel.id }}" hx-swap="beforeend">
         {% include "partials/post_page.html" %}
@@ -57,6 +59,8 @@
     <p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/polls/new">새 투표</a></p>
     {% elif access.write and channel.type == "flow" %}
     {% if listing.ready %}<p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/flows/new">새 등록</a></p>{% else %}<p class="notice">아직 준비 중인 채널입니다.{% if is_manager %} <a href="/channels/{{ channel.id }}/flow">워크플로우 설정</a>에서 발행해 주세요.{% endif %}</p>{% endif %}
+    {% elif access.write and channel.type == "task" %}
+    <p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/tasks/new">+ 할 일</a></p>
     {% elif access.write and channel.type == "approval" %}
     <p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/approvals/new">새 결재</a></p>
     {% elif access.write and channel.type != "talk" %}

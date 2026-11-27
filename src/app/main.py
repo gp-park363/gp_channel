@@ -33,6 +33,7 @@ from app.routers import (
     posts,
     search,
     spaces,
+    tasks,
     work,
 )
 from app.services import push
@@ -133,6 +134,7 @@ def create_app() -> FastAPI:
         documents,
         work,
         flows,
+        tasks,
         search,
         audit,
         attachments,

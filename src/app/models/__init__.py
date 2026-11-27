@@ -38,6 +38,7 @@ from app.models.space import (
     PermissionGrant,
     WorkspaceGroup,
 )
+from app.models.task import TASK_STATUSES, Task, TaskAssignee, TaskChange
 from app.models.work import WorkCommand, WorkMessage
 
 __all__ = [
@@ -77,6 +78,10 @@ __all__ = [
     "PushSubscription",
     "PostRevision",
     "Reaction",
+    "TASK_STATUSES",
+    "Task",
+    "TaskAssignee",
+    "TaskChange",
     "User",
     "UserDepartment",
     "WorkCommand",

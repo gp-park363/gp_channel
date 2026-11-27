@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import SessionLocal
 from app.models import ChannelRead, Post
 
-COUNTED_TYPES = ("talk", "doc", "vote", "work")
+COUNTED_TYPES = ("talk", "doc", "vote", "work", "task")
 
 
 def _channel_posts():

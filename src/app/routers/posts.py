@@ -57,6 +57,7 @@ from app.services.post_views import (
 )
 from app.services.realtime import Event, publish, publish_counts
 from app.services.storage import mime_for, put_file
+from app.services.tasks import change_lines
 
 router = APIRouter(tags=["posts"], include_in_schema=False, dependencies=[Depends(current_user)])
 
@@ -233,10 +234,18 @@ async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResp
         .order_by(Post.id)
     )
     (root,) = await build_views(session, [post], authz, channel, access)
+    views = await build_views(session, list(replies), authz, channel, access, post)
+    # 할 일은 책임자·담당자·상태를 바꾼 기록을 답글 사이에 시간 순으로 끼워 넣는다.
+    changes = await change_lines(session, post.id) if channel.type == "task" else []
+    entries = sorted(
+        [("post", view.post.created_at, view) for view in views]
+        + [("change", line.created_at, line) for line in changes],
+        key=lambda entry: entry[1],
+    )
     return fragment(
         "partials/thread.html",
         root=root,
-        views=await build_views(session, list(replies), authz, channel, access, post),
+        entries=[(kind, item) for kind, _, item in entries],
         can_reply=can_write_reply(access, post, authz.user.id),
     )
 
@@ -299,6 +308,8 @@ async def post_page(
         return RedirectResponse(f"/approvals/{post.id}", status.HTTP_303_SEE_OTHER)
     if channel.type == "flow":
         return RedirectResponse(f"/flows/{post.id}", status.HTTP_303_SEE_OTHER)
+    if channel.type == "task":
+        return RedirectResponse(f"/tasks/{post.id}", status.HTTP_303_SEE_OTHER)
     (view,) = await build_views(session, [post], authz, channel, access)
     return templates.TemplateResponse(
         request,
@@ -333,7 +344,8 @@ async def editable_view(
     post, parent, channel, access = context
     (view,) = await build_views(session, [post], authz, channel, access, parent)
     # F-92, F-93: 업무 기록은 고칠 수 없지만 작성자가 지울 수는 있다.
-    removable = deleting and view.work is not None and view.can_delete_files
+    # 할 일도 할 일 화면에서 고치고, 지우는 것은 일반 글과 같다(F-17, F-18).
+    removable = deleting and (view.work is not None or view.is_task) and view.can_delete_files
     if not (view.can_edit or removable):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "본인 글만 고칠 수 있습니다.")
     return context

@@ -22,6 +22,7 @@ from app.services.navigation import build_navigation, unread_payload
 from app.services.permissions import Authorizer, can_view_replies
 from app.services.post_views import REMOVED_HTML, build_views, can_view_any, pinned_views
 from app.services.realtime import Event
+from app.services.tasks import task_row
 
 Message = tuple[str, str]
 
@@ -114,6 +115,8 @@ async def messages_for(event: Event, user_id: int) -> list[Message] | None:
         messages: list[Message] = []
         if channel.type == "flow":
             messages += await flow_row_messages(session, event, channel, parent or post)
+        if channel.type == "task":
+            messages += await task_row_messages(session, event, channel, parent or post, user_id)
         if view.is_deleted:
             # 지운 글은 화면에서 뺀다. 원글이면 열린 쓰레드도 브라우저가 닫는다.
             messages.append((f"post-{post.id}", REMOVED_HTML))
@@ -124,7 +127,7 @@ async def messages_for(event: Event, user_id: int) -> list[Message] | None:
             if parent is None and can_view_replies(access, post, user_id):
                 root = render_text("partials/thread_root.html", root=view)
                 messages.append((f"root-{post.id}", root))
-        elif parent is None and channel.type == "flow":
+        elif parent is None and channel.type in ("flow", "task"):
             pass  # 목록에는 행을 보냈다.
         else:
             # 작성자의 다른 탭도 받아야 하므로 보낸다. 같은 글이 겹치면 브라우저가 버린다.
@@ -147,5 +150,19 @@ async def flow_row_messages(
         return []
     (row,) = await rows_for(session, [(item, root, channel)])
     html = render_text("partials/flow_row.html", row=row)
+    created = event.kind == "created" and event.post_id == root.id
+    return [(f"ch-{channel.id}" if created else f"row-{root.id}", html)]
+
+
+async def task_row_messages(
+    session: AsyncSession, event: Event, channel: Channel, root: Post, user_id: int
+) -> list[Message]:
+    """할 일 목록도 글 카드가 아니라 행을 받는다. 지운 할 일은 행을 뺀다."""
+    if root.deleted_at is not None:
+        return [(f"row-{root.id}", REMOVED_HTML)]
+    row = await task_row(session, root, user_id)
+    if row is None:
+        return []
+    html = render_text("partials/task_row.html", row=row)
     created = event.kind == "created" and event.post_id == root.id
     return [(f"ch-{channel.id}" if created else f"row-{root.id}", html)]

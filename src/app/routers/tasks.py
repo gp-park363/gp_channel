@@ -1,0 +1,331 @@
+"""할 일·일정 채널의 할 일. 올리기, 상태, 책임자·담당자, 고치기, 목록."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, status
+from fastapi.responses import HTMLResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import SessionDep
+from app.core.deps import AuthzDep, current_user
+from app.core.templating import fragment, templates
+from app.models import Channel
+from app.routers.posts import (
+    Body,
+    Files,
+    apply_mentions,
+    channel_access,
+    check_upload_size,
+    not_found,
+    post_context,
+    store_attachments,
+)
+from app.services import tasks as engine
+from app.services.approvals import people_rows, search_people
+from app.services.navigation import build_navigation
+from app.services.permissions import Authorizer, ChannelAccess, can_view_replies
+from app.services.post_views import build_views
+from app.services.realtime import Event, publish, publish_counts
+from app.services.tasks import STATUS_LABELS, TaskDoc, TaskError
+
+router = APIRouter(tags=["tasks"], include_in_schema=False, dependencies=[Depends(current_user)])
+
+Title = Annotated[str, Form(max_length=engine.MAX_TITLE * 2)]
+DueDate = Annotated[str, Form(max_length=10)]
+DueTime = Annotated[str, Form(max_length=8)]
+People = Annotated[list[int] | None, Form()]
+Note = Annotated[str, Form(max_length=engine.MAX_NOTE)]
+Search = Annotated[str, Query(max_length=100)]
+
+
+def failed(error: TaskError) -> HTTPException:
+    if error.forbidden:
+        return HTTPException(status.HTTP_403_FORBIDDEN, str(error))
+    code = status.HTTP_409_CONFLICT if error.stale else status.HTTP_400_BAD_REQUEST
+    return HTTPException(code, str(error))
+
+
+async def task_channel(
+    session: AsyncSession, authz: Authorizer, channel_id: int
+) -> tuple[Channel, ChannelAccess]:
+    channel, access = await channel_access(session, authz, channel_id)
+    if channel.type != "task":
+        raise not_found()
+    return channel, access
+
+
+async def writable_channel(session: AsyncSession, authz: Authorizer, channel_id: int) -> Channel:
+    channel, access = await task_channel(session, authz, channel_id)
+    if not access.write:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "쓰기 권한이 없습니다.")
+    return channel
+
+
+async def open_doc(
+    session: AsyncSession, authz: Authorizer, post_id: int, *, lock: bool = False
+) -> tuple[TaskDoc, ChannelAccess]:
+    """글을 먼저 잠근다. 같은 할 일을 두 사람이 동시에 바꿔도 하나씩 처리한다."""
+    post, parent, channel, access = await post_context(session, authz, post_id, lock=lock)
+    if parent is not None or channel.type != "task" or post.deleted_at is not None:
+        raise not_found()
+    doc = await engine.load_doc(session, post, channel, lock=lock)
+    if doc is None:
+        raise not_found()
+    return doc, access
+
+
+async def respond(
+    session: AsyncSession, doc: TaskDoc, actor_id: int, changed: set[int]
+) -> Response:
+    await publish(session, Event("updated", doc.channel.id, doc.post.id, actor_id))
+    await publish_counts(session, changed | doc.people | {actor_id})
+    await session.commit()
+    return Response(headers={"HX-Redirect": f"/tasks/{doc.post.id}"})
+
+
+# 올리기
+
+
+@router.get("/channels/{channel_id}/tasks/new", response_class=HTMLResponse)
+async def new_task(
+    request: Request, channel_id: int, session: SessionDep, authz: AuthzDep
+) -> HTMLResponse:
+    channel = await writable_channel(session, authz, channel_id)
+    me = await people_rows(session, [authz.user.id])
+    return templates.TemplateResponse(
+        request,
+        "task_form.html",
+        {
+            "user": authz.user,
+            "navigation": await build_navigation(authz),
+            "active_tab": "home",
+            "channel": channel,
+            "doc": None,
+            "owner": me,
+            "assignees": me,
+            "max_assignees": engine.MAX_ASSIGNEES,
+            "people_url": f"/channels/{channel.id}/task-people",
+        },
+    )
+
+
+@router.post("/channels/{channel_id}/tasks", dependencies=[Depends(check_upload_size)])
+async def create_task(
+    channel_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    title: Title,
+    body: Body = "",
+    owner: Annotated[list[int] | None, Form()] = None,
+    assignees: People = None,
+    due_date: DueDate = "",
+    due_time: DueTime = "",
+    files: Files = None,
+) -> Response:
+    channel = await writable_channel(session, authz, channel_id)
+    if len(owner or []) != 1:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "책임자를 한 명 지정해 주세요.")
+    try:
+        doc = await engine.create_task(
+            session,
+            channel,
+            authz.user,
+            title=title,
+            body=body,
+            owner_id=owner[0],
+            assignees=assignees or [],
+            due_date=due_date,
+            due_time=due_time,
+        )
+    except TaskError as error:
+        raise failed(error) from error
+    await apply_mentions(session, doc.post, None, channel)
+    await store_attachments(session, doc.post, files or [])
+    await publish(session, Event("created", channel.id, doc.post.id, authz.user.id))
+    await publish_counts(session, doc.people | {authz.user.id})
+    await session.commit()
+    return Response(headers={"HX-Redirect": f"/tasks/{doc.post.id}"})
+
+
+@router.get("/channels/{channel_id}/task-people")
+async def task_people(
+    channel_id: int, session: SessionDep, authz: AuthzDep, q: Search = ""
+) -> list[dict[str, object]]:
+    """책임자·담당자로 고를 수 있는 사람. 채널을 읽을 수 있는 활성 사용자다."""
+    channel, _ = await task_channel(session, authz, channel_id)
+    return await search_people(session, q, within=await engine.channel_readers(session, channel))
+
+
+# 목록
+
+
+@router.get("/channels/{channel_id}/tasks", response_class=HTMLResponse)
+async def task_rows(
+    channel_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    tab: Annotated[str, Query(max_length=20)] = "open",
+    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
+) -> HTMLResponse:
+    channel, access = await task_channel(session, authz, channel_id)
+    listing = await engine.task_list(session, channel, access, authz.user.id, tab, page)
+    return fragment("partials/task_list.html", channel=channel, tasks=listing)
+
+
+# 할 일 화면
+
+
+@router.get("/tasks/{post_id}", response_class=HTMLResponse)
+async def task_page(
+    request: Request, post_id: int, session: SessionDep, authz: AuthzDep
+) -> HTMLResponse:
+    doc, access = await open_doc(session, authz, post_id)
+    (view,) = await build_views(session, [doc.post], authz, doc.channel, access)
+    is_manager = await authz.is_manager(doc.channel)
+    found = await engine.names(session, {doc.task.owner_id, doc.post.author_id})
+    user_id = authz.user.id
+    return templates.TemplateResponse(
+        request,
+        "task.html",
+        {
+            "user": authz.user,
+            "navigation": await build_navigation(authz),
+            "active_tab": "home",
+            "channel": doc.channel,
+            "v": view,
+            "task": doc.task,
+            "status_label": STATUS_LABELS[doc.task.status],
+            "owner_name": found.get(doc.task.owner_id, ""),
+            "assignee_rows": await people_rows(session, doc.assignees),
+            "owner_rows": await people_rows(session, [doc.task.owner_id]),
+            "due": engine.due_text(doc.task.due_date, doc.task.due_time),
+            "overdue": engine.is_overdue(doc.task),
+            "requested_name": (await engine.names(session, {doc.task.requested_by})).get(
+                doc.task.requested_by, ""
+            )
+            if doc.task.requested_by
+            else "",
+            "actions": engine.available_actions(doc, user_id, is_manager),
+            "is_owner": doc.is_owner(user_id),
+            "is_assignee": doc.is_assignee(user_id),
+            "can_change_owner": (doc.is_owner(user_id) or is_manager)
+            and doc.task.status not in ("done", "canceled"),
+            "can_change_assignees": doc.is_owner(user_id)
+            and doc.task.status not in ("done", "canceled"),
+            "can_edit": (doc.is_owner(user_id) or doc.post.author_id == user_id)
+            and doc.task.status != "canceled",
+            "max_assignees": engine.MAX_ASSIGNEES,
+            "people_url": f"/channels/{doc.channel.id}/task-people",
+            "show_thread": can_view_replies(access, doc.post, user_id),
+            "live_channel": (await authz.access(doc.channel)).can_enter,
+        },
+    )
+
+
+@router.post("/tasks/{post_id}/status")
+async def change_status(
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    action: Annotated[str, Form(max_length=20)],
+    expected: Annotated[str, Form(alias="from", max_length=20)],
+    note: Note = "",
+) -> Response:
+    doc, _ = await open_doc(session, authz, post_id, lock=True)
+    try:
+        engine.change_status(
+            session,
+            doc,
+            authz.user,
+            action,
+            expected,
+            note,
+            is_manager=await authz.is_manager(doc.channel),
+        )
+    except TaskError as error:
+        raise failed(error) from error
+    return await respond(session, doc, authz.user.id, set())
+
+
+@router.post("/tasks/{post_id}/assignees")
+async def change_assignees(
+    post_id: int, session: SessionDep, authz: AuthzDep, people: People = None
+) -> Response:
+    doc, _ = await open_doc(session, authz, post_id, lock=True)
+    try:
+        changed = await engine.change_assignees(session, doc, authz.user, people or [])
+    except TaskError as error:
+        raise failed(error) from error
+    return await respond(session, doc, authz.user.id, changed)
+
+
+@router.post("/tasks/{post_id}/owner")
+async def change_owner(
+    post_id: int, session: SessionDep, authz: AuthzDep, owner: People = None
+) -> Response:
+    doc, _ = await open_doc(session, authz, post_id, lock=True)
+    if len(owner or []) != 1:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "책임자를 한 명 지정해 주세요.")
+    try:
+        changed = await engine.change_owner(
+            session, doc, authz.user, owner[0], is_manager=await authz.is_manager(doc.channel)
+        )
+    except TaskError as error:
+        raise failed(error) from error
+    return await respond(session, doc, authz.user.id, changed)
+
+
+# 고치기
+
+
+@router.get("/tasks/{post_id}/edit", response_class=HTMLResponse)
+async def edit_page(
+    request: Request, post_id: int, session: SessionDep, authz: AuthzDep
+) -> HTMLResponse:
+    doc, _ = await open_doc(session, authz, post_id)
+    if not (doc.is_owner(authz.user.id) or doc.post.author_id == authz.user.id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "작성자와 책임자만 고칠 수 있습니다.")
+    return templates.TemplateResponse(
+        request,
+        "task_form.html",
+        {
+            "user": authz.user,
+            "navigation": await build_navigation(authz),
+            "active_tab": "home",
+            "channel": doc.channel,
+            "doc": doc,
+            "can_change_due": doc.is_owner(authz.user.id),
+        },
+    )
+
+
+@router.post("/tasks/{post_id}/edit")
+async def edit_task(
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    title: Title,
+    body: Body = "",
+    due_date: DueDate = "",
+    due_time: DueTime = "",
+) -> Response:
+    doc, _ = await open_doc(session, authz, post_id, lock=True)
+    if not doc.is_owner(authz.user.id):
+        # 기한 칸은 책임자에게만 보인다. 작성자가 보낸 값은 지금 기한으로 본다.
+        due_date = doc.task.due_date.isoformat() if doc.task.due_date else ""
+        due_time = doc.task.due_time.strftime("%H:%M") if doc.task.due_time else ""
+    try:
+        body_changed = await engine.edit_task(
+            session,
+            doc,
+            authz.user,
+            title=title,
+            body=body,
+            due_date=due_date,
+            due_time=due_time,
+        )
+    except TaskError as error:
+        raise failed(error) from error
+    if body_changed:
+        await apply_mentions(session, doc.post, None, doc.channel)
+    return await respond(session, doc, authz.user.id, set())
