@@ -1,4 +1,5 @@
 {% extends "page.html" %}
+{% from "partials/flow_fields.html" import people_picker %}
 {% from "partials/icons.html" import icon %}
 {% block title %}{{ channel.name }} 설정 · 바로채널{% endblock %}
 {% block content %}
@@ -104,6 +105,17 @@
 </section>
 {% endif %}
 {% if channel.type == "task" %}
+<section class="section stack" id="task-orphans">
+  <h2>책임자가 없는 할 일 <span class="muted">{{ task_orphans|length }}건</span></h2>
+  <p class="muted">책임자가 비활성이거나 채널 권한을 잃어 담당자 교체와 완료가 멈춘 할 일입니다. 제목과 사람만 보고 새 책임자를 정합니다. 본문을 보려면 채널 읽기 권한이 있어야 합니다.</p>
+  {% for row in task_orphans %}
+  <form class="stack flow-change" hx-post="/tasks/{{ row.post_id }}/manager-owner">
+    <strong>{{ row.title }} <span class="muted">책임자 {{ row.owner_name }} · {{ row.reason }}</span></strong>
+    {{ people_picker("owner", "/channels/%d/task/manager-people" % channel.id, [], 1) }}
+    <div class="row"><button>책임자 정하기</button></div>
+  </form>
+  {% else %}<p class="muted">없습니다.</p>{% endfor %}
+</section>
 <section class="section stack" id="task-default-view">
   <h2>기본 보기</h2>
   <p class="muted">채널을 열 때 처음 보이는 화면입니다. 보는 사람은 언제든 목록·보드·달력을 바꿔 봅니다.</p>

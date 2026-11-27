@@ -151,6 +151,15 @@ async def cleanup() -> None:
         await session.commit()
 
 
+async def schedule_digest() -> None:
+    """오전 8시·오후 1시가 지났으면 할 일·일정 모아 보기를 대기열에 넣는다. 회차마다 한 번이다."""
+    # task_inbox는 tasks와 notify를 거쳐 이 모듈과 이어진다. 여기서 불러 순환을 피한다.
+    from app.services.task_inbox import run_digest
+
+    async with SessionLocal() as session:
+        await run_digest(session)
+
+
 class Worker:
     def __init__(self) -> None:
         self._wake = asyncio.Event()
@@ -163,6 +172,7 @@ class Worker:
         cleaned = datetime.min.replace(tzinfo=UTC)
         while True:
             try:
+                await schedule_digest()
                 while await run_once() == BATCH:
                     pass
                 if datetime.now(UTC) - cleaned > CLEANUP_EVERY:

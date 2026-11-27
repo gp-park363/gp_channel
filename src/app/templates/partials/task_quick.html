@@ -7,7 +7,7 @@
   <input name="title" required maxlength="200" placeholder="하위 할 일 제목" aria-label="하위 할 일 제목">
   <div class="planner-group">
     <span class="muted">담당자 · {{ max_assignees }}명까지</span>
-    {{ people_picker("assignees", people_url, me, max_assignees) }}
+    {{ people_picker("assignees", people_url ~ "?groups=true", me, max_assignees) }}
   </div>
   <div class="row wrap">
     <input type="date" name="due_date" aria-label="기한 날짜">

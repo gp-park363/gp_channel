@@ -43,7 +43,7 @@
   </fieldset>
   <fieldset class="planner-group">
     <legend>담당자 <b class="required">필수</b> <small class="muted">{{ max_assignees }}명까지 · 일을 마치면 완료 요청을 합니다</small></legend>
-    {{ people_picker("assignees", people_url, assignees, max_assignees) }}
+    {{ people_picker("assignees", people_url ~ "?groups=true", assignees, max_assignees, "이름, 이메일, 소속으로 찾기 · @소속은 소속원 전원") }}
   </fieldset>
   <fieldset class="planner-group">
     <legend>기한 <small class="muted">선택 · 시각이 없으면 그날 끝까지</small></legend>

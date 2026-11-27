@@ -664,7 +664,8 @@
       menu.className = "mention-menu";
       rows.forEach((row) => {
         const button = document.createElement("button");
-        const taken = chosen().some((item) => item.email === row.email);
+        // @소속은 이메일이 없으므로 번호로 견준다.
+        const taken = chosen().some((item) => (row.email ? item.email === row.email : item.id === row.id));
         const [name, detail] = personText(row);
         button.type = "button";
         button.disabled = taken || Boolean(row.blocked);

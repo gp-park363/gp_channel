@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.templating import LOCAL_TZ
 from app.models import EVENT_RESPONSES, Channel, EventAttendee, Post, ScheduleEvent, User
+from app.services import notify
 from app.services.audit import record_audit
 from app.services.permissions import ChannelAccess
 from app.services.tasks import (
@@ -189,6 +190,7 @@ async def create_event(
         ends_at=ends.isoformat(),
         user_ids=picked,
     )
+    await notify.enqueue(session, "event_invited", post.id, picked, author.id)
     return EventDoc(post, channel, event, dict.fromkeys(picked))
 
 
@@ -216,17 +218,18 @@ async def edit_event(
     place = clean_location(location)
     picked = await check_attendees(session, doc.channel, attendees)
     event, post = doc.event, doc.post
-    notify: set[int] = set()
+    changed: set[int] = set()
     before_text = period_text(event)
     if (starts, ends, period[4]) != (event.starts_at, event.ends_at, event.all_day):
         event.starts_at, event.ends_at, event.all_day = starts, ends, period[4]
         add_change(session, post.id, actor.id, "period", before_text, period_text(event))
-        notify |= set(picked)
+        changed |= set(picked)
     if place != event.location:
         add_change(session, post.id, actor.id, "location", event.location, place)
         event.location = place
-        notify |= set(picked)
+        changed |= set(picked)
     before_people = list(doc.attendees)
+    added = [user_id for user_id in picked if user_id not in doc.attendees]
     if set(picked) != set(before_people):
         for row in await session.scalars(
             select(EventAttendee).where(EventAttendee.post_id == post.id)
@@ -263,10 +266,12 @@ async def edit_event(
     body_changed = title != post.title or body != post.body_md
     if body_changed:
         post.title, post.body_md, post.edited_at = title, body, now()
-    return body_changed, notify - {actor.id}
+    await notify.enqueue(session, "event_invited", post.id, added, actor.id)
+    await notify.enqueue(session, "event_changed", post.id, changed - set(added), actor.id)
+    return body_changed, changed - {actor.id}
 
 
-def cancel_event(session: AsyncSession, doc: EventDoc, actor: User) -> None:
+async def cancel_event(session: AsyncSession, doc: EventDoc, actor: User) -> None:
     if doc.post.author_id != actor.id:
         raise TaskError("일정은 작성자만 취소할 수 있습니다.", forbidden=True)
     if doc.is_canceled or doc.is_over:
@@ -276,6 +281,7 @@ def cancel_event(session: AsyncSession, doc: EventDoc, actor: User) -> None:
     record_audit(
         session, actor_id=actor.id, action="event.cancel", target_type="post", target_id=doc.post.id
     )
+    await notify.enqueue(session, "event_canceled", doc.post.id, list(doc.attendees), actor.id)
 
 
 async def respond(session: AsyncSession, doc: EventDoc, user: User, answer: str) -> None:

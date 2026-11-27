@@ -316,7 +316,15 @@ async def target_settings(session: AsyncSession, channel: Channel) -> dict:
             .order_by(WorkspaceGroup.name, Channel.name)
         )
     ).all()
+    # task_inbox는 tasks·notify를 부른다. 채널 설정 화면만 쓰므로 여기서 부른다.
+    from app.services.task_inbox import orphan_tasks
+
     return {
         "task_targets": chosen,
         "task_target_choices": [(row, name) for row, name in choices if row.id not in taken],
+        "task_orphans": [
+            row
+            for row in await orphan_tasks(session, [channel.group_id])
+            if row.channel.id == channel.id
+        ],
     }

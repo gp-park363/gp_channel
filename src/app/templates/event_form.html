@@ -30,7 +30,7 @@
   <label><span>장소 <small class="muted">선택 · 회의실 예약은 하지 않습니다</small></span> <input name="location" maxlength="100" value="{{ doc.event.location or '' if doc else '' }}"></label>
   <fieldset class="planner-group">
     <legend>참석자 <small class="muted">{{ max_attendees }}명까지 · 이 채널을 읽을 수 있는 사람</small></legend>
-    {{ people_picker("attendees", people_url, attendees, max_attendees) }}
+    {{ people_picker("attendees", people_url ~ "?groups=true", attendees, max_attendees, "이름, 이메일, 소속으로 찾기 · @소속은 소속원 전원") }}
   </fieldset>
   {{ editor("본문", value=doc.post.body_md if doc else "", rows=6, mentions="/channels/%d/mention-candidates" % channel.id) }}
   {% if not doc %}{% include "partials/file_picker.html" %}{% endif %}

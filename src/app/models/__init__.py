@@ -48,6 +48,7 @@ from app.models.task import (
     TaskApprovalTarget,
     TaskAssignee,
     TaskChange,
+    TaskDigestRun,
 )
 from app.models.work import WorkCommand, WorkMessage
 
@@ -97,6 +98,7 @@ __all__ = [
     "TaskApprovalTarget",
     "TaskAssignee",
     "TaskChange",
+    "TaskDigestRun",
     "User",
     "UserDepartment",
     "WorkCommand",

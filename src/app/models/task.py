@@ -130,3 +130,13 @@ class EventAttendee(Base):
     # 비어 있으면 아직 응답하지 않았다.
     response: Mapped[str | None] = mapped_column(String(10))
     responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TaskDigestRun(Base):
+    """오전 8시·오후 1시 모아 보기 알림을 넣은 회차. 서버가 여럿이어도 한 번만 넣는다."""
+
+    __tablename__ = "task_digest_run"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    slot: Mapped[str] = mapped_column(String(10), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

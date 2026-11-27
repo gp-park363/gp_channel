@@ -23,6 +23,7 @@ from app.services.navigation import build_navigation, unread_payload
 from app.services.permissions import Authorizer, can_view_replies
 from app.services.post_views import REMOVED_HTML, build_views, can_view_any, pinned_views
 from app.services.realtime import Event
+from app.services.task_inbox import inbox
 from app.services.tasks import task_row
 
 Message = tuple[str, str]
@@ -62,6 +63,7 @@ async def todo_count(user_id: int) -> int | None:
         waiting += len(references)
         waiting += len(await stalled_flows(session, await authz.managed_group_ids()))
         waiting += await flow_todo_count(session, user_id)
+        waiting += (await inbox(session, authz)).count
         return len(acks) + waiting
 
 

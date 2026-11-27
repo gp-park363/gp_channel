@@ -13,7 +13,17 @@ from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.templating import LOCAL_TZ
-from app.models import Channel, Post, PostRevision, Task, TaskAssignee, TaskChange, User
+from app.models import (
+    Channel,
+    Department,
+    Post,
+    PostRevision,
+    Task,
+    TaskAssignee,
+    TaskChange,
+    User,
+)
+from app.services import notify
 from app.services.audit import record_audit
 from app.services.permissions import ChannelAccess, access_for_users
 
@@ -207,6 +217,61 @@ async def names(session: AsyncSession, user_ids: Iterable[int]) -> dict[int, str
     return dict((await session.execute(select(User.id, User.name).where(User.id.in_(ids)))).all())
 
 
+async def expand_people(
+    session: AsyncSession, channel: Channel, picks: Sequence[str | int]
+) -> list[int]:
+    """사람 번호와 @소속("d번호")을 사람 번호로 펼친다. 멘션과 같이 하위 소속까지 펼치고,
+    소속으로 펼친 사람 중 이 채널을 읽을 수 없는 사람은 뺀다. 직접 고른 사람은 그대로 둔다."""
+    # mentions는 post_views를 거쳐 이 모듈과 이어진다. 여기서 부른다.
+    from app.services.mentions import _department_members
+
+    people: list[int] = []
+    departments: list[int] = []
+    for pick in picks:
+        text = str(pick).strip()
+        if text.startswith("d") and text[1:].isdigit():
+            departments.append(int(text[1:]))
+            people.append(-int(text[1:]))
+        elif text.isdigit():
+            people.append(int(text))
+        else:
+            raise TaskError("사람을 다시 골라 주세요.")
+    if not departments:
+        return list(dict.fromkeys(people))
+    members = await _department_members(session, set(departments))
+    allowed = await eligible(session, channel, {one for found in members.values() for one in found})
+    found_names = await names(session, allowed)
+    expanded: list[int] = []
+    for one in people:
+        if one > 0:
+            expanded.append(one)
+        else:
+            expanded += sorted(
+                (user_id for user_id in members.get(-one, set()) if user_id in allowed),
+                key=lambda user_id: found_names.get(user_id, ""),
+            )
+    return list(dict.fromkeys(expanded))
+
+
+async def department_rows(session: AsyncSession, query: str) -> list[dict[str, object]]:
+    """사람 고르기에서 @소속으로 넣을 소속. 고르면 하위 소속까지 펼친다."""
+    rows = await session.scalars(
+        select(Department)
+        .where(Department.name.contains(query.strip(), autoescape=True))
+        .order_by(Department.name)
+        .limit(5)
+    )
+    return [
+        {
+            "id": f"d{row.id}",
+            "name": f"@{row.name}",
+            "email": "",
+            "department": "소속 전원(하위 소속 포함, 채널을 읽을 수 있는 사람만)",
+        }
+        for row in rows
+    ]
+
+
 def clean_title(title: str) -> str:
     title = " ".join(title.split())
     if not title or len(title) > MAX_TITLE:
@@ -343,6 +408,8 @@ async def create_task(
         due=day.isoformat() if day else None,
         **({"parent_post_id": parent.post.id} if parent else {}),
     )
+    await notify.enqueue(session, "task_assigned", post.id, picked, author.id)
+    await notify.enqueue(session, "task_owner", post.id, [owner_id], author.id)
     ancestors = [*parent.ancestors, parent.task] if parent else []
     if parent is not None:
         add_change(session, parent.post.id, author.id, "subtask", None, title)
@@ -466,6 +533,12 @@ async def change_status(
         STATUS_LABELS[task.status],
         note if action.takes_note else None,
     )
+    if key == "request":
+        await notify.enqueue(session, "task_review", doc.post.id, [task.owner_id], actor.id)
+    elif key == "return":
+        await notify.enqueue(session, "task_returned", doc.post.id, doc.assignees, actor.id)
+    elif key == "complete":
+        await notify.enqueue(session, "task_done", doc.post.id, doc.assignees, actor.id)
     touched: list[int] = []
     if key == "cancel":
         touched = await cancel_below(session, doc, actor.id)
@@ -569,6 +642,7 @@ async def change_assignees(
         after=after,
     )
     doc.assignees = after
+    await notify.enqueue(session, "task_assigned", doc.post.id, new, actor.id)
     return set(before) ^ set(after)
 
 
@@ -606,6 +680,7 @@ async def change_owner(
         by_manager=is_manager and before != actor.id and not doc.is_upper_owner(actor.id),
         by_upper_owner=before != actor.id and doc.is_upper_owner(actor.id),
     )
+    await notify.enqueue(session, "task_owner", doc.post.id, [owner_id], actor.id)
     return {before, owner_id}
 
 

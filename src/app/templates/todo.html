@@ -37,6 +37,67 @@
   {% else %}<p class="muted">{{ empty }}</p>{% endif %}
 </section>
 {% endmacro %}
+{% set task_labels = {"overdue": "기한 지남", "today": "오늘", "week": "이번 주", "later": "나중", "none": "기한 없음", "review": "완료 요청", "check": "담당자 확인 필요", "children_done": "하위를 모두 마침"} %}
+{% if task_inbox.orphans %}
+<section class="section">
+  <h2>책임자가 없는 할 일 <span class="muted">{{ task_inbox.orphans|length }}건</span></h2>
+  <ul class="list">
+    {% for row in task_inbox.orphans %}
+    <li class="row">
+      <a class="list-link" href="/channels/{{ row.channel.id }}/settings#task-orphans">{{ row.title }}</a>
+      <span class="spacer"></span>
+      <span class="muted">{{ row.channel.name }} · 책임자 {{ row.owner_name }}({{ row.reason }})</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if task_inbox.owned %}
+<section class="section">
+  <h2>책임 할 일 <span class="muted">{{ task_inbox.owned|length }}건</span></h2>
+  <ul class="list">
+    {% for item in task_inbox.owned %}
+    <li class="row">
+      <a class="list-link" href="/tasks/{{ item.row.post_id }}">{{ item.row.title }}</a>
+      <span class="tag{% if item.counted %} blue{% endif %}">{{ task_labels[item.bucket] }}</span>
+      <span class="spacer"></span>
+      <span class="muted">{{ item.channel.name }}{% if item.row.path %} · {{ item.row.path|join(" › ") }}{% endif %}{% if item.row.due %} · {{ item.row.due }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if task_inbox.assigned %}
+<section class="section">
+  <h2>맡은 할 일 <span class="muted">{{ task_inbox.assigned|length }}건</span></h2>
+  <ul class="list">
+    {% for item in task_inbox.assigned %}
+    <li class="row">
+      <a class="list-link" href="/tasks/{{ item.row.post_id }}">{{ item.row.title }}</a>
+      {% if item.row.status == "review" %}<span class="tag">완료 요청함</span>{% else %}<span class="tag{% if item.bucket == 'overdue' %} danger{% elif item.counted %} blue{% endif %}">{{ task_labels[item.bucket] }}</span>{% endif %}
+      <span class="spacer"></span>
+      <span class="muted">{{ item.channel.name }}{% if item.row.path %} · {{ item.row.path|join(" › ") }}{% endif %}{% if item.row.due %} · {{ item.row.due }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if task_inbox.events %}
+<section class="section">
+  <h2>오늘·이번 주 일정 <span class="muted">{{ task_inbox.events|length }}건</span></h2>
+  <ul class="list">
+    {% for item in task_inbox.events %}
+    <li class="row">
+      <span class="event-period">{{ item.row.period }}</span>
+      <a class="list-link" href="/tasks/{{ item.row.post_id }}">{{ item.row.title }}</a>
+      {% if item.row.invited and item.row.mine is none %}<span class="tag{% if item.counted %} blue{% endif %}">응답 전</span>{% endif %}
+      <span class="spacer"></span>
+      <span class="muted">{{ item.channel.name }}{% if item.row.location %} · {{ item.row.location }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% if flow_stalled %}
 <section class="section">
   <h2>멈춘 워크플로우 <span class="muted">{{ flow_stalled|length }}건</span></h2>

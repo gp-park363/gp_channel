@@ -7,6 +7,7 @@
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -18,12 +19,16 @@ from app.models import (
     ApprovalReview,
     ApprovalStep,
     Channel,
+    EventAttendee,
     FlowItem,
     FlowTask,
     MentionAck,
     Post,
     PushOutbox,
     PushPreference,
+    ScheduleEvent,
+    Task,
+    TaskAssignee,
     User,
 )
 from app.services import push
@@ -50,6 +55,15 @@ KINDS = {
     "flow_result": Kind("워크플로우가 끝났습니다", "flow_result", 70),
     "mention_again": Kind("다시 확인해 주세요", "mention", 60),
     "mention": Kind("읽음 확인 요청이 왔습니다", "mention", 50),
+    "task_review": Kind("완료 요청이 왔습니다", "task", 88),
+    "task_returned": Kind("완료 요청이 되돌아왔습니다", "task", 87),
+    "task_assigned": Kind("할 일을 맡게 되었습니다", "task", 80),
+    "task_owner": Kind("할 일의 책임자가 되었습니다", "task", 79),
+    "event_canceled": Kind("일정이 취소되었습니다", "event", 66),
+    "event_changed": Kind("일정이 바뀌었습니다", "event", 65),
+    "event_invited": Kind("일정에 초대되었습니다", "event", 64),
+    "task_done": Kind("할 일이 완료되었습니다", "task_done", 40),
+    "task_digest": Kind("할 일과 일정 모아 보기", "task_digest", 10),
     "approval_reference": Kind("참조 문서가 왔습니다", "approval_reference", 30),
     "approval_receiving": Kind("수신 대기 문서가 왔습니다", "approval_receiving", 20),
 }
@@ -61,6 +75,20 @@ GROUPS = [
     ("approval_result", "결재 결과", "내가 올린 결재의 승인·반려·폐기", True),
     ("flow", "워크플로우 차례·보완", "처리할 차례, 보완 요청", True),
     ("flow_result", "워크플로우 결과", "내가 등록한 건의 완료·반려·폐기", True),
+    (
+        "task",
+        "할 일 배정·완료 요청",
+        "할 일을 맡음, 책임자가 됨, 완료 요청이 옴, 완료 요청이 되돌아옴",
+        True,
+    ),
+    (
+        "task_digest",
+        "할 일·일정 모아 보기",
+        "오전 8시 기한 지남·오늘까지·오늘 일정, 오후 1시 오늘까지·내일까지·내일 일정",
+        True,
+    ),
+    ("event", "일정 초대·변경", "일정에 초대됨, 일시·장소가 바뀜, 취소됨", True),
+    ("task_done", "할 일 완료", "내가 맡은 할 일을 책임자가 완료함", False),
     ("approval_reference", "참조 문서", "참조자로 지정됨", False),
     ("approval_receiving", "수신 대기", "수신 채널에 문서가 옴. 받을 사람이 많을 수 있다", False),
 ]
@@ -155,6 +183,8 @@ async def decide(session: AsyncSession, row: PushOutbox) -> Decision:
         return skip("inactive")
     if not await enabled_for(session, user.id, kind.group):
         return skip("off")
+    if row.kind == "task_digest":
+        return await decide_digest(session, row, user)
     post = await session.get(Post, row.post_id)
     if post is None or post.deleted_at is not None:
         return skip("deleted")
@@ -180,7 +210,23 @@ async def decide(session: AsyncSession, row: PushOutbox) -> Decision:
     )
 
 
+async def decide_digest(session: AsyncSession, row: PushOutbox, user: User) -> Decision:
+    """모아 보기는 보내기 직전에 다시 센다. 그 사이 다 끝냈으면 보내지 않는다."""
+    # task_inbox는 tasks를 거쳐 이 모듈을 부른다. 여기서 불러 순환을 피한다.
+    from app.services.task_inbox import digest_for, digest_slot
+
+    slot = digest_slot(row.dedupe_key)
+    digest = await digest_for(session, user, slot, datetime.now(UTC))
+    if digest.empty:
+        return skip("done")
+    return Decision(
+        {"title": digest.title, "body": digest.body, "tag": f"task_digest-{slot}", "url": "/todo"}
+    )
+
+
 def url_for(kind: str, post_id: int) -> str:
+    if kind.startswith(("task_", "event_")):
+        return f"/tasks/{post_id}"
     if kind.startswith("approval_"):
         return f"/approvals/{post_id}"
     if kind.startswith("flow_"):
@@ -203,6 +249,10 @@ async def still_pending(session: AsyncSession, kind: str, post: Post, user_id: i
     if kind.startswith("approval_"):
         approval = await session.scalar(select(Approval).where(Approval.post_id == post.id))
         return approval is not None and await approval_pending(session, kind, approval, user_id)
+    if kind.startswith("task_"):
+        return await task_pending(session, kind, post, user_id)
+    if kind.startswith("event_"):
+        return await event_pending(session, kind, post, user_id)
     item = await session.scalar(select(FlowItem).where(FlowItem.post_id == post.id))
     if item is None:
         return False
@@ -261,3 +311,35 @@ async def approval_pending(
     if kind == "approval_receiving":
         return approval.status == "receiving"
     return approval.status in ("approved", "rejected", "discarded")
+
+
+async def task_pending(session: AsyncSession, kind: str, post: Post, user_id: int) -> bool:
+    task = await session.get(Task, post.id)
+    if task is None:
+        return False
+    assigned = bool(
+        await session.scalar(
+            select(TaskAssignee.user_id).where(
+                TaskAssignee.post_id == post.id, TaskAssignee.user_id == user_id
+            )
+        )
+    )
+    if kind == "task_review":
+        return task.status == "review" and task.owner_id == user_id
+    if kind == "task_returned":
+        return task.status == "doing" and assigned
+    if kind == "task_assigned":
+        return task.status in ("todo", "doing") and assigned
+    if kind == "task_owner":
+        return task.status in ("todo", "doing", "review") and task.owner_id == user_id
+    return task.status == "done"
+
+
+async def event_pending(session: AsyncSession, kind: str, post: Post, user_id: int) -> bool:
+    event = await session.get(ScheduleEvent, post.id)
+    if event is None:
+        return False
+    if kind == "event_canceled":
+        return event.canceled_at is not None
+    invited = await session.get(EventAttendee, (post.id, user_id))
+    return invited is not None and event.canceled_at is None and event.ends_at > datetime.now(UTC)

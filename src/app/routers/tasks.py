@@ -41,6 +41,8 @@ Title = Annotated[str, Form(max_length=engine.MAX_TITLE * 2)]
 DueDate = Annotated[str, Form(max_length=10)]
 DueTime = Annotated[str, Form(max_length=8)]
 People = Annotated[list[int] | None, Form()]
+# 사람 번호나 @소속("d번호"). 소속은 채널을 읽을 수 있는 소속원으로 펼친다.
+Picks = Annotated[list[str] | None, Form()]
 Note = Annotated[str, Form(max_length=engine.MAX_NOTE)]
 Search = Annotated[str, Query(max_length=100)]
 
@@ -131,7 +133,7 @@ async def create_task(
     title: Title,
     body: Body = "",
     owner: Annotated[list[int] | None, Form()] = None,
-    assignees: People = None,
+    assignees: Picks = None,
     due_date: DueDate = "",
     due_time: DueTime = "",
     files: Files = None,
@@ -150,7 +152,7 @@ async def save_new(
     title: str,
     body: str,
     owner: list[int] | None,
-    assignees: list[int] | None,
+    assignees: list[str] | None,
     due_date: str,
     due_time: str,
     files: list | None,
@@ -167,7 +169,7 @@ async def save_new(
             title=title,
             body=body,
             owner_id=owner[0],
-            assignees=assignees or [],
+            assignees=await engine.expand_people(session, channel, assignees or []),
             due_date=due_date,
             due_time=due_time,
             parent=parent,
@@ -247,7 +249,7 @@ async def create_subtask(
     title: Title,
     body: Body = "",
     owner: Annotated[list[int] | None, Form()] = None,
-    assignees: People = None,
+    assignees: Picks = None,
     due_date: DueDate = "",
     due_time: DueTime = "",
     files: Files = None,
@@ -291,11 +293,18 @@ async def check_add_child(parent: TaskDoc, authz: Authorizer, access: ChannelAcc
 
 @router.get("/channels/{channel_id}/task-people")
 async def task_people(
-    channel_id: int, session: SessionDep, authz: AuthzDep, q: Search = ""
+    channel_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    q: Search = "",
+    groups: Annotated[bool, Query()] = False,
 ) -> list[dict[str, object]]:
     """책임자·담당자로 고를 수 있는 사람. 채널을 읽을 수 있는 활성 사용자다."""
     channel, _ = await task_channel(session, authz, channel_id)
-    return await search_people(session, q, within=await engine.channel_readers(session, channel))
+    found = await search_people(session, q, within=await engine.channel_readers(session, channel))
+    if groups and q.strip():
+        found += await engine.department_rows(session, q)
+    return found
 
 
 # 목록
@@ -403,11 +412,12 @@ async def change_status(
 
 @router.post("/tasks/{post_id}/assignees")
 async def change_assignees(
-    post_id: int, session: SessionDep, authz: AuthzDep, people: People = None
+    post_id: int, session: SessionDep, authz: AuthzDep, people: Picks = None
 ) -> Response:
     doc, _ = await open_doc(session, authz, post_id, lock=True)
     try:
-        changed = await engine.change_assignees(session, doc, authz.user, people or [])
+        picked = await engine.expand_people(session, doc.channel, people or [])
+        changed = await engine.change_assignees(session, doc, authz.user, picked)
     except TaskError as error:
         raise failed(error) from error
     return await respond(session, doc, authz.user.id, changed)
@@ -666,5 +676,43 @@ async def save_default_view(
         before={"default_view": before},
         after={"default_view": view},
     )
+    await session.commit()
+    return Response(headers=REFRESH)
+
+
+# 책임자가 없는 할 일(11절). 그룹 관리자는 글 권한 없이 제목과 사람만 보고 책임자를 정한다.
+
+
+@router.get("/channels/{channel_id}/task/manager-people")
+async def manager_people(
+    channel_id: int, session: SessionDep, user: CurrentUser, q: Search = ""
+) -> list[dict[str, object]]:
+    channel = await managed_channel(session, channel_id, user)
+    if channel.type != "task":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일·일정 채널이 아닙니다.")
+    return await search_people(session, q, within=await engine.channel_readers(session, channel))
+
+
+@router.post("/tasks/{post_id}/manager-owner")
+async def manager_owner(
+    post_id: int, session: SessionDep, user: CurrentUser, owner: People = None
+) -> Response:
+    post = await session.get(Post, post_id, with_for_update=True)
+    if post is None or post.deleted_at is not None:
+        raise not_found()
+    channel = await managed_channel(session, post.channel_id, user)
+    doc = (
+        await engine.load_doc(session, post, channel, lock=True) if channel.type == "task" else None
+    )
+    if doc is None:
+        raise not_found()
+    if len(owner or []) != 1:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "책임자를 한 명 지정해 주세요.")
+    try:
+        changed = await engine.change_owner(session, doc, user, owner[0], is_manager=True)
+    except TaskError as error:
+        raise failed(error) from error
+    await publish(session, Event("updated", channel.id, post.id, user.id))
+    await publish_counts(session, changed | {user.id})
     await session.commit()
     return Response(headers=REFRESH)

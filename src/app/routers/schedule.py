@@ -27,7 +27,7 @@ from app.services.navigation import build_navigation
 from app.services.permissions import Authorizer, ChannelAccess, can_view_replies
 from app.services.post_views import build_views
 from app.services.realtime import Event, publish, publish_counts
-from app.services.tasks import MAX_TITLE, TaskError
+from app.services.tasks import MAX_TITLE, TaskError, expand_people
 
 router = APIRouter(tags=["schedule"], include_in_schema=False, dependencies=[Depends(current_user)])
 
@@ -35,7 +35,8 @@ Title = Annotated[str, Form(max_length=MAX_TITLE * 2)]
 Day = Annotated[str, Form(max_length=10)]
 Hour = Annotated[str, Form(max_length=8)]
 Location = Annotated[str, Form(max_length=engine.MAX_LOCATION * 2)]
-People = Annotated[list[int] | None, Form()]
+# 사람 번호나 @소속("d번호"). 소속은 채널을 읽을 수 있는 소속원으로 펼친다.
+People = Annotated[list[str] | None, Form()]
 AllDay = Annotated[bool, Form()]
 
 
@@ -124,6 +125,7 @@ async def create_event(
     files: Files = None,
 ) -> Response:
     channel = await writable_channel(session, authz, channel_id)
+    channel_of = channel
     try:
         doc = await engine.create_event(
             session,
@@ -133,7 +135,7 @@ async def create_event(
             body=body,
             period=(start_date, start_time, end_date, end_time, all_day),
             location=location,
-            attendees=attendees or [],
+            attendees=await expand_people(session, channel_of, attendees or []),
         )
     except TaskError as error:
         raise failed(error) from error
@@ -196,7 +198,7 @@ async def respond(
 async def cancel(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
     doc, _ = await open_event(session, authz, post_id, lock=True)
     try:
-        engine.cancel_event(session, doc, authz.user)
+        await engine.cancel_event(session, doc, authz.user)
     except TaskError as error:
         raise failed(error) from error
     return await done(session, doc, authz.user.id, set(doc.attendees))
@@ -231,6 +233,7 @@ async def edit_event(
 ) -> Response:
     doc, _ = await open_event(session, authz, post_id, lock=True)
     before = set(doc.attendees)
+    channel_of = doc.channel
     try:
         body_changed, _notify = await engine.edit_event(
             session,
@@ -240,11 +243,10 @@ async def edit_event(
             body=body,
             period=(start_date, start_time, end_date, end_time, all_day),
             location=location,
-            attendees=attendees or [],
+            attendees=await expand_people(session, channel_of, attendees or []),
         )
     except TaskError as error:
         raise failed(error) from error
     if body_changed:
         await apply_mentions(session, doc.post, None, doc.channel)
-    # 변경 알림(_notify)은 6단계 알림에서 보낸다.
     return await done(session, doc, authz.user.id, before | set(doc.attendees))

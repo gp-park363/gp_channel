@@ -52,7 +52,7 @@
     {% if can_change_assignees %}
     <form class="stack" hx-post="/tasks/{{ v.post.id }}/assignees" hx-swap="none">
       <strong>담당자 <span class="muted">{{ max_assignees }}명까지 · 마지막 한 명은 뺄 수 없습니다</span></strong>
-      {{ people_picker("people", people_url, assignee_rows, max_assignees) }}
+      {{ people_picker("people", people_url ~ "?groups=true", assignee_rows, max_assignees, "이름, 이메일, 소속으로 찾기 · @소속은 소속원 전원") }}
       <div class="row"><button>담당자 저장</button></div>
     </form>
     {% endif %}

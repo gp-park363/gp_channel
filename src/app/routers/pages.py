@@ -31,6 +31,7 @@ from app.services.navigation import build_navigation
 from app.services.permissions import ChannelAccess
 from app.services.post_views import build_views, pinned_views, timeline_posts
 from app.services.realtime import publish_counts
+from app.services.task_inbox import inbox
 from app.services.task_views import VIEWS, board, calendar, parse_month, pick_view
 from app.services.tasks import task_list
 from app.services.unread import COUNTED_TYPES, mark_read
@@ -83,6 +84,7 @@ async def todo(request: Request, session: SessionDep, authz: AuthzDep) -> HTMLRe
             "flow_notices": await flow_notices(session, authz.user.id),
             "flow_registered": await my_flow_registered(session, authz.user.id),
             "flow_handled": await my_flow_handled(session, authz.user.id),
+            "task_inbox": await inbox(session, authz),
         },
     )
 
