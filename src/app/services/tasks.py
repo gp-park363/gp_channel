@@ -730,6 +730,10 @@ class TaskRow:
     total_children: int = 0
     # 하위 할 일이면 최상위부터 바로 위까지의 제목.
     path: list[str] = field(default_factory=list)
+    # 채널 기준 단계(1~3). 목록에서 들여쓰기에 쓴다.
+    level: int = 1
+    # 목록에서 바로 하위 할 일을 더할 수 있는지.
+    can_add_child: bool = False
 
     @property
     def status_label(self) -> str:
@@ -764,6 +768,8 @@ class TaskListing:
     rows: list[TaskRow]
     page: int
     pages: int
+    # 참이면 하위를 들여써 보여준다. 사람으로 거르는 탭은 상위 경로를 단 평평한 목록이다.
+    tree: bool = True
 
 
 def tab_condition(tab: str, user_id: int):
@@ -794,8 +800,12 @@ def visible_tasks(channel: Channel, access: ChannelAccess, user_id: int, *, top_
 
 
 async def build_rows(
-    session: AsyncSession, pairs: Sequence[tuple[Task, Post]], user_id: int
+    session: AsyncSession,
+    pairs: Sequence[tuple[Task, Post]],
+    user_id: int,
+    can_write: bool = False,
 ) -> list[TaskRow]:
+    """can_write는 보는 사람의 채널 쓰기 권한이다. 하위 할 일을 바로 더할 수 있는지 정한다."""
     ids = [task.post_id for task, _ in pairs]
     people: dict[int, list[int]] = defaultdict(list)
     for post_id, assignee in await session.execute(
@@ -840,6 +850,10 @@ async def build_rows(
             done_children=progress[task.post_id][0] if task.post_id in progress else 0,
             total_children=progress[task.post_id][1] if task.post_id in progress else 0,
             path=paths.get(task.post_id, []),
+            level=task.depth,
+            can_add_child=task.depth < MAX_DEPTH
+            and task.status != "canceled"
+            and (can_write or user_id == task.owner_id or user_id in people[task.post_id]),
         )
         for task, post in pairs
     ]
@@ -878,20 +892,58 @@ async def task_list(
             .limit(PAGE_SIZE)
         )
     ).all()
+    tree = tab not in PERSON_TABS
+    if tree:
+        # 최상위 할 일 아래에 하위를 트리 순서로 들여써 보여준다. 쪽 나눔은 최상위 기준이다.
+        pairs = await with_descendants(session, pairs, tab in ("canceled", "all"))
     return TaskListing(
         tab=tab,
         tabs=[(key, label, counts[key] or 0) for key, label in TABS.items()],
-        rows=await build_rows(session, pairs, user_id),
+        rows=await build_rows(session, pairs, user_id, access.write),
         page=page,
         pages=pages,
+        tree=tree,
     )
 
 
-async def task_row(session: AsyncSession, post: Post, user_id: int) -> TaskRow | None:
+async def with_descendants(
+    session: AsyncSession, tops: Sequence[tuple[Task, Post]], include_canceled: bool
+) -> list[tuple[Task, Post]]:
+    """최상위마다 그 아래 하위를 먼저 만든 순서로 붙인다. 취소한 하위는 취소·전체 탭에서만."""
+    by_parent: dict[int, list[tuple[Task, Post]]] = defaultdict(list)
+    level = [task.post_id for task, _ in tops]
+    while level:
+        query = (
+            select(Task, Post)
+            .join(Post, Post.id == Task.post_id)
+            .where(Task.parent_id.in_(level), Post.deleted_at.is_(None))
+            .order_by(Task.post_id)
+        )
+        if not include_canceled:
+            query = query.where(Task.status != "canceled")
+        found = (await session.execute(query)).all()
+        for task, post in found:
+            by_parent[task.parent_id].append((task, post))
+        level = [task.post_id for task, _ in found]
+    ordered: list[tuple[Task, Post]] = []
+
+    def walk(pair: tuple[Task, Post]) -> None:
+        ordered.append(pair)
+        for child in by_parent[pair[0].post_id]:
+            walk(child)
+
+    for pair in tops:
+        walk(pair)
+    return ordered
+
+
+async def task_row(
+    session: AsyncSession, post: Post, user_id: int, can_write: bool = False
+) -> TaskRow | None:
     task = await session.get(Task, post.id)
     if task is None:
         return None
-    (row,) = await build_rows(session, [(task, post)], user_id)
+    (row,) = await build_rows(session, [(task, post)], user_id, can_write)
     return row
 
 

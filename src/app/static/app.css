@@ -551,3 +551,11 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .task-node.is-canceled .list-link { text-decoration: line-through; }
 .task-node-actions { gap: 6px; }
 .task-node-actions button { font-size: 13px; min-height: 32px; padding: 0 10px; }
+/* 할 일 목록: 하위 할 일 들여쓰기와 바로 더하기 */
+.task-tree-list .task-row.level-2 { border-left: 2px solid var(--fill); margin-left: 22px; padding-left: 12px; }
+.task-tree-list .task-row.level-3 { border-left: 2px solid var(--fill); margin-left: 44px; padding-left: 12px; }
+.task-tree-list .task-path { display: none; }
+.task-quick summary { color: var(--accent, inherit); cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
+.task-quick summary::-webkit-details-marker { display: none; }
+.task-quick[open] summary { margin-bottom: 8px; }
+.task-quick-form { background: var(--fill); border-radius: 10px; padding: 12px; }

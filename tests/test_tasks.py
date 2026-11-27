@@ -440,12 +440,14 @@ def test_parent_with_children_cannot_be_deleted():
     assert page.post(f"/posts/{top}/delete").status_code == 200
 
 
-def test_subtasks_stay_out_of_channel_list_but_in_person_tabs():
+def test_subtasks_sit_under_parent_and_in_person_tabs():
     channel, _, lead, kim, _, _, _ = setup_channel()
     top, middle, _ = tree(lead, kim, channel)
     page = browser(kim)
     listing = page.get(f"/channels/{channel.id}/tasks").text
-    assert "보도자료" in listing and "법무 검토" not in listing
+    # 하위 할 일은 따로 한 줄을 차지하지 않고 상위 아래에 들여써 나온다.
+    assert listing.index("보도자료") < listing.index("법무 검토")
+    assert "하위 0/1" in listing
     mine = page.get(f"/channels/{channel.id}/tasks?tab=mine").text
     assert "법무 검토" in mine and "조항 확인" in mine and "보도자료 › 법무 검토" in mine
     messages = run(messages_for(Event("created", channel.id, middle, lead.id), kim.id))
@@ -595,3 +597,60 @@ def test_copy_is_a_snapshot_and_change_is_flagged():
     page.post(f"/tasks/{post_id}/edit", data={"title": "바뀐 제목", "body": "본문"})
     assert "바뀐 내용이 있습니다" in page.get(f"/tasks/{post_id}").text
     assert "원래 제목 사본" in page.get(f"/approvals/{approval_post}").text
+
+
+# 채널 목록: 하위 들여쓰기와 바로 더하기
+
+
+def test_channel_list_indents_subtasks_under_their_parent():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    top, middle, leaf = tree(lead, kim, channel)
+    other = created_id(create(browser(lead), channel, title="다른 일", owner=lead, assignees=[kim]))
+    text = browser(lead).get(f"/channels/{channel.id}/tasks").text
+    assert "task-tree-list" in text
+    order = [text.index(f'id="task-row-{one}"') for one in (top, middle, leaf, other)]
+    assert order == sorted(order)
+    assert f'id="task-row-{middle}" class="flow-row task-row level-2"' in text
+    assert f'id="task-row-{leaf}" class="flow-row task-row level-3"' in text
+    # 3단계 행에는 바로 더하기가 없다.
+    assert f"/tasks/{leaf}/quick-subtask" not in text and f"/tasks/{middle}/quick-subtask" in text
+    # 사람 탭은 들여쓰지 않고 상위 경로를 단다.
+    mine = browser(kim).get(f"/channels/{channel.id}/tasks?tab=mine").text
+    assert "task-tree-list" not in mine and "보도자료 › 법무 검토" in mine
+
+
+def test_canceled_subtasks_show_only_in_canceled_and_all_tabs():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    top = created_id(create(page, channel, owner=lead, assignees=[kim]))
+    child = created_id(sub(page, top, "그만둔 일", lead, [kim]))
+    assert act(page, child, "cancel", "todo").status_code == 200
+    assert f"task-row-{child}" not in page.get(f"/channels/{channel.id}/tasks").text
+    assert f"task-row-{child}" in page.get(f"/channels/{channel.id}/tasks?tab=all").text
+
+
+def test_quick_add_subtask_from_channel_list():
+    channel, _, lead, kim, lee, viewer, _ = setup_channel()
+    top = created_id(create(browser(lead), channel, owner=lead, assignees=[kim]))
+    page = browser(kim)
+    form = page.get(f"/tasks/{top}/quick-subtask?tab=open&page=1")
+    assert form.status_code == 200 and 'name="quick" value="true"' in form.text
+    response = page.post(
+        f"/tasks/{top}/subtasks",
+        data={
+            "title": "현수막 시안",
+            "owner": [str(kim.id)],
+            "assignees": [str(lee.id)],
+            "due_date": "2026-12-05",
+            "quick": "true",
+            "tab": "open",
+            "page": "1",
+        },
+    )
+    # 이동하지 않고 목록 조각을 돌려준다.
+    assert response.status_code == 200 and "HX-Redirect" not in response.headers
+    assert "현수막 시안" in response.text and "level-2" in response.text
+    child = fetch(select(Task).where(Task.parent_id == top))[0]
+    assert (child.owner_id, child.depth) == (kim.id, 2)
+    # 상위의 책임자·담당자가 아니고 쓰기 권한도 없으면 칸을 열 수 없다.
+    assert browser(viewer).get(f"/tasks/{top}/quick-subtask").status_code == 403

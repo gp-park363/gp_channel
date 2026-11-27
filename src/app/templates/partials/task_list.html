@@ -3,7 +3,7 @@
   <button type="button" class="chip{% if key == tasks.tab %} mine{% endif %}"{% if key == tasks.tab %} aria-current="true"{% endif %} hx-get="/channels/{{ channel.id }}/tasks?tab={{ key }}" hx-target="#task-box" hx-swap="innerHTML">{{ label }} {{ count }}</button>
   {% endfor %}
 </nav>
-<ul class="list flow-list" id="task-list"{% if tasks.tab in ("open", "all") and tasks.page == 1 %} sse-swap="ch-{{ channel.id }}" hx-swap="afterbegin"{% endif %}>
+<ul class="list flow-list{% if tasks.tree %} task-tree-list{% endif %}" id="task-list"{% if tasks.tab in ("open", "all") and tasks.page == 1 %} sse-swap="ch-{{ channel.id }}" hx-swap="afterbegin"{% endif %}>
   {% for row in tasks.rows %}{% include "partials/task_row.html" %}{% endfor %}
 </ul>
 {% if not tasks.rows %}<p class="muted flow-empty">해당하는 할 일이 없습니다.</p>{% endif %}

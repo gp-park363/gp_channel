@@ -885,9 +885,15 @@
   // 워크플로우 설정 편집기(flow-editor.js)도 같은 사람 검색을 쓴다.
   window.baroPeople = { attachPeopleSearch, personText, iconButton, spacer };
 
-  document.addEventListener("DOMContentLoaded", () => {
-    document.querySelectorAll(".people-picker[data-url]").forEach(setupPeoplePicker);
-  });
+  // 처음 화면과, htmx로 새로 들어온 조각(할 일 목록에서 펼친 하위 할 일 칸 등)의 사람 고르기를 한 번씩 살린다.
+  function setupPickers(root) {
+    root.querySelectorAll(".people-picker[data-url]:not([data-ready])").forEach((picker) => {
+      picker.dataset.ready = "true";
+      setupPeoplePicker(picker);
+    });
+  }
+  document.addEventListener("DOMContentLoaded", () => setupPickers(document));
+  document.body.addEventListener("htmx:load", (event) => setupPickers(event.target));
 
   // 화면을 연 뒤 추가 내용이 올라왔으면 서버가 한 번 막는다. 확인한 것으로 바꿔 두면 다시 눌러 진행한다.
   document.body.addEventListener("flow-seen", (event) => {
