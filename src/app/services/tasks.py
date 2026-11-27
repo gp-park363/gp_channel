@@ -684,6 +684,10 @@ class ChangeLine:
 def change_sentence(change: TaskChange, actor: str) -> str:
     if change.field == "status":
         return f"{actor}님이 상태를 {change.before}에서 {change.after}(으)로 바꿨습니다"
+    if change.field == "approval":
+        return f"{actor}님이 {change.after} 채널에 결재를 올렸습니다"
+    if change.field == "approval_result":
+        return f"{change.before} 채널의 결재가 {change.after}(으)로 끝났습니다"
     if change.field == "subtask":
         return f"{actor}님이 하위 할 일 '{change.after}'을(를) 더했습니다"
     # 받침에 맞춘 조사를 붙여 둔다.

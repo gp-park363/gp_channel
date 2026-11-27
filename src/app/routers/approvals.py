@@ -73,6 +73,12 @@ from app.services.navigation import build_navigation
 from app.services.permissions import NO_ACCESS, Authorizer, ChannelAccess, can_view_replies
 from app.services.post_views import build_views
 from app.services.realtime import Event, publish, publish_counts
+from app.services.task_approvals import approval_body as task_approval_body
+from app.services.task_approvals import approval_files as task_approval_files
+from app.services.task_approvals import check_raise as check_task_raise
+from app.services.task_approvals import note_raised, note_result
+from app.services.tasks import TaskDoc, TaskError
+from app.services.tasks import load_doc as load_task_doc
 
 router = APIRouter(
     tags=["approvals"], include_in_schema=False, dependencies=[Depends(current_user)]
@@ -144,10 +150,15 @@ def audit(session: AsyncSession, doc: Document, actor: User, action: str, **deta
     )
 
 
-def close(session: AsyncSession, doc: Document, result: str, actor: User, now: datetime) -> None:
+async def close(
+    session: AsyncSession, doc: Document, result: str, actor: User, now: datetime
+) -> None:
     doc.approval.status = result
     doc.approval.closed_at = now
     doc.approval.retain_until = retain_until(now)
+    # 할 일에서 올린 결재는 결과를 할 일 쓰레드에 남긴다. 할 일 상태는 바꾸지 않는다(7절).
+    if source := await note_result(session, doc.approval, actor.id):
+        await publish(session, Event("updated", source[0], source[1], actor.id))
     if doc.approval.drafter_id != actor.id:
         session.add(
             Notification(
@@ -248,6 +259,29 @@ async def flow_document(
     return doc
 
 
+async def task_document(
+    session: AsyncSession,
+    authz: Authorizer,
+    post_id: int,
+    channel: Channel,
+    *,
+    lock: bool = False,
+) -> TaskDoc:
+    """결재의 바탕이 되는 할 일. 올릴 수 있는 사람과 채널인지 확인한다."""
+    post, parent, source, _ = await post_context(session, authz, post_id, lock=lock)
+    doc = None
+    if parent is None and source.type == "task" and post.deleted_at is None:
+        doc = await load_task_doc(session, post, source, lock=lock)
+    if doc is None:
+        raise not_found()
+    try:
+        await check_task_raise(session, doc, authz.user.id, channel.id)
+    except TaskError as error:
+        code = status.HTTP_409_CONFLICT if error.stale else status.HTTP_403_FORBIDDEN
+        raise HTTPException(code, str(error)) from error
+    return doc
+
+
 @router.get("/channels/{channel_id}/approvals/new", response_class=HTMLResponse)
 async def new_approval(
     request: Request,
@@ -256,6 +290,7 @@ async def new_approval(
     authz: AuthzDep,
     reference: Annotated[int | None, Query()] = None,
     flow: Annotated[int | None, Query()] = None,
+    task: Annotated[int | None, Query()] = None,
 ) -> HTMLResponse:
     channel, access = await channel_access(session, authz, channel_id)
     if channel.type != "approval" or not access.write:
@@ -263,6 +298,12 @@ async def new_approval(
     body = channel.approval_template_md or ""
     title = ""
     flow_files: list[Attachment] = []
+    task_files: list[tuple[Attachment, bool]] = []
+    if task is not None:
+        source_task = await task_document(session, authz, task, channel)
+        body = await task_approval_body(session, source_task, body, datetime.now(UTC))
+        title = source_task.post.title or ""
+        task_files = await task_approval_files(session, source_task)
     if flow is not None:
         doc = await flow_document(session, authz, flow, channel)
         body = await approval_body(session, doc, body, await body_names(session, doc))
@@ -290,6 +331,8 @@ async def new_approval(
             "reference": reference,
             "flow": flow,
             "flow_files": flow_files,
+            "task": task,
+            "task_files": task_files,
             "planner": await planner_context(session, channel, Plan(line)),
         },
     )
@@ -306,6 +349,8 @@ async def create_approval(
     reference_post_id: Annotated[int | None, Form()] = None,
     flow_post_id: Annotated[int | None, Form()] = None,
     flow_files: IdList = None,
+    task_post_id: Annotated[int | None, Form()] = None,
+    task_files: IdList = None,
     files: Files = None,
     plan: PlanMarker = None,
     line_ids: IdList = None,
@@ -340,6 +385,14 @@ async def create_approval(
         except PlanError as error:
             raise plan_failed(error) from error
 
+    if flow_post_id is not None and task_post_id is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "원본은 하나만 지정할 수 있습니다.")
+    # 할 일도 잠가 여러 사람이 동시에 올려도 먼저 저장한 한 건만 남는다.
+    source_task = (
+        await task_document(session, authz, task_post_id, channel, lock=True)
+        if task_post_id is not None
+        else None
+    )
     # 건을 잠가 여러 사람이 동시에 올려도 먼저 저장한 한 건만 남는다.
     source = (
         await flow_document(session, authz, flow_post_id, channel, lock=True)
@@ -379,6 +432,26 @@ async def create_approval(
         )
         touch(source)
         await publish(session, Event("updated", source.channel.id, source.post.id, authz.user.id))
+    if source_task is not None:
+        await session.flush()
+        picked = set(task_files or [])
+        rows = [
+            row for row, _ in await task_approval_files(session, source_task) if row.id in picked
+        ]
+        await copy_files(session, rows, post.id)
+        await note_raised(session, source_task, approval, channel, authz.user.id)
+        record_audit(
+            session,
+            actor_id=authz.user.id,
+            action="task.approval",
+            target_type="post",
+            target_id=source_task.post.id,
+            approval_id=approval.id,
+            target_channel_id=channel.id,
+        )
+        await publish(
+            session, Event("updated", source_task.channel.id, source_task.post.id, authz.user.id)
+        )
     await session.commit()
     return Response(headers={"HX-Redirect": f"/approvals/{post.id}"})
 
@@ -557,7 +630,7 @@ async def approve(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLRes
     step.acted_at = now
     audit(session, doc, user, "approve", step_no=step.step_no)
     if rules.is_final_turn(approval, doc.steps):
-        close(session, doc, "approved", user, now)
+        await close(session, doc, "approved", user, now)
         await auto_dispatch(session, approval, doc.post, doc.steps)
         await notify_result(session, doc, user)
         return await respond(session, authz, doc, {approval.drafter_id})
@@ -586,7 +659,7 @@ async def reject(
     step.comment = comment.strip()
     step.acted_at = now
     audit(session, doc, user, "reject", step_no=step.step_no, comment=comment.strip())
-    close(session, doc, "rejected", user, now)
+    await close(session, doc, "rejected", user, now)
     await notify_result(session, doc, user)
     return await respond(session, authz, doc, {approval.drafter_id, *waiting_reviewers(doc)})
 
@@ -618,7 +691,7 @@ async def withdraw(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLRe
         )
     waiting = rules.current(approval, doc.steps)
     audit(session, doc, user, "withdraw", step_no=approval.current_step)
-    close(session, doc, "withdrawn", user, now)
+    await close(session, doc, "withdrawn", user, now)
     return await respond(session, authz, doc, {waiting.approver_id, *waiting_reviewers(doc)})
 
 
@@ -648,7 +721,7 @@ async def discard(
         raise conflict("승인자가 비활성인 진행 중 결재만 폐기할 수 있습니다.")
     doc.approval.discard_reason = reason.strip()
     audit(session, doc, user, "discard", reason=reason.strip(), blocked=sorted(blocked))
-    close(session, doc, "discarded", user, datetime.now(UTC))
+    await close(session, doc, "discarded", user, datetime.now(UTC))
     await notify_result(session, doc, user)
     await publish(session, Event("updated", channel.id, post.id, user.id))
     await publish_counts(

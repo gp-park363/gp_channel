@@ -9,6 +9,7 @@
 <form class="section stack" hx-post="/channels/{{ channel.id }}/approvals" hx-encoding="multipart/form-data">
   {% if reference %}<input type="hidden" name="reference_post_id" value="{{ reference }}"><p class="muted">참조 문서의 본문과 첨부를 불러옵니다.</p>{% endif %}
   {% if flow %}<input type="hidden" name="flow_post_id" value="{{ flow }}"><p class="muted"><a href="/flows/{{ flow }}">워크플로우 건</a>의 사본을 본문에 채웠습니다. 상신하기 전까지 고칠 수 있습니다.</p>{% endif %}
+  {% if task %}<input type="hidden" name="task_post_id" value="{{ task }}"><p class="muted"><a href="/tasks/{{ task }}">할 일</a>과 하위 할 일의 지금 모습을 본문에 채웠습니다. 상신하기 전까지 고칠 수 있고, 이후 할 일을 고쳐도 사본은 바뀌지 않습니다.</p>{% endif %}
   <label>제목 <input name="title" required maxlength="200" value="{{ title_text }}"></label>
   {% if departments %}
   <label>기안 소속
@@ -22,6 +23,11 @@
   {% if flow_files %}
   <fieldset class="flow-options"><legend>함께 넣을 첨부</legend>
     {% for file in flow_files %}<label class="check"><input type="checkbox" name="flow_files" value="{{ file.id }}" checked> {{ file.file_name }} <span class="muted">{{ file.size|filesize }}</span></label>{% endfor %}
+  </fieldset>
+  {% endif %}
+  {% if task_files %}
+  <fieldset class="flow-options"><legend>함께 넣을 첨부 <small class="muted">기본은 이 할 일의 첨부입니다. 하위 할 일의 첨부도 고를 수 있습니다</small></legend>
+    {% for file, own in task_files %}<label class="check"><input type="checkbox" name="task_files" value="{{ file.id }}"{% if own %} checked{% endif %}> {{ file.file_name }} <span class="muted">{{ file.size|filesize }}{% if not own %} · 하위 할 일{% endif %}</span></label>{% endfor %}
   </fieldset>
   {% endif %}
   {% include "partials/file_picker.html" %}

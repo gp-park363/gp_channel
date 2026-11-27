@@ -1,6 +1,7 @@
 """할 일·일정 채널 1단계: 할 일 올리기, 책임자·담당자, 상태, 변경 기록, 목록."""
 
 from datetime import UTC, date, datetime, time
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -465,3 +466,132 @@ def test_subtasks_are_not_counted_as_new_posts():
 
     # 팀장이 올린 최상위 하나만 센다. 팀장이 만든 2단계 하위는 세지 않는다.
     assert run(count()).get(channel.id) == 1
+
+
+# 3단계: 할 일을 참조해 결재 올리기
+
+
+def same_group(channel):
+    return SimpleNamespace(id=channel.group_id)
+
+
+def link_expense(manager, channel, *writers):
+    expense = add_channel(
+        same_group(channel), "지출결의", "approval", approval_template_md="## 지출 내용"
+    )
+    for person in writers:
+        grant(expense, person, **FULL)
+    response = browser(manager).post(
+        f"/channels/{channel.id}/task/approval-targets", data={"target_channel_id": expense.id}
+    )
+    assert response.status_code == 200
+    return expense
+
+
+def raise_task(page, expense, post_id, **data):
+    return page.post(
+        f"/channels/{expense.id}/approvals",
+        data={"title": "부스 계약", "body": "본문", "task_post_id": post_id, **data},
+    )
+
+
+def approval_post_of(response) -> int:
+    assert response.status_code == 200, response.text
+    return int(response.headers["HX-Redirect"].rsplit("/", 1)[1])
+
+
+def test_approval_targets_are_set_by_group_manager():
+    channel, manager, lead, kim, _, _, _ = setup_channel()
+    expense = add_channel(same_group(channel), "지출결의", "approval")
+    url = f"/channels/{channel.id}/task/approval-targets"
+    assert browser(lead).post(url, data={"target_channel_id": expense.id}).status_code == 403
+    talk = add_channel(same_group(channel), "잡담")
+    assert browser(manager).post(url, data={"target_channel_id": talk.id}).status_code == 400
+    assert browser(manager).post(url, data={"target_channel_id": expense.id}).status_code == 200
+    settings = browser(manager).get(f"/channels/{channel.id}/settings").text
+    assert "# 지출결의" in settings and "기본" in settings
+    assert fetch(select(AuditLog.action).where(AuditLog.action == "task.approval_target"))
+
+
+def test_owner_and_assignees_raise_approval_with_tree_copy():
+    channel, manager, lead, kim, lee, viewer, _ = setup_channel()
+    expense = link_expense(manager, channel, lead, kim, viewer)
+    page = browser(lead)
+    top = created_id(create(page, channel, title="부스 계약", owner=lead, assignees=[kim]))
+    child = created_id(sub(page, top, "견적 비교", lee, [lee], due_date="2026-12-04"))
+    shown = browser(kim).get(f"/tasks/{top}").text
+    assert f"/channels/{expense.id}/approvals/new?task={top}" in shown
+    form = browser(kim).get(f"/channels/{expense.id}/approvals/new?task={top}").text
+    assert "## 지출 내용" in form and "## 부스 계약" in form
+    assert "견적 비교" in form and "이담당" in form and "12-04(금)" in form
+    assert f"[원본 할 일](/tasks/{top})" in form
+    # 책임자·담당자가 아니면 올릴 수 없다.
+    grant(expense, add_user("남"), **FULL)
+    assert (
+        browser(viewer).get(f"/channels/{expense.id}/approvals/new?task={top}").status_code == 403
+    )
+    assert raise_task(browser(viewer), expense, top).status_code == 403
+
+    approval_post = approval_post_of(raise_task(browser(kim), expense, top))
+    assert "원본 할 일" in browser(kim).get(f"/approvals/{approval_post}").text
+    page_text = page.get(f"/tasks/{top}").text
+    assert "결재 준비 중" in page_text and "결재 올리기 #" not in page_text
+    # 살아 있는 결재가 있으면 다시 올릴 수 없다. 하위는 따로 센다.
+    assert raise_task(browser(lead), expense, top).status_code == 409
+    # 이담당은 결재 채널 권한이 없어 채널 자체가 보이지 않는다.
+    assert raise_task(browser(lee), expense, child).status_code == 404
+    grant(expense, lee, **FULL)
+    assert raise_task(browser(lee), expense, child).status_code == 200
+    thread = page.get(f"/posts/{top}/thread").text
+    assert "김담당님이 # 지출결의 채널에 결재를 올렸습니다" in thread
+    assert fetch(select(AuditLog.action).where(AuditLog.action == "task.approval"))
+
+
+def test_approval_result_is_noted_but_task_status_stays():
+    channel, manager, lead, kim, _, _, _ = setup_channel()
+    expense = link_expense(manager, channel, lead)
+    page = browser(lead)
+    post_id = created_id(create(page, channel, owner=lead, assignees=[kim]))
+    approval_post = approval_post_of(raise_task(page, expense, post_id))
+    assert page.post(f"/approvals/{approval_post}/submit").status_code == 200
+    assert "결재 중" in page.get(f"/tasks/{post_id}").text
+    assert (
+        page.post(f"/approvals/{approval_post}/reject", data={"comment": "다시"}).status_code == 200
+    )
+    assert status_of(post_id) == "todo"
+    thread = page.get(f"/posts/{post_id}/thread").text
+    assert "# 지출결의 채널의 결재가 반려(으)로 끝났습니다" in thread
+    # 반려되면 다시 올릴 수 있다.
+    assert "결재 올리기 # 지출결의" in page.get(f"/tasks/{post_id}").text
+    second = approval_post_of(raise_task(page, expense, post_id))
+    assert page.post(f"/approvals/{second}/submit").status_code == 200
+    assert page.post(f"/approvals/{second}/approve", data={"comment": ""}).status_code == 200
+    assert status_of(post_id) == "todo"
+    assert "결재가 승인 완료(으)로 끝났습니다" in page.get(f"/posts/{post_id}/thread").text
+
+
+def test_raise_needs_configured_target_and_live_task():
+    channel, manager, lead, kim, _, _, _ = setup_channel()
+    unlinked = add_channel(same_group(channel), "다른 결재", "approval")
+    grant(unlinked, lead, **FULL)
+    page = browser(lead)
+    post_id = created_id(create(page, channel, owner=lead, assignees=[kim]))
+    assert raise_task(page, unlinked, post_id).status_code == 403
+    assert "결재 올리기" not in page.get(f"/tasks/{post_id}").text
+    expense = link_expense(manager, channel, lead)
+    assert act(page, post_id, "cancel", "todo").status_code == 200
+    assert raise_task(page, expense, post_id).status_code == 403
+
+
+def test_copy_is_a_snapshot_and_change_is_flagged():
+    channel, manager, lead, kim, _, _, _ = setup_channel()
+    expense = link_expense(manager, channel, lead)
+    page = browser(lead)
+    post_id = created_id(create(page, channel, title="원래 제목", owner=lead, assignees=[kim]))
+    approval_post = approval_post_of(
+        raise_task(page, expense, post_id, body="## 원래 제목 사본", title="원래 제목")
+    )
+    assert "바뀐 내용이 있습니다" not in page.get(f"/tasks/{post_id}").text
+    page.post(f"/tasks/{post_id}/edit", data={"title": "바뀐 제목", "body": "본문"})
+    assert "바뀐 내용이 있습니다" in page.get(f"/tasks/{post_id}").text
+    assert "원래 제목 사본" in page.get(f"/approvals/{approval_post}").text

@@ -23,6 +23,7 @@ from app.models import (
     FlowItem,
     Notification,
     Post,
+    TaskApproval,
     User,
     UserDepartment,
 )
@@ -401,6 +402,8 @@ class ApprovalView:
     dispatches: list[tuple[str, str]] = field(default_factory=list)
     # 바탕이 된 워크플로우 건의 글 번호.
     flow_post_id: int | None = None
+    # 바탕이 된 할 일의 글 번호.
+    task_post_id: int | None = None
 
 
 def step_label(step_no: int, last: int) -> str:
@@ -436,6 +439,15 @@ async def approval_views(
             )
         ).all()
     )
+    task_sources = dict(
+        (
+            await session.execute(
+                select(TaskApproval.approval_id, TaskApproval.task_post_id).where(
+                    TaskApproval.approval_id.in_(ids)
+                )
+            )
+        ).all()
+    )
     steps: dict[int, list[ApprovalStep]] = defaultdict(list)
     for step in await session.scalars(
         select(ApprovalStep).where(ApprovalStep.approval_id.in_(ids)).order_by(ApprovalStep.step_no)
@@ -464,6 +476,7 @@ async def approval_views(
         view.origin = origins.get(approval.id)
         if "flow" not in get_settings().disabled_channel_types:
             view.flow_post_id = flows.get(approval.id)
+        view.task_post_id = task_sources.get(approval.id)
         view.dispatches = dispatches.get(approval.id, [])
         if approval.status == "receiving":
             # 수신 완료 체크는 그 채널의 읽기와 쓰기가 모두 있어야 한다.

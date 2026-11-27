@@ -47,6 +47,7 @@ from app.services.permissions import (
     normalize_grant,
 )
 from app.services.spreadsheet import MAX_FILE_BYTES
+from app.services.task_approvals import target_settings as task_target_settings
 from app.services.work import screens
 
 router = APIRouter(tags=["spaces"], include_in_schema=False, dependencies=[Depends(current_user)])
@@ -286,6 +287,7 @@ async def channel_settings(
                 f"{screen.name}/{page}" for screen in screens().values() for page in screen.pages
             ],
             "allowed_hosts": sorted(get_settings().integration_allowed_hosts),
+            **(await task_target_settings(session, channel) if channel.type == "task" else {}),
             **await grant_context(session, "channel", channel.id),
         },
     )

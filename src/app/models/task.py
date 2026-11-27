@@ -3,6 +3,7 @@
 from datetime import date, datetime, time
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -69,4 +70,25 @@ class TaskChange(Base):
     after: Mapped[str | None] = mapped_column(Text)
     # 되돌린 사유, 완료 요청 의견.
     note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TaskApprovalTarget(Base):
+    """할 일을 올릴 수 있는 결재 채널. 워크플로우의 flow_approval_target과 같다."""
+
+    __tablename__ = "task_approval_target"
+
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channel.id"), primary_key=True)
+    target_channel_id: Mapped[int] = mapped_column(ForeignKey("channel.id"), primary_key=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class TaskApproval(Base):
+    """할 일에서 올린 결재."""
+
+    __tablename__ = "task_approval"
+
+    approval_id: Mapped[int] = mapped_column(ForeignKey("approval.id"), primary_key=True)
+    task_post_id: Mapped[int] = mapped_column(ForeignKey("task.post_id"), index=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("user.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

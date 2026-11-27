@@ -66,6 +66,21 @@
   </details>
 </section>
 {% endif %}
+{% if approval_linked %}
+<section class="section stack" id="task-approvals">
+  <h2>결재</h2>
+  {% for row in approvals %}
+  <p class="row"><a href="/approvals/{{ row.post_id }}"># {{ row.channel_name }}</a> <span class="tag{% if row.live %} blue{% endif %}">{{ row.status_label }}</span></p>
+  {% endfor %}
+  {% if changed_since_raise %}<p class="flow-warning">결재를 올린 뒤 바뀐 내용이 있습니다. 결재 본문은 올린 시점의 사본입니다.</p>{% endif %}
+  {% if can_raise %}
+  <p class="muted">이 할 일과 하위 할 일의 지금 모습을 본문에 채워 결재를 작성합니다. 올린 사람이 기안자가 되고, 결재 결과는 이 할 일의 상태를 바꾸지 않습니다.</p>
+  {% if raise_targets %}
+  <div class="row">{% for target in raise_targets %}<a class="button{% if loop.first %} soft{% endif %}" href="/channels/{{ target.id }}/approvals/new?task={{ v.post.id }}">결재 올리기 # {{ target.name }}</a>{% endfor %}</div>
+  {% else %}<p class="muted">쓰기 권한이 있는 결재 채널이 없습니다.</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
 {% include "partials/post_card.html" %}
 {% if tree or can_add_child %}
 <section class="section stack" id="task-tree">

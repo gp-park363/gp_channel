@@ -5,12 +5,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionDep
-from app.core.deps import AuthzDep, current_user
+from app.core.deps import AuthzDep, CurrentUser, current_user
 from app.core.templating import fragment, templates
-from app.models import Channel
+from app.models import Channel, TaskApprovalTarget
 from app.routers.posts import (
     Body,
     Files,
@@ -21,8 +22,11 @@ from app.routers.posts import (
     post_context,
     store_attachments,
 )
+from app.routers.spaces import REFRESH, managed_channel
+from app.services import task_approvals as linking
 from app.services import tasks as engine
 from app.services.approvals import people_rows, search_people
+from app.services.audit import record_audit
 from app.services.navigation import build_navigation
 from app.services.permissions import Authorizer, ChannelAccess, can_view_replies
 from app.services.post_views import build_views
@@ -317,6 +321,7 @@ async def task_page(
             "can_add_child": engine.may_add_child(doc, user_id, access.write)
             and doc.task.status != "canceled",
             "later_than_parent": engine.later_than_parent(doc),
+            **await approval_context(session, authz, doc),
             "is_owner": doc.is_owner(user_id),
             "is_assignee": doc.is_assignee(user_id),
             "can_change_owner": engine.may_change_owner(doc, user_id, is_manager)
@@ -441,3 +446,74 @@ async def edit_task(
     if body_changed:
         await apply_mentions(session, doc.post, None, doc.channel)
     return await respond(session, doc, authz.user.id, set())
+
+
+# 결재 올리기(7절)
+
+
+async def approval_context(session: AsyncSession, authz: Authorizer, doc: TaskDoc) -> dict:
+    """할 일 화면의 결재 칸. 올릴 수 있는 결재 채널은 설정된 채널 중 쓰기 권한이 있는 곳이다."""
+    targets = await linking.approval_targets(session, doc.channel.id)
+    linked = await linking.linked_approvals(session, doc.post.id)
+    live = any(row.live for row in linked)
+    raise_targets = []
+    if targets and not live and linking.may_raise(doc, authz.user.id):
+        raise_targets = [target for target, _ in targets if (await authz.access(target)).write]
+    return {
+        "approval_linked": bool(targets) or bool(linked),
+        "approvals": linked,
+        "raise_targets": raise_targets,
+        "can_raise": linking.may_raise(doc, authz.user.id) and bool(targets) and not live,
+        "changed_since_raise": live and await linking.changed_since_raise(session, doc),
+    }
+
+
+@router.post("/channels/{channel_id}/task/approval-targets")
+async def save_approval_target(
+    channel_id: int,
+    session: SessionDep,
+    user: CurrentUser,
+    target_channel_id: Annotated[int, Form()],
+    is_default: Annotated[bool, Form()] = False,
+    remove: Annotated[bool, Form()] = False,
+) -> Response:
+    """그룹 관리자가 할 일을 올릴 결재 채널을 정한다. 지정하지 않은 채널로는 올릴 수 없다."""
+    channel = await managed_channel(session, channel_id, user)
+    if channel.type != "task":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일·일정 채널이 아닙니다.")
+    target = await session.get(Channel, target_channel_id)
+    if target is None or target.type != "approval" or target.group.archived_at is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "결재 채널만 지정할 수 있습니다.")
+    await session.execute(select(Channel.id).where(Channel.id == channel.id).with_for_update())
+    rows = {
+        row.target_channel_id: row
+        for row in await session.scalars(
+            select(TaskApprovalTarget).where(TaskApprovalTarget.channel_id == channel.id)
+        )
+    }
+    before = sorted(rows)
+    if remove:
+        if target.id in rows:
+            await session.delete(rows.pop(target.id))
+    else:
+        if target.id not in rows:
+            rows[target.id] = TaskApprovalTarget(
+                channel_id=channel.id, target_channel_id=target.id, is_default=not rows
+            )
+            session.add(rows[target.id])
+        if is_default:
+            for row in rows.values():
+                row.is_default = row.target_channel_id == target.id
+    record_audit(
+        session,
+        actor_id=user.id,
+        action="task.approval_target",
+        target_type="channel",
+        target_id=channel.id,
+        target_channel_id=target.id,
+        is_default=is_default,
+        before=before,
+        after=sorted(rows),
+    )
+    await session.commit()
+    return Response(headers=REFRESH)

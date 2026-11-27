@@ -103,6 +103,32 @@
   <p><a class="button" href="/channels/{{ channel.id }}/flow">워크플로우 설정</a></p>
 </section>
 {% endif %}
+{% if channel.type == "task" %}
+<section class="section stack" id="task-approval-targets">
+  <h2>결재 연계</h2>
+  <p class="muted">할 일을 참조해 결재를 올릴 수 있는 결재 채널입니다. 지정하지 않으면 결재 올리기가 나오지 않습니다. 할 일의 책임자·담당자 중 그 결재 채널의 쓰기 권한이 있는 사람이 올립니다.</p>
+  {% if task_targets %}
+  <ul class="list">
+    {% for row, default in task_targets %}
+    <li class="row">
+      <strong># {{ row.name }}</strong>{% if default %} <span class="tag blue">기본</span>{% endif %}
+      <span class="spacer"></span>
+      {% if not default %}<button class="link" hx-post="/channels/{{ channel.id }}/task/approval-targets" hx-vals='{{ {"target_channel_id": row.id, "is_default": "true"}|tojson }}'>기본으로</button>{% endif %}
+      <button class="link" hx-post="/channels/{{ channel.id }}/task/approval-targets" hx-vals='{{ {"target_channel_id": row.id, "remove": "true"}|tojson }}'>빼기</button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if task_target_choices %}
+  <form class="row wrap" hx-post="/channels/{{ channel.id }}/task/approval-targets">
+    <select name="target_channel_id" aria-label="결재 채널">
+      {% for row, group_name in task_target_choices %}<option value="{{ row.id }}">{{ group_name }} · # {{ row.name }}</option>{% endfor %}
+    </select>
+    <button>추가</button>
+  </form>
+  {% elif not task_targets %}<p class="muted">결재 채널이 없습니다.</p>{% endif %}
+</section>
+{% endif %}
 {% if channel.type == "work" %}
 <section class="section stack">
   <h2>명령어</h2>

@@ -66,6 +66,8 @@ ACTION_LABELS = {
     "task.assignees": "할 일 담당자 변경",
     "task.owner": "할 일 책임자 변경",
     "task.due": "할 일 기한 변경",
+    "task.approval": "할 일 결재 올리기",
+    "task.approval_target": "할 일 결재 연계 변경",
     "group.create": "그룹 생성",
     "group.update": "그룹 이름 변경",
     "group.archive": "그룹 보관",
@@ -124,6 +126,9 @@ TARGET_LABELS = {
 FIELDS: dict[str, tuple[str, str | None]] = {
     "user_id": ("사용자", "user"),
     "owner_id": ("책임자", "user"),
+    "parent_post_id": ("상위 할 일", "post"),
+    "canceled_below": ("함께 취소한 하위 할 일", "post"),
+    "by_upper_owner": ("상위 할 일의 책임자가 변경", None),
     "assignee_ids": ("담당자", "user"),
     "due": ("기한", None),
     "note": ("의견", None),
@@ -215,6 +220,7 @@ LIST_KINDS = {
     "flow.reassign": "user",
     "task.assignees": "user",
     "task.owner": "user",
+    "task.approval_target": "channel",
 }
 
 
