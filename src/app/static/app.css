@@ -541,3 +541,13 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .task-overdue { color: var(--danger); font-weight: 600; }
 .task-change { border-left: 2px solid var(--fill); font-size: 13px; margin: 8px 0; padding: 2px 0 2px 10px; }
 .task-change-note { color: var(--text); white-space: pre-wrap; }
+.task-path { font-size: 13px; margin: 0 0 4px; }
+.task-path a { color: inherit; }
+.task-tree { display: flex; flex-direction: column; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.task-node { border-left: 2px solid var(--fill); display: flex; flex-direction: column; gap: 4px; padding-left: 12px; }
+.task-node.level-2 { margin-left: 20px; }
+.task-node.level-3 { margin-left: 40px; }
+.task-node .muted { font-size: 13px; margin: 0; }
+.task-node.is-canceled .list-link { text-decoration: line-through; }
+.task-node-actions { gap: 6px; }
+.task-node-actions button { font-size: 13px; min-height: 32px; padding: 0 10px; }

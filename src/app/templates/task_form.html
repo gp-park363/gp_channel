@@ -2,7 +2,7 @@
 {% from "partials/icons.html" import icon %}
 {% from "partials/editor.html" import editor %}
 {% from "partials/flow_fields.html" import people_picker %}
-{% block title %}{{ "할 일 고치기" if doc else "새 할 일" }} · 바로채널{% endblock %}
+{% block title %}{{ "할 일 고치기" if doc else ("새 하위 할 일" if parent else "새 할 일") }} · 바로채널{% endblock %}
 {% block content %}
 {% if doc %}
 <a class="back" href="/tasks/{{ doc.post.id }}">{{ icon("back") }}{{ doc.post.title }}</a>
@@ -25,9 +25,15 @@
   <div class="row"><button class="primary">저장</button></div>
 </form>
 {% else %}
+{% if parent %}
+<a class="back" href="/tasks/{{ parent.post.id }}">{{ icon("back") }}{{ parent.post.title }}</a>
+<h1>새 하위 할 일</h1>
+<p class="muted">{{ parent.post.title }} 아래 {{ parent.task.depth + 1 }}단계에 둡니다.{% if parent_due %} 상위 기한은 {{ parent_due }}입니다.{% endif %}</p>
+{% else %}
 <a class="back" href="/channels/{{ channel.id }}">{{ icon("back") }}{{ channel.name }}</a>
 <h1>새 할 일</h1>
-<form class="section stack" hx-post="/channels/{{ channel.id }}/tasks" hx-encoding="multipart/form-data" hx-swap="none">
+{% endif %}
+<form class="section stack" hx-post="{{ '/tasks/%d/subtasks' % parent.post.id if parent else '/channels/%d/tasks' % channel.id }}" hx-encoding="multipart/form-data" hx-swap="none">
   <label><span>제목 <b class="required">필수</b></span> <input name="title" required maxlength="200"></label>
   {{ editor("본문", rows=8, mentions="/channels/%d/mention-candidates" % channel.id) }}
   {% include "partials/file_picker.html" %}

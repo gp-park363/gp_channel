@@ -287,3 +287,181 @@ def test_reply_and_delete_follow_common_rules():
     # 답글이 있으면 지울 수 없다(F-18).
     assert page.post(f"/posts/{post_id}/delete").status_code == 409
     assert page.get(f"/posts/{post_id}/edit").status_code == 403
+
+
+# 2단계: 하위 할 일
+
+
+def sub(page, parent_id, title, owner, assignees, **extra):
+    data = {
+        "title": title,
+        "body": "",
+        "owner": [str(owner.id)],
+        "assignees": [str(person.id) for person in assignees],
+        **extra,
+    }
+    return page.post(f"/tasks/{parent_id}/subtasks", data=data)
+
+
+def tree(lead, kim, channel):
+    """보도자료(팀장) > 법무 검토(김) > 조항 확인(김, 담당 이)"""
+    page = browser(lead)
+    top = created_id(create(page, channel, title="보도자료", owner=lead, assignees=[lead]))
+    middle = created_id(sub(page, top, "법무 검토", kim, [kim]))
+    leaf = created_id(sub(browser(kim), middle, "조항 확인", kim, [kim]))
+    return top, middle, leaf
+
+
+def test_subtasks_go_three_levels_deep():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    top, middle, leaf = tree(lead, kim, channel)
+    depths = dict(
+        run(_rows(select(Task.post_id, Task.depth).where(Task.post_id.in_([top, middle, leaf]))))
+    )
+    assert depths == {top: 1, middle: 2, leaf: 3}
+    page = browser(kim)
+    assert sub(page, leaf, "4단계", kim, [kim]).status_code == 400
+    assert page.get(f"/tasks/{leaf}/subtasks/new").status_code == 400
+    shown = page.get(f"/tasks/{leaf}").text
+    assert f"/tasks/{leaf}/subtasks/new" not in shown
+    assert "보도자료</a> › <a" in shown  # 상위 경로
+    top_page = browser(lead).get(f"/tasks/{top}").text
+    assert "법무 검토" in top_page and "조항 확인" in top_page and "level-2" in top_page
+    thread = browser(lead).get(f"/posts/{top}/thread").text
+    assert "하위 할 일 &#39;법무 검토&#39;을(를) 더했습니다" in thread
+
+
+def _rows(query):
+    async def load():
+        async with SessionLocal() as session:
+            return (await session.execute(query)).all()
+
+    return load()
+
+
+def test_who_may_add_subtasks():
+    channel, _, lead, kim, _, viewer, outsider = setup_channel()
+    page = browser(lead)
+    top = created_id(create(page, channel, owner=lead, assignees=[viewer]))
+    # 상위의 담당자는 쓰기 권한이 없어도 하위를 만든다.
+    assert sub(browser(viewer), top, "읽기만 있는 담당자", viewer, [viewer]).status_code == 200
+    other = add_user("다른 열람자")
+    grant(channel, other, **READ_ONLY)
+    assert sub(browser(other), top, "남", other, [other]).status_code == 403
+    assert sub(browser(outsider), top, "외부", outsider, [outsider]).status_code == 404
+    assert sub(browser(kim), top, "쓰기 권한자", kim, [kim]).status_code == 200
+
+
+def test_parent_waits_for_open_children():
+    channel, _, lead, kim, lee, _, _ = setup_channel()
+    page = browser(lead)
+    top = created_id(create(page, channel, owner=lead, assignees=[kim]))
+    first = created_id(sub(page, top, "하나", lead, [lee]))
+    second = created_id(sub(page, top, "둘", lead, [lee]))
+    refused = act(page, top, "complete", "todo")
+    assert refused.status_code == 400 and "2개" in refused.json()["detail"]
+    assert act(browser(kim), top, "request", "todo").status_code == 400
+    assert act(browser(lee), first, "request", "todo").status_code == 200
+    # 완료 요청은 끝난 것으로 보지 않는다.
+    assert act(page, top, "complete", "todo").status_code == 400
+    assert act(page, first, "complete", "review").status_code == 200
+    assert act(page, second, "cancel", "todo").status_code == 200
+    assert "하위 1/1" in page.get(f"/channels/{channel.id}/tasks").text
+    assert act(page, top, "complete", "todo").status_code == 200
+
+
+def test_new_or_reopened_child_reopens_done_parents():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    top, middle, leaf = tree(lead, kim, channel)
+    worker, owner = browser(kim), browser(lead)
+    assert act(worker, leaf, "complete", "todo").status_code == 200
+    assert act(worker, middle, "complete", "todo").status_code == 200
+    assert act(owner, top, "complete", "todo").status_code == 200
+    assert act(worker, leaf, "reopen", "done").status_code == 200
+    assert [status_of(one) for one in (top, middle, leaf)] == ["doing", "doing", "doing"]
+    thread = owner.get(f"/posts/{top}/thread").text
+    assert "다시 열려 진행 중으로 돌아갔습니다" in thread
+
+    assert act(worker, leaf, "complete", "doing").status_code == 200
+    assert act(worker, middle, "complete", "doing").status_code == 200
+    assert act(owner, top, "complete", "doing").status_code == 200
+    assert sub(worker, middle, "새 일", kim, [kim]).status_code == 200
+    assert [status_of(one) for one in (top, middle)] == ["doing", "doing"]
+
+
+def test_cancel_cascades_to_open_children_only():
+    channel, _, lead, kim, lee, _, _ = setup_channel()
+    page = browser(lead)
+    top = created_id(create(page, channel, owner=lead, assignees=[kim]))
+    done = created_id(sub(page, top, "끝난 일", lead, [lee]))
+    open_child = created_id(sub(page, top, "남은 일", kim, [kim]))
+    grandchild = created_id(sub(browser(kim), open_child, "더 아래", kim, [kim]))
+    assert act(page, done, "complete", "todo").status_code == 200
+    assert "2개도 함께 취소됩니다" in page.get(f"/tasks/{top}").text
+    assert act(page, top, "cancel", "todo").status_code == 200
+    assert [status_of(one) for one in (top, done, open_child, grandchild)] == [
+        "canceled",
+        "done",
+        "canceled",
+        "canceled",
+    ]
+    # 상위가 취소되어 있으면 하위만 되살릴 수 없고, 새 하위도 못 만든다.
+    assert act(browser(kim), open_child, "restore", "canceled").status_code == 400
+    assert sub(page, top, "늦은 일", lead, [lead]).status_code == 409
+    audit = fetch(select(AuditLog).where(AuditLog.action == "task.cancel"))
+    assert audit[0].detail["canceled_below"] == [open_child, grandchild]
+
+
+def test_upper_owner_reassigns_and_cancels_below():
+    channel, _, lead, kim, lee, _, _ = setup_channel()
+    top, middle, leaf = tree(lead, kim, channel)
+    owner = browser(lead)
+    # 팀장은 두 단계 아래 할 일의 책임자도 바꾼다.
+    assert owner.post(f"/tasks/{leaf}/owner", data={"owner": [str(lee.id)]}).status_code == 200
+    assert fetch(select(Task.owner_id).where(Task.post_id == leaf)) == [lee.id]
+    assert "상위 할 일의 책임자로서" in owner.get(f"/tasks/{middle}").text
+    # 담당자는 그 할 일의 책임자만 바꾼다.
+    assert owner.post(f"/tasks/{leaf}/assignees", data={"people": [str(lee.id)]}).status_code == 403
+    assert act(owner, leaf, "cancel", "todo").status_code == 200
+    # 아래 단계의 책임자는 위를 바꾸지 못한다.
+    assert (
+        browser(kim).post(f"/tasks/{top}/owner", data={"owner": [str(kim.id)]}).status_code == 403
+    )
+
+
+def test_parent_with_children_cannot_be_deleted():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    top = created_id(create(page, channel, owner=lead, assignees=[kim]))
+    child = created_id(sub(page, top, "하위", lead, [kim]))
+    assert page.post(f"/posts/{top}/delete").status_code == 409
+    assert page.post(f"/posts/{child}/delete").status_code == 200
+    assert page.post(f"/posts/{top}/delete").status_code == 200
+
+
+def test_subtasks_stay_out_of_channel_list_but_in_person_tabs():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    top, middle, _ = tree(lead, kim, channel)
+    page = browser(kim)
+    listing = page.get(f"/channels/{channel.id}/tasks").text
+    assert "보도자료" in listing and "법무 검토" not in listing
+    mine = page.get(f"/channels/{channel.id}/tasks?tab=mine").text
+    assert "법무 검토" in mine and "조항 확인" in mine and "보도자료 › 법무 검토" in mine
+    messages = run(messages_for(Event("created", channel.id, middle, lead.id), kim.id))
+    assert not [name for name, _ in messages if name.startswith("ch-")]
+
+
+def test_subtasks_are_not_counted_as_new_posts():
+    from app.services.unread import unread_counts
+
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(kim)
+    page.get(f"/channels/{channel.id}")  # 읽은 자리를 만든다.
+    tree(lead, kim, channel)
+
+    async def count():
+        async with SessionLocal() as session:
+            return await unread_counts(session, kim.id, [channel.id])
+
+    # 팀장이 올린 최상위 하나만 센다. 팀장이 만든 2단계 하위는 세지 않는다.
+    assert run(count()).get(channel.id) == 1

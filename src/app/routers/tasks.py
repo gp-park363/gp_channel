@@ -1,5 +1,6 @@
 """할 일·일정 채널의 할 일. 올리기, 상태, 책임자·담당자, 고치기, 목록."""
 
+from collections.abc import Iterable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response, status
@@ -75,9 +76,16 @@ async def open_doc(
 
 
 async def respond(
-    session: AsyncSession, doc: TaskDoc, actor_id: int, changed: set[int]
+    session: AsyncSession,
+    doc: TaskDoc,
+    actor_id: int,
+    changed: set[int],
+    touched: Iterable[int] = (),
 ) -> Response:
-    await publish(session, Event("updated", doc.channel.id, doc.post.id, actor_id))
+    """touched는 함께 바뀐 다른 할 일이다. 바로 위 할 일은 진행률이 바뀌므로 늘 다시 알린다."""
+    others = {*touched, *([doc.parent.post_id] if doc.parent else [])} - {doc.post.id}
+    for post_id in [doc.post.id, *sorted(others)]:
+        await publish(session, Event("updated", doc.channel.id, post_id, actor_id))
     await publish_counts(session, changed | doc.people | {actor_id})
     await session.commit()
     return Response(headers={"HX-Redirect": f"/tasks/{doc.post.id}"})
@@ -123,6 +131,24 @@ async def create_task(
     files: Files = None,
 ) -> Response:
     channel = await writable_channel(session, authz, channel_id)
+    return await save_new(
+        session, authz, channel, None, title, body, owner, assignees, due_date, due_time, files
+    )
+
+
+async def save_new(
+    session: AsyncSession,
+    authz: Authorizer,
+    channel: Channel,
+    parent: TaskDoc | None,
+    title: str,
+    body: str,
+    owner: list[int] | None,
+    assignees: list[int] | None,
+    due_date: str,
+    due_time: str,
+    files: list | None,
+) -> Response:
     if len(owner or []) != 1:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "책임자를 한 명 지정해 주세요.")
     try:
@@ -136,15 +162,93 @@ async def create_task(
             assignees=assignees or [],
             due_date=due_date,
             due_time=due_time,
+            parent=parent,
         )
     except TaskError as error:
         raise failed(error) from error
     await apply_mentions(session, doc.post, None, channel)
     await store_attachments(session, doc.post, files or [])
     await publish(session, Event("created", channel.id, doc.post.id, authz.user.id))
+    for row in doc.ancestors:
+        # 진행률과, 완료였다면 다시 진행 중이 된 상태를 목록에 알린다.
+        await publish(session, Event("updated", channel.id, row.post_id, authz.user.id))
     await publish_counts(session, doc.people | {authz.user.id})
     await session.commit()
     return Response(headers={"HX-Redirect": f"/tasks/{doc.post.id}"})
+
+
+@router.get("/tasks/{post_id}/subtasks/new", response_class=HTMLResponse)
+async def new_subtask(
+    request: Request, post_id: int, session: SessionDep, authz: AuthzDep
+) -> HTMLResponse:
+    parent, access = await open_doc(session, authz, post_id)
+    await check_add_child(parent, authz, access)
+    me = await people_rows(session, [authz.user.id])
+    return templates.TemplateResponse(
+        request,
+        "task_form.html",
+        {
+            "user": authz.user,
+            "navigation": await build_navigation(authz),
+            "active_tab": "home",
+            "channel": parent.channel,
+            "doc": None,
+            "parent": parent,
+            "parent_due": engine.due_text(parent.task.due_date, parent.task.due_time)
+            if parent.task.due_date
+            else "",
+            "owner": me,
+            "assignees": me,
+            "max_assignees": engine.MAX_ASSIGNEES,
+            "people_url": f"/channels/{parent.channel.id}/task-people",
+        },
+    )
+
+
+@router.post("/tasks/{post_id}/subtasks", dependencies=[Depends(check_upload_size)])
+async def create_subtask(
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    title: Title,
+    body: Body = "",
+    owner: Annotated[list[int] | None, Form()] = None,
+    assignees: People = None,
+    due_date: DueDate = "",
+    due_time: DueTime = "",
+    files: Files = None,
+) -> Response:
+    """상위를 잠가 두고 만든다. 상위 완료와 하위 추가가 엇갈리지 않는다."""
+    parent, access = await open_doc(session, authz, post_id, lock=True)
+    await check_add_child(parent, authz, access)
+    return await save_new(
+        session,
+        authz,
+        parent.channel,
+        parent,
+        title,
+        body,
+        owner,
+        assignees,
+        due_date,
+        due_time,
+        files,
+    )
+
+
+async def check_add_child(parent: TaskDoc, authz: Authorizer, access: ChannelAccess) -> None:
+    """채널 쓰기 권한자와, 쓰기 권한이 없어도 상위의 책임자·담당자는 하위를 만든다."""
+    if not engine.may_add_child(parent, authz.user.id, access.write):
+        if parent.task.depth >= engine.MAX_DEPTH:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"하위 할 일은 최상위를 포함해 {engine.MAX_DEPTH}단계까지 둡니다.",
+            )
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "하위 할 일을 만들 수 없습니다.")
+    if parent.task.status == "canceled":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "취소한 할 일에는 하위 할 일을 더할 수 없습니다."
+        )
 
 
 @router.get("/channels/{channel_id}/task-people")
@@ -206,10 +310,18 @@ async def task_page(
             if doc.task.requested_by
             else "",
             "actions": engine.available_actions(doc, user_id, is_manager),
+            "path": await engine.ancestor_links(session, doc),
+            "tree": await engine.subtree(session, doc, user_id, is_manager),
+            "open_children": await engine.open_children(session, doc.post.id),
+            "cancel_below": await engine.open_below(session, doc.post.id),
+            "can_add_child": engine.may_add_child(doc, user_id, access.write)
+            and doc.task.status != "canceled",
+            "later_than_parent": engine.later_than_parent(doc),
             "is_owner": doc.is_owner(user_id),
             "is_assignee": doc.is_assignee(user_id),
-            "can_change_owner": (doc.is_owner(user_id) or is_manager)
+            "can_change_owner": engine.may_change_owner(doc, user_id, is_manager)
             and doc.task.status not in ("done", "canceled"),
+            "is_upper_owner": doc.is_upper_owner(user_id),
             "can_change_assignees": doc.is_owner(user_id)
             and doc.task.status not in ("done", "canceled"),
             "can_edit": (doc.is_owner(user_id) or doc.post.author_id == user_id)
@@ -233,7 +345,7 @@ async def change_status(
 ) -> Response:
     doc, _ = await open_doc(session, authz, post_id, lock=True)
     try:
-        engine.change_status(
+        touched = await engine.change_status(
             session,
             doc,
             authz.user,
@@ -244,7 +356,7 @@ async def change_status(
         )
     except TaskError as error:
         raise failed(error) from error
-    return await respond(session, doc, authz.user.id, set())
+    return await respond(session, doc, authz.user.id, set(), touched)
 
 
 @router.post("/tasks/{post_id}/assignees")

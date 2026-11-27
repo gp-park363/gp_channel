@@ -1,7 +1,9 @@
 <li id="task-row-{{ row.post_id }}" class="flow-row task-row" sse-swap="row-{{ row.post_id }}" hx-swap="outerHTML" hx-target="this">
+  {% if row.path %}<p class="muted task-path">{{ row.path|join(" › ") }}</p>{% endif %}
   <div class="flow-row-main">
     <a class="list-link" href="/tasks/{{ row.post_id }}">{{ row.title }}</a>
     <span class="tag{% if row.status in ('doing', 'review') %} blue{% endif %}">{{ row.status_label }}</span>
+    {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
     {% if row.overdue %}<span class="tag danger">기한 지남</span>{% endif %}
     {% if row.reply_count %}<span class="tag">답글 {{ row.reply_count }}</span>{% endif %}
   </div>

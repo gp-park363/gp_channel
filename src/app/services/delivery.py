@@ -163,6 +163,9 @@ async def task_row_messages(
     row = await task_row(session, root, user_id)
     if row is None:
         return []
-    html = render_text("partials/task_row.html", row=row)
     created = event.kind == "created" and event.post_id == root.id
+    if created and row.path:
+        # 하위 할 일은 최상위 목록에 붙이지 않는다. 상위의 진행률은 상위 행이 받는다.
+        return []
+    html = render_text("partials/task_row.html", row=row)
     return [(f"ch-{channel.id}" if created else f"row-{root.id}", html)]

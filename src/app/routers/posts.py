@@ -58,6 +58,7 @@ from app.services.post_views import (
 from app.services.realtime import Event, publish, publish_counts
 from app.services.storage import mime_for, put_file
 from app.services.tasks import change_lines
+from app.services.tasks import children as task_children
 
 router = APIRouter(tags=["posts"], include_in_schema=False, dependencies=[Depends(current_user)])
 
@@ -559,6 +560,11 @@ async def delete_post(post_id: int, session: SessionDep, authz: AuthzDep) -> HTM
     )
     if live_replies:
         raise HTTPException(status.HTTP_409_CONFLICT, "답글이 남아 있어 삭제할 수 없습니다.")
+    if channel.type == "task" and parent is None and await task_children(session, post.id):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "하위 할 일이 남아 있어 삭제할 수 없습니다. 하위부터 지워 주세요.",
+        )
     was_pinned = post.pinned_at is not None
     pending = await session.scalars(
         select(MentionAck.user_id).where(
