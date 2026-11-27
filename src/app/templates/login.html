@@ -10,6 +10,12 @@
     {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
     <div id="login-message" role="alert"></div>
     <button class="primary">로그인</button>
+    {% if qr %}
+    <div class="login-qr">
+      {{ qr }}
+      <p><strong>휴대폰으로 열기</strong><span>카메라로 QR 코드를 비추면 이 주소가 열립니다.</span><span class="login-qr-url">{{ home }}</span></p>
+    </div>
+    {% endif %}
   </form>
 </main>
 {% endblock %}

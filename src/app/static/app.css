@@ -74,6 +74,13 @@ button.link:hover { color: var(--text); }
 .auth { background: var(--surface); border-radius: 24px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px; max-width: 420px; padding: 36px 28px; width: 100%; }
 .auth h1 { margin-bottom: 12px; }
 .auth button.primary { font-size: 17px; min-height: 54px; }
+.login-qr { align-items: center; border-top: 1px solid var(--fill-strong); display: none; gap: 16px; margin-top: 8px; padding-top: 20px; }
+.login-qr svg { border-radius: 8px; flex: none; height: 112px; width: 112px; }
+.login-qr p { color: var(--text-2); display: flex; flex-direction: column; font-size: 13px; gap: 4px; margin: 0; }
+.login-qr strong { color: var(--text); font-size: 14px; }
+.login-qr-url { overflow-wrap: anywhere; }
+/* 휴대폰에서는 이미 휴대폰이므로 PC 화면에만 보인다. */
+@media (hover: hover) and (pointer: fine) { .login-qr { display: flex; } }
 .auth label { color: var(--text-2); display: flex; flex-direction: column; font-size: 14px; font-weight: 500; gap: 6px; }
 
 .frame { display: flex; flex-direction: column; height: 100dvh; }

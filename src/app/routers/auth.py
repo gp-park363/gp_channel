@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.core.db import SessionDep
 from app.core.deps import CurrentUser
+from app.core.qr import is_loopback, qr_svg
 from app.core.security import check_password, csrf_token, hash_password
 from app.core.templating import fragment, templates
 from app.models import User
@@ -22,8 +23,12 @@ MIN_PASSWORD_LENGTH = 8
 async def login_page(request: Request, next: str = "") -> HTMLResponse:
     """next는 로그인한 뒤 돌아갈 주소다. 알림을 눌러 들어왔다가 로그인하면 그 글로 간다."""
     target = safe_next(next)
+    home = str(request.base_url)
+    qr = None if is_loopback(request.url.hostname or "") else qr_svg(home)
     return templates.TemplateResponse(
-        request, "login.html", {"next": "" if target == "/" else target}
+        request,
+        "login.html",
+        {"next": "" if target == "/" else target, "home": home, "qr": qr},
     )
 
 

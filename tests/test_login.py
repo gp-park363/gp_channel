@@ -10,6 +10,7 @@ from starlette.requests import Request
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.core.deps import LoginRequired
+from app.core.qr import qr_svg
 from app.core.sessions import REFRESH_SECONDS
 from app.models import PushSubscription, User
 from app.routers.events import count_stream, signed_in
@@ -284,3 +285,19 @@ def test_guard_window_and_address_limit() -> None:
     assert local.wait_seconds("new@test.local", "10.0.0.1", now=1000) > 0
     assert local.wait_seconds("new@test.local", "10.0.0.2", now=1000) == 0
     assert local.wait_seconds("new@test.local", "10.0.0.1", now=1000 + LoginGuard.WINDOW) == 0
+
+
+def test_login_page_shows_qr_code_of_this_address(client) -> None:
+    page = client.get("/login", headers={"Host": "chat.example.com"}).text
+    assert '<div class="login-qr">' in page and "<svg" in page
+    assert "http://chat.example.com/" in page
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "[::1]:8000"])
+def test_login_page_skips_qr_code_for_this_computer_only(client, host) -> None:
+    assert "login-qr" not in client.get("/login", headers={"Host": host}).text
+
+
+def test_qr_code_is_readable_svg() -> None:
+    svg = qr_svg("https://chat.example.com/")
+    assert svg.startswith("<svg") and "viewBox" in svg and "<script" not in svg
