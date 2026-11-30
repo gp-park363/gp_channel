@@ -36,6 +36,8 @@ class Task(Base):
     depth: Mapped[int] = mapped_column(Integer, default=1)
     owner_id: Mapped[int] = mapped_column(ForeignKey("user.id"))
     status: Mapped[str] = mapped_column(String(10), default="todo")
+    # 시작일(선택). 비어 있는 할 일을 시작하면 그날로 채운다.
+    start_date: Mapped[date | None] = mapped_column(Date)
     due_date: Mapped[date | None] = mapped_column(Date)
     # 비어 있으면 그날 끝까지다.
     due_time: Mapped[time | None] = mapped_column(Time)

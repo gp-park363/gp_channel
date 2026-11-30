@@ -13,6 +13,7 @@
   <dl>
     <dt>책임자</dt><dd>{{ owner_name }}</dd>
     <dt>담당자</dt><dd>{{ assignee_rows|map(attribute="name")|join(", ") }}</dd>
+    <dt>시작일</dt><dd>{{ start }}</dd>
     <dt>기한</dt><dd class="{% if overdue %}task-overdue{% endif %}">{{ due }}{% if later_than_parent %} <span class="flow-warning">상위 기한보다 늦습니다</span>{% endif %}</dd>
     {% if task.status == "review" %}<dt>완료 요청</dt><dd>{{ requested_name }} · {{ task.requested_at|time }}</dd>{% endif %}
     {% if task.status == "done" %}<dt>완료</dt><dd>{{ task.completed_at|time }}</dd>{% endif %}

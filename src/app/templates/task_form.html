@@ -11,6 +11,7 @@
   <label><span>제목 <b class="required">필수</b></span> <input name="title" required maxlength="200" value="{{ doc.post.title }}"></label>
   {{ editor("본문", value=doc.post.body_md, rows=8, mentions="/channels/%d/mention-candidates" % channel.id) }}
   {% if can_change_due %}
+  <label><span>시작일 <small class="muted">선택 · 비워 두면 시작할 때 그날로 채웁니다</small></span> <input type="date" name="start_date" value="{{ doc.task.start_date or '' }}"></label>
   <fieldset class="planner-group">
     <legend>기한 <small class="muted">선택 · 시각이 없으면 그날 끝까지</small></legend>
     <div class="row">
@@ -19,7 +20,7 @@
     </div>
   </fieldset>
   {% else %}
-  <p class="muted">기한은 책임자만 바꿀 수 있습니다.</p>
+  <p class="muted">시작일과 기한은 책임자만 바꿀 수 있습니다.</p>
   {% endif %}
   <p class="muted">책임자와 담당자는 할 일 화면에서 바꿉니다.</p>
   <div class="row"><button class="primary">저장</button></div>
@@ -45,6 +46,7 @@
     <legend>담당자 <b class="required">필수</b> <small class="muted">{{ max_assignees }}명까지 · 일을 마치면 완료 요청을 합니다</small></legend>
     {{ people_picker("assignees", people_url ~ "?groups=true", assignees, max_assignees, "이름, 이메일, 소속으로 찾기 · @소속은 소속원 전원") }}
   </fieldset>
+  <label><span>시작일 <small class="muted">선택 · 비워 두면 시작할 때 그날로 채웁니다</small></span> <input type="date" name="start_date"></label>
   <fieldset class="planner-group">
     <legend>기한 <small class="muted">선택 · 시각이 없으면 그날 끝까지</small></legend>
     <div class="row">

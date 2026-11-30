@@ -31,6 +31,7 @@ from app.services.tasks import (
     TaskDoc,
     TaskError,
     add_change,
+    day_text,
     descendant_ids,
     due_text,
     names,
@@ -149,6 +150,7 @@ async def approval_body(session: AsyncSession, doc: TaskDoc, template: str, at: 
             "",
             f"- **책임자**: {_cell(found.get(doc.task.owner_id, ''))}",
             f"- **담당자**: {_cell(who(doc.assignees))}",
+            f"- **시작일**: {day_text(doc.task.start_date)}",
             f"- **기한**: {due_text(doc.task.due_date, doc.task.due_time)}",
             f"- **상태**: {STATUS_LABELS[doc.task.status]}",
             f"- **올린 시점**: {format_time(at)}",
@@ -160,8 +162,8 @@ async def approval_body(session: AsyncSession, doc: TaskDoc, template: str, at: 
             lines += [
                 "### 하위 할 일",
                 "",
-                "| 단계 | 제목 | 책임자 | 담당자 | 기한 | 상태 | 완료 |",
-                "| --- | --- | --- | --- | --- | --- | --- |",
+                "| 단계 | 제목 | 책임자 | 담당자 | 시작일 | 기한 | 상태 | 완료 |",
+                "| --- | --- | --- | --- | --- | --- | --- | --- |",
             ]
             for node in nodes:
                 title = ("　" * (node.level - doc.task.depth - 1)) + (node.post.title or "")
@@ -173,6 +175,7 @@ async def approval_body(session: AsyncSession, doc: TaskDoc, template: str, at: 
                             _cell(title),
                             _cell(found.get(node.task.owner_id, "")),
                             _cell(who(node.assignees)),
+                            day_text(node.task.start_date) if node.task.start_date else "-",
                             due_text(node.task.due_date, node.task.due_time),
                             STATUS_LABELS[node.task.status]
                             + (" (삭제됨)" if node.post.deleted_at else ""),

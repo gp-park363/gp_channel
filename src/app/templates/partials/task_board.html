@@ -13,6 +13,7 @@
       <a class="list-link" href="/tasks/{{ row.post_id }}">{{ row.title }}</a>
       <p class="muted">책임 {{ row.owner_name }} · 담당 {{ row.assignee_text }}</p>
       <p class="row board-card-tags">
+        {% if row.start %}<span class="tag">시작 {{ row.start }}</span>{% endif %}
         {% if row.due %}<span class="tag{% if row.overdue %} danger{% endif %}">{{ row.due }}</span>{% endif %}
         {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
       </p>

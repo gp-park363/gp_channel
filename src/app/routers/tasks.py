@@ -136,11 +136,23 @@ async def create_task(
     assignees: Picks = None,
     due_date: DueDate = "",
     due_time: DueTime = "",
+    start_date: DueDate = "",
     files: Files = None,
 ) -> Response:
     channel = await writable_channel(session, authz, channel_id)
     return await save_new(
-        session, authz, channel, None, title, body, owner, assignees, due_date, due_time, files
+        session,
+        authz,
+        channel,
+        None,
+        title,
+        body,
+        owner,
+        assignees,
+        due_date,
+        due_time,
+        files,
+        start_date=start_date,
     )
 
 
@@ -157,6 +169,8 @@ async def save_new(
     due_time: str,
     files: list | None,
     listing: tuple[str, int] | None = None,
+    *,
+    start_date: str = "",
 ) -> Response:
     """listing(탭, 쪽)을 주면 채널 목록에서 바로 더한 것이다. 이동하지 않고 목록을 다시 그린다."""
     if len(owner or []) != 1:
@@ -173,6 +187,7 @@ async def save_new(
             due_date=due_date,
             due_time=due_time,
             parent=parent,
+            start_date=start_date,
         )
     except TaskError as error:
         raise failed(error) from error
@@ -252,6 +267,7 @@ async def create_subtask(
     assignees: Picks = None,
     due_date: DueDate = "",
     due_time: DueTime = "",
+    start_date: DueDate = "",
     files: Files = None,
     quick: Annotated[bool, Form()] = False,
     tab: Annotated[str, Form(max_length=20)] = "open",
@@ -273,6 +289,7 @@ async def create_subtask(
         due_time,
         files,
         (tab, page) if quick else None,
+        start_date=start_date,
     )
 
 
@@ -353,6 +370,7 @@ async def task_page(
             "assignee_rows": await people_rows(session, doc.assignees),
             "owner_rows": await people_rows(session, [doc.task.owner_id]),
             "due": engine.due_text(doc.task.due_date, doc.task.due_time),
+            "start": engine.day_text(doc.task.start_date),
             "overdue": engine.is_overdue(doc.task),
             "requested_name": (await engine.names(session, {doc.task.requested_by})).get(
                 doc.task.requested_by, ""
@@ -472,12 +490,14 @@ async def edit_task(
     body: Body = "",
     due_date: DueDate = "",
     due_time: DueTime = "",
+    start_date: DueDate = "",
 ) -> Response:
     doc, _ = await open_doc(session, authz, post_id, lock=True)
     if not doc.is_owner(authz.user.id):
-        # 기한 칸은 책임자에게만 보인다. 작성자가 보낸 값은 지금 기한으로 본다.
+        # 시작일·기한 칸은 책임자에게만 보인다. 작성자가 보낸 값은 지금 값으로 본다.
         due_date = doc.task.due_date.isoformat() if doc.task.due_date else ""
         due_time = doc.task.due_time.strftime("%H:%M") if doc.task.due_time else ""
+        start_date = doc.task.start_date.isoformat() if doc.task.start_date else ""
     try:
         body_changed = await engine.edit_task(
             session,
@@ -487,6 +507,7 @@ async def edit_task(
             body=body,
             due_date=due_date,
             due_time=due_time,
+            start_date=start_date,
         )
     except TaskError as error:
         raise failed(error) from error
@@ -630,10 +651,18 @@ async def calendar_view(
     authz: AuthzDep,
     month: Annotated[str, Query(max_length=7)] = "",
     week: Annotated[str, Query(max_length=10)] = "",
+    mode: Annotated[str, Query(max_length=10)] = "month",
 ) -> HTMLResponse:
     channel, access = await task_channel(session, authz, channel_id)
+    picked = views.parse_day(week)
     data = await views.calendar(
-        session, channel, access, authz.user.id, views.parse_month(month), views.parse_day(week)
+        session,
+        channel,
+        access,
+        authz.user.id,
+        picked.replace(day=1) if picked and not month else views.parse_month(month),
+        picked,
+        mode,
     )
     return fragment("partials/task_calendar.html", channel=channel, calendar=data)
 

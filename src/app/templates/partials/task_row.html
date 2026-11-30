@@ -7,7 +7,7 @@
     {% if row.overdue %}<span class="tag danger">기한 지남</span>{% endif %}
     {% if row.reply_count %}<span class="tag">답글 {{ row.reply_count }}</span>{% endif %}
   </div>
-  <p class="muted">책임 {{ row.owner_name }} · 담당 <span title="{{ row.assignee_names|join(', ') }}">{{ row.assignee_text }}</span>{% if row.due %} · 기한 <span class="{% if row.overdue %}task-overdue{% endif %}">{{ row.due }}</span>{% endif %}</p>
+  <p class="muted">책임 {{ row.owner_name }} · 담당 <span title="{{ row.assignee_names|join(', ') }}">{{ row.assignee_text }}</span>{% if row.start %} · 시작 {{ row.start }}{% endif %}{% if row.due %} · 기한 <span class="{% if row.overdue %}task-overdue{% endif %}">{{ row.due }}</span>{% endif %}</p>
   {% if row.can_add_child %}
   <details class="task-quick" hx-get="/tasks/{{ row.post_id }}/quick-subtask?tab={{ tasks.tab if tasks is defined else 'open' }}&amp;page={{ tasks.page if tasks is defined else 1 }}" hx-trigger="toggle once" hx-target="find .task-quick-body" hx-swap="innerHTML">
     <summary>+ 하위 할 일</summary>

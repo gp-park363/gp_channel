@@ -186,7 +186,8 @@ async def task_screen(
         found["board"] = await board(session, channel, access, user_id, False)
     elif view == "calendar":
         month = parse_month(request.query_params.get("month"))
-        found["calendar"] = await calendar(session, channel, access, user_id, month)
+        mode = request.query_params.get("mode", "month")
+        found["calendar"] = await calendar(session, channel, access, user_id, month, None, mode)
     else:
         found["tasks"] = await task_list(session, channel, access, user_id)
     return found

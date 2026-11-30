@@ -295,6 +295,28 @@ def parse_due(due_date: str, due_time: str) -> tuple[date | None, time | None]:
     return day, hour.replace(second=0, microsecond=0) if hour else None
 
 
+def parse_start(start_date: str) -> date | None:
+    start_date = start_date.strip()
+    if not start_date:
+        return None
+    try:
+        day = date.fromisoformat(start_date)
+    except ValueError as error:
+        raise TaskError("시작일 형식이 맞지 않습니다.") from error
+    if not date(2000, 1, 1) <= day <= date(2100, 12, 31):
+        raise TaskError("시작일 날짜가 맞지 않습니다.")
+    return day
+
+
+def check_period(start: date | None, due: date | None) -> None:
+    if start is not None and due is not None and start > due:
+        raise TaskError("시작일은 기한보다 늦을 수 없습니다.")
+
+
+def day_text(day: date | None) -> str:
+    return f"{day:%m-%d}({WEEKDAYS[day.weekday()]})" if day else "없음"
+
+
 def due_text(day: date | None, hour: time | None) -> str:
     if day is None:
         return "없음"
@@ -371,10 +393,13 @@ async def create_task(
     due_date: str = "",
     due_time: str = "",
     parent: TaskDoc | None = None,
+    start_date: str = "",
 ) -> TaskDoc:
     """parent를 주면 그 아래 하위 할 일이다. parent는 잠가서 넘긴다."""
     title = clean_title(title)
     day, hour = parse_due(due_date, due_time)
+    start = parse_start(start_date)
+    check_period(start, day)
     if parent is not None:
         check_child_room(parent)
         if len(await children(session, parent.post.id)) >= MAX_CHILDREN:
@@ -389,6 +414,7 @@ async def create_task(
         depth=parent.task.depth + 1 if parent else 1,
         owner_id=owner_id,
         status="todo",
+        start_date=start,
         due_date=day,
         due_time=hour,
     )
@@ -406,6 +432,7 @@ async def create_task(
         owner_id=owner_id,
         assignee_ids=picked,
         due=day.isoformat() if day else None,
+        **({"start": start.isoformat()} if start else {}),
         **({"parent_post_id": parent.post.id} if parent else {}),
     )
     await notify.enqueue(session, "task_assigned", post.id, picked, author.id)
@@ -524,6 +551,10 @@ async def change_status(
     elif key in ("return", "reopen", "restore"):
         task.requested_at = task.requested_by = None
         task.completed_at = task.completed_by = None
+    if key == "start" and task.start_date is None:
+        # 시작일을 정하지 않았으면 시작한 날(한국 시간)이 시작일이다.
+        task.start_date = today()
+        add_change(session, doc.post.id, actor.id, "start", None, day_text(task.start_date))
     add_change(
         session,
         doc.post.id,
@@ -693,8 +724,9 @@ async def edit_task(
     body: str,
     due_date: str,
     due_time: str,
+    start_date: str = "",
 ) -> bool:
-    """제목·본문은 작성자와 책임자가, 기한은 책임자가 고친다. 본문이 바뀌면 True."""
+    """제목·본문은 작성자와 책임자가, 시작일·기한은 책임자가 고친다. 본문이 바뀌면 True."""
     owner = doc.is_owner(actor.id)
     if not (owner or doc.post.author_id == actor.id):
         raise TaskError("작성자와 책임자만 고칠 수 있습니다.", forbidden=True)
@@ -702,7 +734,25 @@ async def edit_task(
         raise TaskError("취소한 할 일은 고칠 수 없습니다. 되살린 뒤에 고쳐 주세요.", stale=True)
     title = clean_title(title)
     day, hour = parse_due(due_date, due_time)
+    start = parse_start(start_date)
+    check_period(start, day)
     post, task = doc.post, doc.task
+    if start != task.start_date:
+        if not owner:
+            raise TaskError("시작일은 책임자만 바꿀 수 있습니다.", forbidden=True)
+        add_change(
+            session, doc.post.id, actor.id, "start", day_text(task.start_date), day_text(start)
+        )
+        record_audit(
+            session,
+            actor_id=actor.id,
+            action="task.start_date",
+            target_type="post",
+            target_id=post.id,
+            before=str(task.start_date or ""),
+            after=str(start or ""),
+        )
+        task.start_date = start
     if (day, hour) != (task.due_date, task.due_time):
         if not owner:
             raise TaskError("기한은 책임자만 바꿀 수 있습니다.", forbidden=True)
@@ -772,6 +822,7 @@ def change_sentence(change: TaskChange, actor: str) -> str:
         "assignees": "담당자를",
         "owner": "책임자를",
         "due": "기한을",
+        "start": "시작일을",
         "title": "제목을",
         "period": "일시를",
         "location": "장소를",
@@ -808,6 +859,7 @@ class TaskRow:
     overdue: bool
     reply_count: int
     mine: bool
+    start: str = ""
     # 바로 아래 하위의 완료 수와 전체 수. 취소한 하위는 세지 않는다.
     done_children: int = 0
     total_children: int = 0
@@ -936,6 +988,7 @@ async def build_rows(
             owner_name=found.get(task.owner_id, ""),
             assignee_names=[found.get(one, "") for one in people[task.post_id]],
             due=due_text(task.due_date, task.due_time) if task.due_date else "",
+            start=day_text(task.start_date) if task.start_date else "",
             overdue=is_overdue(task, at),
             reply_count=replies.get(task.post_id, 0),
             mine=user_id == task.owner_id or user_id in people[task.post_id],

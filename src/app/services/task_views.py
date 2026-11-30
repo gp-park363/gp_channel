@@ -8,7 +8,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.templating import LOCAL_TZ
-from app.models import Channel, ScheduleEvent, Task, TaskAssignee
+from app.models import Channel, Post, ScheduleEvent, Task, TaskAssignee
 from app.services.events import local, visible_events
 from app.services.permissions import ChannelAccess
 from app.services.tasks import (
@@ -17,6 +17,7 @@ from app.services.tasks import (
     WEEKDAYS,
     TaskRow,
     build_rows,
+    is_overdue,
     now,
     today,
     visible_tasks,
@@ -116,6 +117,20 @@ class DayItem:
     label: str  # 시각, 종일, 상태 등
     starts_here: bool = True
     done: bool = False
+    # 할 일이 그날 어떤 단계인지: start(시작), progress(진행), due(마감),
+    # overdue(기한 지남), done(종료). 일정은 event다.
+    phase: str = "event"
+
+
+# 같은 날 한 할 일이 여러 단계에 걸리면 앞의 것 하나만 보여준다.
+PHASE_ORDER = {"done": 0, "overdue": 1, "due": 2, "start": 3, "progress": 4}
+PHASE_LABELS = {
+    "start": "시작",
+    "progress": "진행",
+    "due": "마감",
+    "overdue": "기한 지남",
+    "done": "종료",
+}
 
 
 @dataclass
@@ -144,6 +159,13 @@ class Calendar:
     weeks: list[list[Day]]
     week: list[Day]
     week_start: date
+    # month: 월간 달력, week: 주간 달력(칸마다 모두 보여준다)
+    mode: str = "month"
+
+    @property
+    def week_title(self) -> str:
+        end = self.week_start + timedelta(days=6)
+        return f"{self.week_start:%Y년 %m월 %d일} ~ {end:%m월 %d일}"
 
     @property
     def title(self) -> str:
@@ -218,23 +240,79 @@ async def day_items(
                 DayItem("event", event.post_id, post.title or "", label, starts_here)
             )
             current += timedelta(days=1)
+    current = today()
+    begin_at, end_at = local(first), local(last + timedelta(days=1))
+    shows_today = first <= current <= last
+    started = or_(Task.status.in_(("doing", "review")), Task.start_date <= current)
     tasks = (
         await session.execute(
             visible_tasks(channel, access, user_id, top_only=False)
             .where(
-                Task.due_date >= first,
-                Task.due_date <= last,
                 Task.status != "canceled",
+                or_(
+                    Task.start_date.between(first, last),
+                    Task.due_date.between(first, last),
+                    and_(
+                        Task.status == "done",
+                        Task.completed_at >= begin_at,
+                        Task.completed_at < end_at,
+                    ),
+                    and_(Task.status.in_(("todo", "doing", "review")), started)
+                    if shows_today
+                    else False,
+                ),
             )
             .order_by(Task.due_time.nulls_last(), Task.post_id)
         )
     ).all()
     for task, post in tasks:
-        label = f"{task.due_time:%H:%M} 기한" if task.due_time else "기한"
-        found[task.due_date].append(
-            DayItem("task", task.post_id, post.title or "", label, done=task.status == "done")
-        )
+        for day, item in task_marks(task, post, current):
+            if first <= day <= last:
+                found[day].append(item)
+    for day, items in found.items():
+        # 일정이 먼저, 할 일은 종료·기한 지남·마감·시작·진행 순이다. 같은 할 일은 하루에 한 줄이다.
+        seen: dict[int, DayItem] = {}
+        events = [item for item in items if item.kind == "event"]
+        for item in items:
+            if item.kind != "task":
+                continue
+            kept = seen.get(item.post_id)
+            if kept is None or PHASE_ORDER[item.phase] < PHASE_ORDER[kept.phase]:
+                seen[item.post_id] = item
+        found[day] = events + sorted(seen.values(), key=lambda one: PHASE_ORDER[one.phase])
     return found
+
+
+def task_marks(task: Task, post: Post, current: date) -> list[tuple[date, DayItem]]:
+    """할 일이 달력에 놓이는 날과 단계.
+
+    시작일(시작), 끝나지 않았으면 오늘(진행), 기한(마감·기한 지남), 완료한 날(종료).
+    """
+    title = post.title or ""
+    status = STATUS_LABELS[task.status]
+
+    def mark(day: date, phase: str, extra: str = "") -> tuple[date, DayItem]:
+        label = PHASE_LABELS[phase] + (f" {extra}" if extra else "")
+        return day, DayItem(
+            "task", task.post_id, title, f"{label} · {status}", done=phase == "done", phase=phase
+        )
+
+    marks = []
+    if task.start_date is not None:
+        marks.append(mark(task.start_date, "start"))
+    if task.status == "done":
+        if task.completed_at is not None:
+            marks.append(mark(task.completed_at.astimezone(LOCAL_TZ).date(), "done"))
+        return marks
+    if task.due_date is not None:
+        hour = f"{task.due_time:%H:%M}" if task.due_time else ""
+        marks.append(mark(task.due_date, "overdue" if is_overdue(task) else "due", hour))
+    started = task.status in ("doing", "review") or (
+        task.start_date is not None and task.start_date <= current
+    )
+    if started:
+        marks.append(mark(current, "progress"))
+    return marks
 
 
 async def calendar(
@@ -244,6 +322,7 @@ async def calendar(
     user_id: int,
     month: date,
     week_of: date | None = None,
+    mode: str = "month",
 ) -> Calendar:
     """일요일부터 시작하는 월간 달력과, 휴대폰에서 보여줄 한 주."""
     first = sunday_on_or_before(month)
@@ -271,7 +350,7 @@ async def calendar(
         weeks.append([make(day + timedelta(days=offset)) for offset in range(7)])
         day += timedelta(days=7)
     week = [make(week_start + timedelta(days=offset)) for offset in range(7)]
-    return Calendar(month, weeks, week, week_start)
+    return Calendar(month, weeks, week, week_start, "week" if mode == "week" else "month")
 
 
 async def one_day(

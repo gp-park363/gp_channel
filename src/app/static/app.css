@@ -605,3 +605,27 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
   .calendar-week { display: block; }
   .calendar > .calendar-head { display: none; }
 }
+/* 달력: 할 일 단계별 표시와 주간 달력 */
+.calendar-modes { display: flex; gap: 4px; margin-right: 6px; }
+.calendar-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.calendar-legend .calendar-item { display: inline-block; margin: 0; }
+.calendar-item.task { border-left: 3px solid transparent; }
+.calendar-item b { font-weight: 800; }
+.calendar-item.phase-start { background: #e6f7ee; border-left-color: #1aa260; color: #0f6b3f; }
+.calendar-item.phase-progress { background: var(--accent-soft); border-left-color: var(--accent); color: var(--accent-soft-text); }
+.calendar-item.phase-due { background: #fff4e0; border-left-color: #f59f00; color: #8a5a00; }
+.calendar-item.phase-overdue { background: #ffe8ea; border-left-color: var(--danger); color: var(--danger); font-weight: 700; }
+.calendar-item.phase-done { background: var(--fill); border-left-color: var(--text-3); color: var(--text-3); text-decoration: line-through; }
+@media (prefers-color-scheme: dark) {
+  .calendar-item.phase-start { background: #12352a; color: #7fd8a8; }
+  .calendar-item.phase-due { background: #3a2c10; color: #f5c46b; }
+  .calendar-item.phase-overdue { background: #3d1a1e; }
+}
+.calendar-phase.phase-overdue { color: var(--danger); font-weight: 700; }
+.calendar-phase.phase-start { color: #1aa260; }
+.calendar-phase.phase-due { color: #c07a00; }
+.calendar-phase.phase-progress { color: var(--accent); }
+.calendar-weekly td { height: 260px; }
+.calendar-weekly th.is-today { color: var(--accent); }
+.calendar-week-item { display: flex; flex-direction: column; margin-bottom: 6px; }
+.calendar-week-item small { font-size: 11px; padding-left: 4px; }

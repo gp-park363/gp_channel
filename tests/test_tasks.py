@@ -872,7 +872,134 @@ def test_calendar_places_events_and_due_tasks():
     assert text.count("워크숍") >= 4  # 12-02~12-05 날마다
     assert "continues" in text and "취소한 회의" not in text
     day = page.get(f"/channels/{channel.id}/calendar/day?date=2030-12-03").text
-    assert "원고 마감" in day and "워크숍" in day and "할 일 · 기한" in day
+    assert "원고 마감" in day and "워크숍" in day and "할 일 · 마감 · 할 일" in day
     assert page.get(f"/channels/{channel.id}/calendar/day?date=nope").status_code == 400
     week = page.get(f"/channels/{channel.id}/calendar?month=2030-12&week=2030-12-01").text
     assert "12-01 주" in week
+
+
+# 시작일
+
+
+def start_of(post_id):
+    return fetch(select(Task.start_date).where(Task.post_id == post_id))[0]
+
+
+def test_start_date_is_optional_and_checked_against_due():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(
+        create(
+            page,
+            channel,
+            owner=lead,
+            assignees=[kim],
+            start_date="2030-12-01",
+            due_date="2030-12-05",
+        )
+    )
+    assert start_of(post_id) == date(2030, 12, 1)
+    shown = page.get(f"/tasks/{post_id}").text
+    assert "12-01(일)" in shown
+    assert "시작 12-01(일)" in page.get(f"/channels/{channel.id}/tasks").text
+    late = create(
+        page, channel, owner=lead, assignees=[kim], start_date="2030-12-09", due_date="2030-12-05"
+    )
+    assert late.status_code == 400 and "시작일은 기한보다" in late.json()["detail"]
+    assert create(page, channel, owner=lead, assignees=[kim], start_date="nope").status_code == 400
+    child = created_id(sub(page, post_id, "하위", lead, [kim], start_date="2030-12-02"))
+    assert start_of(child) == date(2030, 12, 2)
+
+
+def test_start_fills_empty_start_date_with_today():
+    from app.services.tasks import today
+
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    empty = created_id(create(page, channel, owner=lead, assignees=[kim]))
+    planned = created_id(
+        create(page, channel, owner=lead, assignees=[kim], start_date="2030-12-01")
+    )
+    assert act(browser(kim), empty, "start", "todo").status_code == 200
+    assert start_of(empty) == today()
+    assert "시작일을 없음에서" in page.get(f"/posts/{empty}/thread").text
+    # 정해 둔 시작일은 그대로 둔다.
+    assert act(browser(kim), planned, "start", "todo").status_code == 200
+    assert start_of(planned) == date(2030, 12, 1)
+    # 보드에서 끌어 시작해도 같다.
+    dragged = created_id(create(page, channel, owner=lead, assignees=[kim]))
+    assert move(browser(kim), dragged, "todo", "doing").status_code == 200
+    assert start_of(dragged) == today()
+
+
+def test_only_owner_changes_start_date():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    post_id = created_id(create(browser(kim), channel, owner=lead, assignees=[kim]))
+    url = f"/tasks/{post_id}/edit"
+    browser(kim).post(
+        url, data={"title": "보도자료 초안", "body": "본문", "start_date": "2030-12-01"}
+    )
+    assert start_of(post_id) is None  # 작성자는 시작일을 못 바꾼다
+    response = browser(lead).post(
+        url, data={"title": "보도자료 초안", "body": "본문", "start_date": "2030-12-01"}
+    )
+    assert response.status_code == 200 and start_of(post_id) == date(2030, 12, 1)
+    assert "시작일을 없음에서 12-01(일)(으)로" in browser(lead).get(f"/posts/{post_id}/thread").text
+    assert fetch(select(AuditLog.action).where(AuditLog.action == "task.start_date"))
+
+
+def test_calendar_marks_start_progress_due_and_done():
+    from app.services.tasks import today
+
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    now_day = today()
+    month = now_day.strftime("%Y-%m")
+    first = now_day.replace(day=1).isoformat()
+    # 이번 달 1일에 시작해 아직 진행 중이고, 기한은 먼 할 일
+    running = created_id(
+        create(page, channel, title="진행 중인 일", owner=lead, assignees=[kim], start_date=first)
+    )
+    # 기한이 지난 할 일
+    created_id(
+        create(page, channel, title="늦은 일", owner=lead, assignees=[kim], due_date="2020-01-01")
+    )
+    # 오늘 끝낸 할 일
+    done = created_id(create(page, channel, title="끝낸 일", owner=lead, assignees=[lead]))
+    act(page, done, "complete", "todo")
+    text = page.get(f"/channels/{channel.id}/calendar?month={month}").text
+    assert "phase-start" in text and "phase-progress" in text and "phase-done" in text
+    day = page.get(f"/channels/{channel.id}/calendar/day?date={now_day.isoformat()}").text
+    if now_day.day != 1:
+        assert "진행 · 할 일" in day  # 1일에 시작해 오늘 진행
+    assert "종료 · 완료" in day and "끝낸 일" in day
+    # 기한 지난 일은 기한 날에 기한 지남으로, 시작하지 않았으면 오늘에는 없다.
+    old = page.get(f"/channels/{channel.id}/calendar/day?date=2020-01-01").text
+    assert "기한 지남 · 할 일" in old
+    assert "늦은 일" not in day
+    # 시작을 누르면 오늘이 시작일이고 그날은 시작으로 보인다.
+    late = created_id(create(page, channel, title="오늘 시작", owner=lead, assignees=[kim]))
+    act(browser(kim), late, "start", "todo")
+    day = page.get(f"/channels/{channel.id}/calendar/day?date={now_day.isoformat()}").text
+    assert "시작 · 진행 중" in day
+    assert running
+
+
+def test_weekly_calendar_shows_every_item():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    for number in range(5):
+        create(
+            page,
+            channel,
+            title=f"마감 {number}",
+            owner=lead,
+            assignees=[kim],
+            due_date="2030-12-03",
+        )
+    week = page.get(f"/channels/{channel.id}/calendar?mode=week&week=2030-12-03").text
+    assert "calendar-weekly" in week and "2030년 12월 01일 ~ 12월 07일" in week
+    assert all(f"마감 {number}" in week.split('class="calendar-week"')[0] for number in range(5))
+    month = page.get(f"/channels/{channel.id}/calendar?month=2030-12").text
+    assert "+2" in month  # 월간은 칸마다 셋까지
+    assert "calendar-weekly" in page.get(f"/channels/{channel.id}?view=calendar&mode=week").text
