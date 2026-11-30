@@ -1005,6 +1005,33 @@ def test_weekly_calendar_shows_every_item():
     assert "calendar-weekly" in page.get(f"/channels/{channel.id}?view=calendar&mode=week").text
 
 
+def test_calendar_marks_weekends_and_public_holidays():
+    """달력은 일요일·공휴일(대체 공휴일 포함)을 빨강, 토요일을 파랑으로 칠한다."""
+    from datetime import date
+
+    from app.services.task_views import Day, holiday_name
+
+    assert holiday_name(date(2026, 9, 25)) == "추석"
+    assert holiday_name(date(2026, 10, 5)) == "개천절 대체 휴일"
+    assert holiday_name(date(2026, 1, 1)) == "신정"
+    assert holiday_name(date(2026, 9, 30)) is None
+    tones = {day: Day(date(2026, 10, day), True, False).tone for day in (3, 4, 5, 6, 10)}
+    assert tones == {
+        3: "is-off",
+        4: "is-off",
+        5: "is-off",
+        6: "",
+        10: "is-sat",
+    }  # 3일은 토요일 개천절
+
+    channel, _, lead, _, _, _, _ = setup_channel()
+    page = browser(lead)
+    month = page.get(f"/channels/{channel.id}/calendar?month=2026-09").text
+    assert month.count("calendar-holiday") >= 3 and "추석 전날" in month
+    week = page.get(f"/channels/{channel.id}/calendar?mode=week&week=2026-10-04").text
+    assert "개천절 대체 휴일" in week and 'class="is-off"' in week
+
+
 # 7단계: 검색과 감사 로그
 
 

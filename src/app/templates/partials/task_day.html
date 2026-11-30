@@ -1,5 +1,5 @@
-<section class="calendar-agenda-day{% if day.is_today %} is-today{% endif %}">
-  <h4>{{ day.day.strftime("%m-%d") }}({{ day.weekday }}){% if day.is_today %} <span class="tag blue">오늘</span>{% endif %}</h4>
+<section class="calendar-agenda-day {{ day.tone }}{% if day.is_today %} is-today{% endif %}">
+  <h4>{{ day.day.strftime("%m-%d") }}({{ day.weekday }}){% if day.holiday %} <small class="calendar-holiday">{{ day.holiday }}</small>{% endif %}{% if day.is_today %} <span class="tag blue">오늘</span>{% endif %}</h4>
   {% if day.items %}
   <ul class="calendar-agenda">
     {% for item in day.items %}

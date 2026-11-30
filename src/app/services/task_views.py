@@ -3,7 +3,9 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import cache
 
+import holidays
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -133,6 +135,21 @@ PHASE_LABELS = {
 }
 
 
+# 이름을 줄여 보여준다. 나머지는 holidays 패키지의 한국어 이름 그대로.
+HOLIDAY_NAMES = {"신정연휴": "신정"}
+
+
+@cache
+def holidays_of(year: int) -> dict[date, str]:
+    """그해 대한민국 공휴일(대체 공휴일, 선거일 포함). 회사 휴무일은 넣지 않는다."""
+    table = holidays.KR(years=year, language="ko")
+    return {day: HOLIDAY_NAMES.get(name, name) for day, name in table.items()}
+
+
+def holiday_name(day: date) -> str | None:
+    return holidays_of(day.year).get(day)
+
+
 @dataclass
 class Day:
     day: date
@@ -143,6 +160,17 @@ class Day:
     @property
     def weekday(self) -> str:
         return WEEKDAYS[self.day.weekday()]
+
+    @property
+    def holiday(self) -> str | None:
+        return holiday_name(self.day)
+
+    @property
+    def tone(self) -> str:
+        """달력 칸의 글자색: 일요일·공휴일은 빨강, 토요일은 파랑."""
+        if self.day.weekday() == 6 or self.holiday:
+            return "is-off"
+        return "is-sat" if self.day.weekday() == 5 else ""
 
     @property
     def shown(self) -> list[DayItem]:

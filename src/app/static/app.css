@@ -584,8 +584,15 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .calendar-head { align-items: center; gap: 8px; margin-bottom: 8px; }
 .calendar-head h3 { font-size: 16px; margin: 0; }
 .calendar-grid { border-collapse: collapse; table-layout: fixed; width: 100%; }
-.calendar-grid th { color: var(--text-2); font-size: 12px; font-weight: 600; padding: 4px; }
-.calendar-grid td { border: 1px solid var(--fill); height: 96px; padding: 4px; vertical-align: top; }
+.calendar-grid th { border: 1px solid var(--fill-strong); color: var(--text-2); font-size: 12px; font-weight: 600; padding: 4px; }
+.calendar-grid td { border: 1px solid var(--fill-strong); height: 96px; padding: 4px; vertical-align: top; }
+.calendar-grid td.is-off { background: color-mix(in srgb, var(--danger) 5%, transparent); }
+.calendar-grid td.is-sat { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.calendar-grid th.is-off, .calendar-grid td.is-off .calendar-day, .calendar-agenda-day.is-off h4 { color: var(--danger); }
+.calendar-grid th.is-sat, .calendar-grid td.is-sat .calendar-day, .calendar-agenda-day.is-sat h4 { color: var(--accent); }
+.calendar-date { align-items: center; display: flex; gap: 4px; min-width: 0; }
+.calendar-holiday { color: var(--danger); font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-weekly th .calendar-holiday { display: block; }
 .calendar-grid td.is-other { background: var(--fill); opacity: .6; }
 .calendar-grid td.is-today .calendar-day { background: var(--accent); color: var(--on-accent); }
 .calendar-day { background: none; border-radius: 999px; font-size: 12px; font-weight: 700; min-height: 0; padding: 2px 6px; }
@@ -600,9 +607,16 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .calendar-agenda { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 0; padding: 0; }
 .calendar-agenda li.is-done a { text-decoration: line-through; }
 @media (max-width: 720px) {
-  .task-board { grid-template-columns: repeat(4, 85%); }
+  .task-board { grid-template-columns: 1fr; overflow-x: visible; scroll-snap-type: none; }
+  .board-column { min-height: 0; }
   .calendar-grid { display: none; }
   .calendar-week { display: block; }
+  .calendar-week .calendar-agenda-day { border: 1px solid var(--fill-strong); border-top: 0; padding: 0 10px 10px; }
+  .calendar-week .calendar-agenda-day:first-of-type { border-top: 1px solid var(--fill-strong); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+  .calendar-week .calendar-agenda-day:last-of-type { border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+  .calendar-week .calendar-agenda-day.is-off { background: color-mix(in srgb, var(--danger) 5%, transparent); }
+  .calendar-week .calendar-agenda-day.is-sat { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+  .calendar-week .calendar-agenda-day.is-today { box-shadow: inset 3px 0 0 var(--accent); }
   .calendar > .calendar-head { display: none; }
 }
 /* 달력: 할 일 단계별 표시와 주간 달력 */
