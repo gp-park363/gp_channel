@@ -1,0 +1,47 @@
+{# 일정 화면(event.html)과 채널 목록에서 펼친 상세(task_inline.html)가 함께 쓴다. 탭은 app.js가 바꾼다.
+   탭 순서는 할 일과 같이 내용, 참석자(담당), 상태. #}
+{% set unanswered = can_respond and not mine %}
+<div class="detail-tabs" data-tabs="event-{{ v.post.id }}">
+  <div class="tab-bar" role="tablist" aria-label="일정 상세">
+    <button type="button" role="tab" data-tab="content" aria-selected="true">내용</button>
+    <button type="button" role="tab" data-tab="people" aria-selected="false">참석자 <span class="muted">{{ attendee_rows|length }}</span></button>
+    <button type="button" role="tab" data-tab="status" aria-selected="false">상태{% if unanswered %}<i class="tab-dot" title="참석 여부를 알려 주세요"></i>{% endif %}</button>
+  </div>
+  <div class="tab-panel stack" role="tabpanel" data-panel="content">
+<section class="section task-facts" id="event-facts">
+  <dl>
+    <dt>일시</dt><dd>{{ period }}</dd>
+    {% if doc.event.location %}<dt>장소</dt><dd>{{ doc.event.location }}</dd>{% endif %}
+    <dt>올린 사람</dt><dd>{{ author_name }}</dd>
+  </dl>
+  {% if can_edit %}<p><a class="button soft" href="/events/{{ v.post.id }}/edit" data-task-modal>고치기</a></p>{% endif %}
+</section>
+{% include "partials/post_card.html" %}
+  </div>
+  <div class="tab-panel stack" role="tabpanel" data-panel="people" hidden>
+<section class="section stack" id="event-attendees">
+  <h2>참석자 <span class="muted">{{ row.summary or "없음" }}</span></h2>
+  {% if attendee_rows %}
+  <ul class="event-attendees">
+    {% for name, label in attendee_rows %}<li><span>{{ name }}</span> <span class="tag{% if label == '참석' %} blue{% endif %}">{{ label }}</span></li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted">참석자를 지정하지 않았습니다.</p>{% endif %}
+</section>
+  </div>
+  <div class="tab-panel stack" role="tabpanel" data-panel="status" hidden>
+<section class="section task-facts" id="event-state">
+  <dl>
+    <dt>상태</dt><dd>{% if doc.is_canceled %}취소 · {{ doc.event.canceled_at|time }}{% elif doc.is_over %}지난 일정{% else %}예정{% endif %}</dd>
+  </dl>
+  {% if can_edit %}<form hx-post="/events/{{ v.post.id }}/cancel" hx-swap="none"><button class="danger" data-confirm="이 일정을 취소할까요? 지우지 않고 취소 표시로 남깁니다.">일정 취소</button></form>{% endif %}
+</section>
+{% if can_respond %}
+<section class="section stack" id="event-response">
+  <h2>내 응답 <span class="muted">{{ responses[mine] if mine else "아직 응답하지 않았습니다" }}</span></h2>
+  <form class="row" hx-post="/events/{{ v.post.id }}/response" hx-swap="none">
+    {% for key, label in responses.items() %}<button name="answer" value="{{ key }}"{% if key == mine %} class="primary" aria-pressed="true"{% endif %}>{{ label }}</button>{% endfor %}
+  </form>
+</section>
+{% endif %}
+  </div>
+</div>

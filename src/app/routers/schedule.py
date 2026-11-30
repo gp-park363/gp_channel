@@ -1,6 +1,8 @@
 """할 일·일정 채널의 일정. 올리기, 고치기, 취소, 참석 응답(task_channel.md 8절)."""
 
+import json
 from typing import Annotated
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse
@@ -8,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionDep
 from app.core.deps import AuthzDep, current_user
-from app.core.templating import templates
+from app.core.templating import fragment, templates
 from app.models import EVENT_RESPONSES, Channel, Post
 from app.routers.posts import (
     Body,
@@ -68,11 +70,49 @@ async def open_event(
     return doc, access
 
 
-async def done(session: AsyncSession, doc: EventDoc, actor_id: int, changed: set[int]) -> Response:
+MODAL_TARGET = "task-modal-body"
+
+
+def in_modal(request: Request) -> bool:
+    """채널 화면의 팝업(task-modal)에 그릴 입력 화면을 달라는 요청이다."""
+    return request.headers.get("HX-Target") == MODAL_TARGET
+
+
+def finished(request: Request, post_id: int, *, created: bool = False) -> Response:
+    """채널 화면(펼친 상세, 팝업)에서 보낸 것이면 옮기지 않고 알린다. 화면이 상세를 다시 그린다.
+    할 일·일정 화면에서 보낸 것이면 그 화면을 다시 연다. 되돌아갈 곳(back)은 그대로 둔다."""
+    current = urlsplit(request.headers.get("HX-Current-URL", ""))
+    if current.path.startswith("/channels/"):
+        saved = {"task-saved": {"id": post_id, "created": created}}
+        return Response(headers={"HX-Trigger": json.dumps(saved)})
+    target = f"/tasks/{post_id}"
+    if current.path == target and current.query:
+        target = f"{target}?{current.query}"
+    return Response(headers={"HX-Redirect": target})
+
+
+BACK_LABELS = {"board": "보드", "calendar": "달력"}
+
+
+def back_link(request: Request, channel: Channel) -> tuple[str, str] | None:
+    """보드·달력에서 연 할 일·일정은 그 보기로 되돌아간다. 같은 채널 화면 주소만 받는다."""
+    back = request.query_params.get("back", "")
+    parts = urlsplit(back)
+    if parts.scheme or parts.netloc or parts.path != f"/channels/{channel.id}":
+        return None
+    view = parse_qs(parts.query).get("view", [""])[0]
+    if view not in BACK_LABELS:
+        return None
+    return back, f"{channel.name} {BACK_LABELS[view]}"
+
+
+async def done(
+    request: Request, session: AsyncSession, doc: EventDoc, actor_id: int, changed: set[int]
+) -> Response:
     await publish(session, Event("updated", doc.channel.id, doc.post.id, actor_id))
     await publish_counts(session, changed | {actor_id})
     await session.commit()
-    return Response(headers={"HX-Redirect": f"/tasks/{doc.post.id}"})
+    return finished(request, doc.post.id)
 
 
 async def form_page(
@@ -85,7 +125,7 @@ async def form_page(
     people = list(doc.attendees) if doc else [authz.user.id]
     return templates.TemplateResponse(
         request,
-        "event_form.html",
+        "partials/task_modal.html" if in_modal(request) else "event_form.html",
         {
             "user": authz.user,
             "navigation": await build_navigation(authz),
@@ -96,6 +136,8 @@ async def form_page(
             "attendees": await people_rows(session, people),
             "max_attendees": engine.MAX_ATTENDEES,
             "people_url": f"/channels/{channel.id}/task-people",
+            "form": "partials/event_form_body.html",
+            "heading": "일정 고치기" if doc else "새 일정",
         },
     )
 
@@ -110,6 +152,7 @@ async def new_event(
 
 @router.post("/channels/{channel_id}/events", dependencies=[Depends(check_upload_size)])
 async def create_event(
+    request: Request,
     channel_id: int,
     session: SessionDep,
     authz: AuthzDep,
@@ -144,7 +187,30 @@ async def create_event(
     await publish(session, Event("created", channel.id, doc.post.id, authz.user.id))
     await publish_counts(session, set(doc.attendees) | {authz.user.id})
     await session.commit()
-    return Response(headers={"HX-Redirect": f"/tasks/{doc.post.id}"})
+    return finished(request, doc.post.id, created=True)
+
+
+async def event_context(
+    session: AsyncSession, authz: Authorizer, doc: EventDoc, access: ChannelAccess
+) -> dict:
+    """일정 화면과 채널 목록에서 펼친 상세가 함께 쓴다."""
+    (view,) = await build_views(session, [doc.post], authz, doc.channel, access)
+    user_id = authz.user.id
+    author = (await engine.names(session, {doc.post.author_id})).get(doc.post.author_id, "")
+    return {
+        "channel": doc.channel,
+        "v": view,
+        "doc": doc,
+        "period": engine.period_text(doc.event),
+        "author_name": author,
+        "attendee_rows": await engine.attendee_rows(session, doc),
+        "row": (await engine.build_event_rows(session, [(doc.event, doc.post)], user_id))[0],
+        "responses": EVENT_RESPONSES,
+        "mine": doc.attendees.get(user_id),
+        "can_respond": doc.may_respond(user_id),
+        "can_edit": doc.may_edit(user_id),
+        "show_thread": can_view_replies(access, doc.post, user_id),
+    }
 
 
 async def event_page(
@@ -152,9 +218,6 @@ async def event_page(
 ) -> HTMLResponse:
     """할 일·일정 화면(/tasks/{글})이 일정이면 이 화면을 그린다."""
     doc, access = await open_event(session, authz, post.id)
-    (view,) = await build_views(session, [doc.post], authz, doc.channel, access)
-    user_id = authz.user.id
-    author = (await engine.names(session, {doc.post.author_id})).get(doc.post.author_id, "")
     return templates.TemplateResponse(
         request,
         "event.html",
@@ -162,25 +225,22 @@ async def event_page(
             "user": authz.user,
             "navigation": await build_navigation(authz),
             "active_tab": "home",
-            "channel": doc.channel,
-            "v": view,
-            "doc": doc,
-            "period": engine.period_text(doc.event),
-            "author_name": author,
-            "attendee_rows": await engine.attendee_rows(session, doc),
-            "row": (await engine.build_event_rows(session, [(doc.event, doc.post)], user_id))[0],
-            "responses": EVENT_RESPONSES,
-            "mine": doc.attendees.get(user_id),
-            "can_respond": doc.may_respond(user_id),
-            "can_edit": doc.may_edit(user_id),
-            "show_thread": can_view_replies(access, doc.post, user_id),
+            **await event_context(session, authz, doc, access),
+            "back": back_link(request, doc.channel),
             "live_channel": (await authz.access(doc.channel)).can_enter,
         },
     )
 
 
+async def event_detail(session: AsyncSession, authz: Authorizer, post_id: int) -> HTMLResponse:
+    doc, access = await open_event(session, authz, post_id)
+    context = await event_context(session, authz, doc, access)
+    return fragment("partials/task_inline.html", detail="partials/event_detail.html", **context)
+
+
 @router.post("/events/{post_id}/response")
 async def respond(
+    request: Request,
     post_id: int,
     session: SessionDep,
     authz: AuthzDep,
@@ -191,17 +251,17 @@ async def respond(
         await engine.respond(session, doc, authz.user, answer)
     except TaskError as error:
         raise failed(error) from error
-    return await done(session, doc, authz.user.id, set())
+    return await done(request, session, doc, authz.user.id, set())
 
 
 @router.post("/events/{post_id}/cancel")
-async def cancel(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+async def cancel(request: Request, post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
     doc, _ = await open_event(session, authz, post_id, lock=True)
     try:
         await engine.cancel_event(session, doc, authz.user)
     except TaskError as error:
         raise failed(error) from error
-    return await done(session, doc, authz.user.id, set(doc.attendees))
+    return await done(request, session, doc, authz.user.id, set(doc.attendees))
 
 
 @router.get("/events/{post_id}/edit", response_class=HTMLResponse)
@@ -218,6 +278,7 @@ async def edit_page(
 
 @router.post("/events/{post_id}/edit")
 async def edit_event(
+    request: Request,
     post_id: int,
     session: SessionDep,
     authz: AuthzDep,
@@ -249,4 +310,4 @@ async def edit_event(
         raise failed(error) from error
     if body_changed:
         await apply_mentions(session, doc.post, None, doc.channel)
-    return await done(session, doc, authz.user.id, before | set(doc.attendees))
+    return await done(request, session, doc, authz.user.id, before | set(doc.attendees))

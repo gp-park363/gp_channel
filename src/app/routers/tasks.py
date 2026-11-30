@@ -22,7 +22,7 @@ from app.routers.posts import (
     post_context,
     store_attachments,
 )
-from app.routers.schedule import event_page
+from app.routers.schedule import back_link, event_detail, event_page, finished, in_modal
 from app.routers.spaces import REFRESH, managed_channel
 from app.services import task_approvals as linking
 from app.services import task_views as views
@@ -84,6 +84,7 @@ async def open_doc(
 
 
 async def respond(
+    request: Request,
     session: AsyncSession,
     doc: TaskDoc,
     actor_id: int,
@@ -96,10 +97,17 @@ async def respond(
         await publish(session, Event("updated", doc.channel.id, post_id, actor_id))
     await publish_counts(session, changed | doc.people | {actor_id})
     await session.commit()
-    return Response(headers={"HX-Redirect": f"/tasks/{doc.post.id}"})
+    return finished(request, doc.post.id)
 
 
 # 올리기
+
+FORM = {"form": "partials/task_form_body.html"}
+
+
+def form_template(request: Request) -> str:
+    """채널 화면에서는 팝업 안에 입력 칸만 그린다. 주소로 열면 전체 화면이다."""
+    return "partials/task_modal.html" if in_modal(request) else "task_form.html"
 
 
 @router.get("/channels/{channel_id}/tasks/new", response_class=HTMLResponse)
@@ -110,11 +118,13 @@ async def new_task(
     me = await people_rows(session, [authz.user.id])
     return templates.TemplateResponse(
         request,
-        "task_form.html",
+        form_template(request),
         {
             "user": authz.user,
             "navigation": await build_navigation(authz),
             "active_tab": "home",
+            **FORM,
+            "heading": "새 할 일",
             "channel": channel,
             "doc": None,
             "owner": me,
@@ -127,6 +137,7 @@ async def new_task(
 
 @router.post("/channels/{channel_id}/tasks", dependencies=[Depends(check_upload_size)])
 async def create_task(
+    request: Request,
     channel_id: int,
     session: SessionDep,
     authz: AuthzDep,
@@ -141,6 +152,7 @@ async def create_task(
 ) -> Response:
     channel = await writable_channel(session, authz, channel_id)
     return await save_new(
+        request,
         session,
         authz,
         channel,
@@ -157,6 +169,7 @@ async def create_task(
 
 
 async def save_new(
+    request: Request,
     session: AsyncSession,
     authz: Authorizer,
     channel: Channel,
@@ -203,7 +216,7 @@ async def save_new(
         access = await authz.access(channel)
         tasks = await engine.task_list(session, channel, access, authz.user.id, *listing)
         return fragment("partials/task_list.html", channel=channel, tasks=tasks)
-    return Response(headers={"HX-Redirect": f"/tasks/{doc.post.id}"})
+    return finished(request, doc.post.id, created=True)
 
 
 @router.get("/tasks/{post_id}/quick-subtask", response_class=HTMLResponse)
@@ -237,11 +250,13 @@ async def new_subtask(
     me = await people_rows(session, [authz.user.id])
     return templates.TemplateResponse(
         request,
-        "task_form.html",
+        form_template(request),
         {
             "user": authz.user,
             "navigation": await build_navigation(authz),
             "active_tab": "home",
+            **FORM,
+            "heading": "새 하위 할 일",
             "channel": parent.channel,
             "doc": None,
             "parent": parent,
@@ -258,6 +273,7 @@ async def new_subtask(
 
 @router.post("/tasks/{post_id}/subtasks", dependencies=[Depends(check_upload_size)])
 async def create_subtask(
+    request: Request,
     post_id: int,
     session: SessionDep,
     authz: AuthzDep,
@@ -277,6 +293,7 @@ async def create_subtask(
     parent, access = await open_doc(session, authz, post_id, lock=True)
     await check_add_child(parent, authz, access)
     return await save_new(
+        request,
         session,
         authz,
         parent.channel,
@@ -343,6 +360,54 @@ async def task_rows(
 # 할 일 화면
 
 
+async def task_context(
+    session: AsyncSession, authz: Authorizer, doc: TaskDoc, access: ChannelAccess
+) -> dict:
+    """할 일 화면과 채널 목록에서 펼친 상세가 함께 쓴다."""
+    (view,) = await build_views(session, [doc.post], authz, doc.channel, access)
+    is_manager = await authz.is_manager(doc.channel)
+    found = await engine.names(session, {doc.task.owner_id, doc.post.author_id})
+    user_id = authz.user.id
+    return {
+        "channel": doc.channel,
+        "v": view,
+        "task": doc.task,
+        "status_label": STATUS_LABELS[doc.task.status],
+        "owner_name": found.get(doc.task.owner_id, ""),
+        "assignee_rows": await people_rows(session, doc.assignees),
+        "owner_rows": await people_rows(session, [doc.task.owner_id]),
+        "due": engine.due_text(doc.task.due_date, doc.task.due_time),
+        "start": engine.day_text(doc.task.start_date),
+        "overdue": engine.is_overdue(doc.task),
+        "requested_name": (await engine.names(session, {doc.task.requested_by})).get(
+            doc.task.requested_by, ""
+        )
+        if doc.task.requested_by
+        else "",
+        "actions": engine.available_actions(doc, user_id, is_manager),
+        "path": await engine.ancestor_links(session, doc),
+        "tree": await engine.subtree(session, doc, user_id, is_manager),
+        "open_children": await engine.open_children(session, doc.post.id),
+        "cancel_below": await engine.open_below(session, doc.post.id),
+        "can_add_child": engine.may_add_child(doc, user_id, access.write)
+        and doc.task.status != "canceled",
+        "later_than_parent": engine.later_than_parent(doc),
+        **await approval_context(session, authz, doc),
+        "is_owner": doc.is_owner(user_id),
+        "is_assignee": doc.is_assignee(user_id),
+        "can_change_owner": engine.may_change_owner(doc, user_id, is_manager)
+        and doc.task.status not in ("done", "canceled"),
+        "is_upper_owner": doc.is_upper_owner(user_id),
+        "can_change_assignees": doc.is_owner(user_id)
+        and doc.task.status not in ("done", "canceled"),
+        "can_edit": (doc.is_owner(user_id) or doc.post.author_id == user_id)
+        and doc.task.status != "canceled",
+        "max_assignees": engine.MAX_ASSIGNEES,
+        "people_url": f"/channels/{doc.channel.id}/task-people",
+        "show_thread": can_view_replies(access, doc.post, user_id),
+    }
+
+
 @router.get("/tasks/{post_id}", response_class=HTMLResponse)
 async def task_page(
     request: Request, post_id: int, session: SessionDep, authz: AuthzDep
@@ -351,10 +416,6 @@ async def task_page(
         # 할 일·일정 채널의 글은 한 주소로 연다. 일정이면 일정 화면이다.
         return await event_page(request, session, authz, await session.get(Post, post_id))
     doc, access = await open_doc(session, authz, post_id)
-    (view,) = await build_views(session, [doc.post], authz, doc.channel, access)
-    is_manager = await authz.is_manager(doc.channel)
-    found = await engine.names(session, {doc.task.owner_id, doc.post.author_id})
-    user_id = authz.user.id
     return templates.TemplateResponse(
         request,
         "task.html",
@@ -362,49 +423,26 @@ async def task_page(
             "user": authz.user,
             "navigation": await build_navigation(authz),
             "active_tab": "home",
-            "channel": doc.channel,
-            "v": view,
-            "task": doc.task,
-            "status_label": STATUS_LABELS[doc.task.status],
-            "owner_name": found.get(doc.task.owner_id, ""),
-            "assignee_rows": await people_rows(session, doc.assignees),
-            "owner_rows": await people_rows(session, [doc.task.owner_id]),
-            "due": engine.due_text(doc.task.due_date, doc.task.due_time),
-            "start": engine.day_text(doc.task.start_date),
-            "overdue": engine.is_overdue(doc.task),
-            "requested_name": (await engine.names(session, {doc.task.requested_by})).get(
-                doc.task.requested_by, ""
-            )
-            if doc.task.requested_by
-            else "",
-            "actions": engine.available_actions(doc, user_id, is_manager),
-            "path": await engine.ancestor_links(session, doc),
-            "tree": await engine.subtree(session, doc, user_id, is_manager),
-            "open_children": await engine.open_children(session, doc.post.id),
-            "cancel_below": await engine.open_below(session, doc.post.id),
-            "can_add_child": engine.may_add_child(doc, user_id, access.write)
-            and doc.task.status != "canceled",
-            "later_than_parent": engine.later_than_parent(doc),
-            **await approval_context(session, authz, doc),
-            "is_owner": doc.is_owner(user_id),
-            "is_assignee": doc.is_assignee(user_id),
-            "can_change_owner": engine.may_change_owner(doc, user_id, is_manager)
-            and doc.task.status not in ("done", "canceled"),
-            "is_upper_owner": doc.is_upper_owner(user_id),
-            "can_change_assignees": doc.is_owner(user_id)
-            and doc.task.status not in ("done", "canceled"),
-            "can_edit": (doc.is_owner(user_id) or doc.post.author_id == user_id)
-            and doc.task.status != "canceled",
-            "max_assignees": engine.MAX_ASSIGNEES,
-            "people_url": f"/channels/{doc.channel.id}/task-people",
-            "show_thread": can_view_replies(access, doc.post, user_id),
+            **await task_context(session, authz, doc, access),
+            "back": back_link(request, doc.channel),
             "live_channel": (await authz.access(doc.channel)).can_enter,
         },
     )
 
 
+@router.get("/tasks/{post_id}/detail", response_class=HTMLResponse)
+async def task_detail(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
+    """채널 목록에서 고른 할 일·일정을 그 행 아래에 펼친다. 쓰레드는 오른쪽 창에 연다."""
+    if await session.get(ScheduleEvent, post_id) is not None:
+        return await event_detail(session, authz, post_id)
+    doc, access = await open_doc(session, authz, post_id)
+    context = await task_context(session, authz, doc, access)
+    return fragment("partials/task_inline.html", detail="partials/task_detail.html", **context)
+
+
 @router.post("/tasks/{post_id}/status")
 async def change_status(
+    request: Request,
     post_id: int,
     session: SessionDep,
     authz: AuthzDep,
@@ -425,12 +463,12 @@ async def change_status(
         )
     except TaskError as error:
         raise failed(error) from error
-    return await respond(session, doc, authz.user.id, set(), touched)
+    return await respond(request, session, doc, authz.user.id, set(), touched)
 
 
 @router.post("/tasks/{post_id}/assignees")
 async def change_assignees(
-    post_id: int, session: SessionDep, authz: AuthzDep, people: Picks = None
+    request: Request, post_id: int, session: SessionDep, authz: AuthzDep, people: Picks = None
 ) -> Response:
     doc, _ = await open_doc(session, authz, post_id, lock=True)
     try:
@@ -438,12 +476,12 @@ async def change_assignees(
         changed = await engine.change_assignees(session, doc, authz.user, picked)
     except TaskError as error:
         raise failed(error) from error
-    return await respond(session, doc, authz.user.id, changed)
+    return await respond(request, session, doc, authz.user.id, changed)
 
 
 @router.post("/tasks/{post_id}/owner")
 async def change_owner(
-    post_id: int, session: SessionDep, authz: AuthzDep, owner: People = None
+    request: Request, post_id: int, session: SessionDep, authz: AuthzDep, owner: People = None
 ) -> Response:
     doc, _ = await open_doc(session, authz, post_id, lock=True)
     if len(owner or []) != 1:
@@ -454,7 +492,7 @@ async def change_owner(
         )
     except TaskError as error:
         raise failed(error) from error
-    return await respond(session, doc, authz.user.id, changed)
+    return await respond(request, session, doc, authz.user.id, changed)
 
 
 # 고치기
@@ -469,11 +507,13 @@ async def edit_page(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "작성자와 책임자만 고칠 수 있습니다.")
     return templates.TemplateResponse(
         request,
-        "task_form.html",
+        form_template(request),
         {
             "user": authz.user,
             "navigation": await build_navigation(authz),
             "active_tab": "home",
+            **FORM,
+            "heading": "할 일 고치기",
             "channel": doc.channel,
             "doc": doc,
             "can_change_due": doc.is_owner(authz.user.id),
@@ -483,6 +523,7 @@ async def edit_page(
 
 @router.post("/tasks/{post_id}/edit")
 async def edit_task(
+    request: Request,
     post_id: int,
     session: SessionDep,
     authz: AuthzDep,
@@ -513,7 +554,7 @@ async def edit_task(
         raise failed(error) from error
     if body_changed:
         await apply_mentions(session, doc.post, None, doc.channel)
-    return await respond(session, doc, authz.user.id, set())
+    return await respond(request, session, doc, authz.user.id, set())
 
 
 # 결재 올리기(7절)

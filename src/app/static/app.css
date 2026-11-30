@@ -643,3 +643,26 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .calendar-weekly th.is-today { color: var(--accent); }
 .calendar-week-item { display: flex; flex-direction: column; margin-bottom: 6px; }
 .calendar-week-item small { font-size: 11px; padding-left: 4px; }
+/* 할 일·일정: 목록에서 펼친 상세와 올리기·고치기 팝업 */
+.task-row.is-open, .event-row.is-open, .doc-row.is-open { background: var(--accent-soft); border-radius: var(--radius-sm); margin: 0 -10px; padding-left: 10px; padding-right: 10px; }
+.task-tree-list .task-row.is-open.level-2 { margin-left: 22px; }
+.task-tree-list .task-row.is-open.level-3 { margin-left: 44px; }
+.task-detail-slot { padding: 8px 0 14px !important; }
+.task-detail { border-left: 3px solid var(--accent); display: flex; flex-direction: column; gap: 12px; padding-left: 12px; }
+.task-detail-head { align-items: center; gap: 8px; }
+.task-detail .section { background: var(--fill); box-shadow: none; padding: 14px 16px; }
+.task-detail .card { box-shadow: none; border: 1px solid var(--fill-strong); }
+.task-modal { max-width: 640px; overflow: auto; }
+.task-modal-inner { display: flex; flex-direction: column; gap: 14px; padding: 22px; }
+.task-modal-inner .section { background: none; box-shadow: none; padding: 0; }
+.task-modal-inner .modal-head h2 { margin: 0; }
+/* 할 일·일정 상세의 탭 */
+.detail-tabs { display: flex; flex-direction: column; gap: 12px; }
+.tab-bar { border-bottom: 1px solid var(--fill-strong); display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.tab-bar [role=tab] { background: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--text-3); flex: none; font-weight: 600; gap: 4px; margin-bottom: -1px; min-height: 40px; padding: 0 12px; }
+.tab-bar [role=tab]:hover { background: none; color: var(--text); }
+.tab-bar [role=tab][aria-selected=true] { border-bottom-color: var(--accent); color: var(--accent); }
+.tab-bar [role=tab] .muted { font-size: 12px; }
+.tab-dot { background: var(--danger); border-radius: 50%; display: inline-block; height: 7px; width: 7px; }
+.tab-panel[hidden] { display: none; }
+.doc-detail-slot { padding: 8px 0 14px !important; }

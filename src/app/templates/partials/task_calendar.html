@@ -1,5 +1,7 @@
 {% set marks = {"event": "", "start": "▶", "progress": "…", "due": "⚑", "overdue": "!", "done": "✓"} %}
-{% macro item_link(item) %}<a class="calendar-item {{ item.kind }} phase-{{ item.phase }}{% if not item.starts_here %} continues{% endif %}" href="/tasks/{{ item.post_id }}" title="{{ item.label }} · {{ item.title }}">{% if marks[item.phase] %}<b aria-hidden="true">{{ marks[item.phase] }}</b> {% endif %}{{ item.title }}</a>{% endmacro %}
+{# 할 일 화면의 되돌아가기가 지금 보는 달·주로 돌아오게 한다. #}
+{% set back = "/channels/%d?view=calendar&month=%s&week=%s%s" % (channel.id, calendar.month.strftime("%Y-%m"), calendar.week_start.isoformat(), "&mode=week" if calendar.mode == "week" else "") %}
+{% macro item_link(item, back) %}<a class="calendar-item {{ item.kind }} phase-{{ item.phase }}{% if not item.starts_here %} continues{% endif %}" href="/tasks/{{ item.post_id }}?back={{ back|urlencode }}" title="{{ item.label }} · {{ item.title }}">{% if marks[item.phase] %}<b aria-hidden="true">{{ marks[item.phase] }}</b> {% endif %}{{ item.title }}</a>{% endmacro %}
 {% set base = "/channels/%d/calendar" % channel.id %}
 <div class="calendar" id="task-calendar">
   <p class="calendar-legend muted">
@@ -35,7 +37,7 @@
         {% for day in calendar.week %}
         <td class="{{ day.tone }}{% if day.is_today %} is-today{% endif %}">
           {% for item in day.items %}
-          <div class="calendar-week-item">{{ item_link(item) }}<small class="muted">{{ item.label }}</small></div>
+          <div class="calendar-week-item">{{ item_link(item, back) }}<small class="muted">{{ item.label }}</small></div>
           {% else %}<span class="muted">없음</span>{% endfor %}
         </td>
         {% endfor %}
@@ -51,7 +53,7 @@
         {% for day in week %}
         <td class="{{ day.tone }}{% if not day.in_month %} is-other{% endif %}{% if day.is_today %} is-today{% endif %}">
           <div class="calendar-date"><button type="button" class="calendar-day" hx-get="{{ base }}/day?date={{ day.day.isoformat() }}" hx-target="#task-day" hx-swap="innerHTML" aria-label="{{ day.day.month }}월 {{ day.day.day }}일{% if day.holiday %} {{ day.holiday }}{% endif %} 보기">{{ day.day.day }}</button>{% if day.holiday %}<small class="calendar-holiday" title="{{ day.holiday }}">{{ day.holiday }}</small>{% endif %}</div>
-          {% for item in day.shown %}{{ item_link(item) }}{% endfor %}
+          {% for item in day.shown %}{{ item_link(item, back) }}{% endfor %}
           {% if day.more %}<button type="button" class="link calendar-more" hx-get="{{ base }}/day?date={{ day.day.isoformat() }}" hx-target="#task-day" hx-swap="innerHTML">+{{ day.more }}</button>{% endif %}
         </td>
         {% endfor %}

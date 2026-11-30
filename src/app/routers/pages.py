@@ -32,7 +32,7 @@ from app.services.permissions import ChannelAccess
 from app.services.post_views import build_views, pinned_views, timeline_posts
 from app.services.realtime import publish_counts
 from app.services.task_inbox import inbox
-from app.services.task_views import VIEWS, board, calendar, parse_month, pick_view
+from app.services.task_views import VIEWS, board, calendar, parse_day, parse_month, pick_view
 from app.services.tasks import task_list
 from app.services.unread import COUNTED_TYPES, mark_read
 
@@ -183,11 +183,14 @@ async def task_screen(
     view = pick_view(request.query_params.get("view"), channel)
     found: dict[str, object] = {"task_view": view, "task_views": VIEWS, "tasks": None}
     if view == "board":
-        found["board"] = await board(session, channel, access, user_id, False)
+        mine = request.query_params.get("mine") == "true"
+        found["board"] = await board(session, channel, access, user_id, mine)
     elif view == "calendar":
+        # 할 일 화면의 되돌아가기(back)가 보던 달과 주로 돌아온다.
         month = parse_month(request.query_params.get("month"))
+        week = parse_day(request.query_params.get("week"))
         mode = request.query_params.get("mode", "month")
-        found["calendar"] = await calendar(session, channel, access, user_id, month, None, mode)
+        found["calendar"] = await calendar(session, channel, access, user_id, month, week, mode)
     else:
         found["tasks"] = await task_list(session, channel, access, user_id)
     return found

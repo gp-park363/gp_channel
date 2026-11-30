@@ -19,8 +19,8 @@
       {% if channel.type == "doc" %}
       <ul class="list doc-list" id="documents">
         {% for row in documents %}
-        <li class="row">
-          <a class="list-link" href="/posts/{{ row.post_id }}">{{ row.title }}</a>
+        <li id="doc-row-{{ row.post_id }}" class="row doc-row">
+          <a class="list-link" href="/posts/{{ row.post_id }}" data-doc-detail="{{ row.post_id }}">{{ row.title }}</a>
           <span class="spacer"></span>
           <span class="muted">{{ row.author_name }} · {{ row.updated_at|time }}{% if row.versions %} · 버전 {{ row.versions + 1 }}{% endif %}</span>
         </li>
@@ -63,7 +63,7 @@
     {% elif access.write and channel.type == "flow" %}
     {% if listing.ready %}<p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/flows/new">새 등록</a></p>{% else %}<p class="notice">아직 준비 중인 채널입니다.{% if is_manager %} <a href="/channels/{{ channel.id }}/flow">워크플로우 설정</a>에서 발행해 주세요.{% endif %}</p>{% endif %}
     {% elif access.write and channel.type == "task" %}
-    <p class="notice row"><a class="button primary" href="/channels/{{ channel.id }}/tasks/new">+ 할 일</a> <a class="button soft" href="/channels/{{ channel.id }}/events/new">+ 일정</a></p>
+    <p class="notice row"><a class="button primary" href="/channels/{{ channel.id }}/tasks/new" data-task-modal>+ 할 일</a> <a class="button soft" href="/channels/{{ channel.id }}/events/new" data-task-modal>+ 일정</a></p>
     {% elif access.write and channel.type == "approval" %}
     <p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/approvals/new">새 결재</a></p>
     {% elif access.write and channel.type != "talk" %}

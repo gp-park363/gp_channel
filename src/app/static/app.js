@@ -3,6 +3,9 @@
   let timer;
 
   function showToast(text) {
+    // 팝업이 열려 있으면 그 위에 보이도록 팝업 안으로 옮긴다.
+    const host = document.querySelector("dialog[open]:not(.confirm-modal)") || document.body;
+    if (toast.parentElement !== host) host.append(toast);
     toast.textContent = text;
     toast.hidden = false;
     clearTimeout(timer);
@@ -1205,6 +1208,205 @@
       else showToast("명령어를 / 로 시작해 입력해 주세요.");
     });
   }
+
+  // 할 일·일정 상세의 탭. 상태를 바꾸면 상세를 다시 그리므로 보던 탭을 이 창에 기억해 둔다.
+  const TAB_KEY = "baro.detailTab.";
+
+  function selectTab(box, name) {
+    const tabs = box.querySelectorAll(":scope > .tab-bar [data-tab]");
+    if (![...tabs].some((tab) => tab.dataset.tab === name)) name = tabs[0].dataset.tab;
+    tabs.forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.tab === name)));
+    box.querySelectorAll(":scope > [data-panel]").forEach((panel) => { panel.hidden = panel.dataset.panel !== name; });
+    return name;
+  }
+
+  function setupTabs(root) {
+    const boxes = root.matches && root.matches("[data-tabs]") ? [root] : root.querySelectorAll("[data-tabs]");
+    boxes.forEach((box) => {
+      const saved = sessionStorage.getItem(TAB_KEY + box.dataset.tabs);
+      if (saved) selectTab(box, saved);
+    });
+  }
+
+  document.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-tabs] > .tab-bar [data-tab]");
+    if (!tab) return;
+    const box = tab.closest("[data-tabs]");
+    sessionStorage.setItem(TAB_KEY + box.dataset.tabs, selectTab(box, tab.dataset.tab));
+  });
+  document.addEventListener("DOMContentLoaded", () => setupTabs(document));
+  document.body.addEventListener("htmx:load", (event) => setupTabs(event.target));
+
+  // 할 일·일정 채널. 목록에서 고른 항목은 그 행 아래에 상세를 펼치고, 쓰레드는 오른쪽 창에 연다.
+  // 올리기와 고치기는 팝업(task-modal)에서 한다. 서버는 채널 화면에서 저장하면 task-saved를 알린다.
+  const taskModal = document.getElementById("task-modal");
+  let taskDirty = false;
+  const plainClick = (event) => !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button);
+
+  function taskRow(id) {
+    return document.getElementById(`task-row-${id}`) || document.getElementById(`event-row-${id}`);
+  }
+
+  function closeDetails() {
+    document.querySelectorAll(".task-detail-slot").forEach((slot) => {
+      const row = taskRow(slot.dataset.post);
+      if (row) row.classList.remove("is-open");
+      slot.remove();
+    });
+  }
+
+  function loadDetail(id, withThread) {
+    return htmx.ajax("GET", `/tasks/${id}/detail`, { target: `#task-detail-${id}`, swap: "innerHTML" }).then(() => {
+      const box = document.querySelector(`#task-detail-${id} .task-detail`);
+      // 좁은 화면은 쓰레드가 목록을 덮으므로 상세 안의 답글 단추로 연다.
+      if (withThread && box && box.dataset.thread && window.matchMedia("(min-width: 801px)").matches) {
+        htmx.ajax("GET", box.dataset.thread, { target: "#thread", swap: "innerHTML" });
+      }
+    });
+  }
+
+  function toggleDetail(id) {
+    const row = taskRow(id);
+    if (!row) return;
+    const opened = document.getElementById(`task-detail-${id}`);
+    closeDetails();
+    if (opened) { closeThread(); return; }
+    const slot = document.createElement("li");
+    slot.id = `task-detail-${id}`;
+    slot.className = "task-detail-slot";
+    slot.dataset.post = id;
+    slot.innerHTML = '<p class="muted">불러오는 중…</p>';
+    row.after(slot);
+    row.classList.add("is-open");
+    loadDetail(id, true);
+  }
+
+  // 실시간으로 바뀐 행에도 펼침 표시를 다시 붙인다.
+  document.body.addEventListener("htmx:load", (event) => {
+    const row = event.target;
+    if (!row.matches || !row.matches(".task-row, .event-row")) return;
+    const next = row.nextElementSibling;
+    if (next && next.matches(".task-detail-slot")) row.classList.add("is-open");
+  });
+
+  async function closeTaskModal(force) {
+    if (!taskModal || !taskModal.open) return;
+    if (!force && taskDirty && !(await askConfirm("입력한 내용이 사라집니다. 닫을까요?"))) return;
+    taskModal.close();
+    document.getElementById("task-modal-body").replaceChildren();
+  }
+
+  function openTaskModal(url) {
+    const body = document.getElementById("task-modal-body");
+    body.replaceChildren();
+    taskDirty = false;
+    htmx.ajax("GET", url, { target: "#task-modal-body", swap: "innerHTML" }).then(() => {
+      if (!body.children.length) return;
+      if (!taskModal.open) taskModal.showModal();
+      const first = body.querySelector("input[name=title]");
+      if (first) first.focus();
+    });
+  }
+
+  if (taskModal) {
+    taskModal.addEventListener("input", () => { taskDirty = true; });
+    taskModal.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeTaskModal(false);
+    });
+  }
+
+  document.addEventListener("click", (event) => {
+    if (!plainClick(event)) return;
+    const modalLink = event.target.closest("a[data-task-modal]");
+    if (modalLink && taskModal) {
+      event.preventDefault();
+      openTaskModal(modalLink.getAttribute("href"));
+      return;
+    }
+    if (event.target.closest(".js-close-task-modal")) { closeTaskModal(false); return; }
+    if (event.target.closest(".js-close-detail")) { closeDetails(); closeThread(); return; }
+    const item = event.target.closest("#task-box a[data-task-detail]");
+    if (item) {
+      event.preventDefault();
+      toggleDetail(item.dataset.taskDetail);
+    }
+  });
+
+  document.body.addEventListener("task-saved", (event) => {
+    const { id, created } = event.detail;
+    closeTaskModal(true);
+    if (created) {
+      // 새 할 일·일정은 목록을 다시 불러 그 항목을 펼친다.
+      const url = new URL(location.href);
+      url.searchParams.set("open", id);
+      location.assign(url);
+      return;
+    }
+    const slots = document.querySelectorAll(".task-detail-slot");
+    if (!slots.length) showToast("저장했습니다.");
+    slots.forEach((slot) => loadDetail(slot.dataset.post, false));
+  });
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const url = new URL(location.href);
+    const wanted = url.searchParams.get("open");
+    if (!wanted) return;
+    url.searchParams.delete("open");
+    history.replaceState(history.state, "", url);
+    const row = taskRow(wanted);
+    if (!row || !row.closest("#task-box")) return;
+    toggleDetail(wanted);
+    row.scrollIntoView({ block: "center" });
+  });
+
+  // 문서 채널. 목록에서 고른 문서는 그 행 아래에 내용을 펼치고, 쓰레드는 오른쪽 창에 연다.
+  function closeDocDetails() {
+    document.querySelectorAll(".doc-detail-slot").forEach((slot) => {
+      const row = document.getElementById(`doc-row-${slot.dataset.post}`);
+      if (row) row.classList.remove("is-open");
+      slot.remove();
+    });
+  }
+
+  function toggleDocDetail(id) {
+    const row = document.getElementById(`doc-row-${id}`);
+    if (!row) return;
+    const opened = document.getElementById(`doc-detail-${id}`);
+    closeDocDetails();
+    closeThread();
+    if (opened) return;
+    const slot = document.createElement("li");
+    slot.id = `doc-detail-${id}`;
+    slot.className = "doc-detail-slot";
+    slot.dataset.post = id;
+    slot.innerHTML = `<div class="task-detail">
+      <div class="row task-detail-head">
+        <a class="link" href="/posts/${id}">전체 화면으로 보기</a>
+        <span class="spacer"></span>
+        <button type="button" class="link js-close-doc">접기</button>
+      </div>
+      <div class="doc-detail-body"><p class="muted">불러오는 중…</p></div>
+    </div>`;
+    row.after(slot);
+    row.classList.add("is-open");
+    htmx.ajax("GET", `/posts/${id}/card`, { target: `#doc-detail-${id} .doc-detail-body`, swap: "innerHTML" }).then(() => {
+      // 답글을 볼 수 있는 문서만 쓰레드 단추가 있다. 좁은 화면은 쓰레드가 목록을 덮으므로 단추로 연다.
+      const opener = slot.querySelector(`button[hx-get="/posts/${id}/thread"]`);
+      if (opener && slot.isConnected && window.matchMedia("(min-width: 801px)").matches) {
+        htmx.ajax("GET", `/posts/${id}/thread`, { target: "#thread", swap: "innerHTML" });
+      }
+    });
+  }
+
+  document.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+    if (event.target.closest(".js-close-doc")) { closeDocDetails(); closeThread(); return; }
+    const item = event.target.closest("#documents a[data-doc-detail]");
+    if (!item) return;
+    event.preventDefault();
+    toggleDocDetail(item.dataset.docDetail);
+  });
 
   document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".work-composer").forEach(setupWorkComposer);

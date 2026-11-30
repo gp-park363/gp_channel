@@ -1,0 +1,49 @@
+{# 할 일 입력 칸. 전체 화면(task_form.html)과 채널 화면의 팝업(task_modal.html)이 함께 쓴다. #}
+{% from "partials/editor.html" import editor %}
+{% from "partials/flow_fields.html" import people_picker %}
+{% if doc %}
+<form class="section stack" hx-post="/tasks/{{ doc.post.id }}/edit" hx-swap="none">
+  <label><span>제목 <b class="required">필수</b></span> <input name="title" required maxlength="200" value="{{ doc.post.title }}"></label>
+  {{ editor("본문", value=doc.post.body_md, rows=8, mentions="/channels/%d/mention-candidates" % channel.id) }}
+  {% if can_change_due %}
+  <label><span>시작일 <small class="muted">선택 · 비워 두면 시작할 때 그날로 채웁니다</small></span> <input type="date" name="start_date" value="{{ doc.task.start_date or '' }}"></label>
+  <fieldset class="planner-group">
+    <legend>기한 <small class="muted">선택 · 시각이 없으면 그날 끝까지</small></legend>
+    <div class="row">
+      <input type="date" name="due_date" value="{{ doc.task.due_date or '' }}" aria-label="기한 날짜">
+      <input type="time" name="due_time" value="{{ doc.task.due_time.strftime('%H:%M') if doc.task.due_time else '' }}" aria-label="기한 시각">
+    </div>
+  </fieldset>
+  {% else %}
+  <p class="muted">시작일과 기한은 책임자만 바꿀 수 있습니다.</p>
+  {% endif %}
+  <p class="muted">책임자와 담당자는 할 일 화면에서 바꿉니다.</p>
+  <div class="row"><button class="primary">저장</button></div>
+</form>
+{% else %}
+{% if parent %}<p class="muted">{{ parent.post.title }} 아래 {{ parent.task.depth + 1 }}단계에 둡니다.{% if parent_due %} 상위 기한은 {{ parent_due }}입니다.{% endif %}</p>
+{% endif %}
+<form class="section stack" hx-post="{{ '/tasks/%d/subtasks' % parent.post.id if parent else '/channels/%d/tasks' % channel.id }}" hx-encoding="multipart/form-data" hx-swap="none">
+  <label><span>제목 <b class="required">필수</b></span> <input name="title" required maxlength="200"></label>
+  {{ editor("본문", rows=8, mentions="/channels/%d/mention-candidates" % channel.id) }}
+  {% include "partials/file_picker.html" %}
+  <fieldset class="planner-group">
+    <legend>책임자 <b class="required">필수</b> <small class="muted">한 명 · 담당자를 정하고 바꾸며, 완료를 맡습니다</small></legend>
+    {{ people_picker("owner", people_url, owner, 1) }}
+  </fieldset>
+  <fieldset class="planner-group">
+    <legend>담당자 <b class="required">필수</b> <small class="muted">{{ max_assignees }}명까지 · 일을 마치면 완료 요청을 합니다</small></legend>
+    {{ people_picker("assignees", people_url ~ "?groups=true", assignees, max_assignees, "이름, 이메일, 소속으로 찾기 · @소속은 소속원 전원") }}
+  </fieldset>
+  <label><span>시작일 <small class="muted">선택 · 비워 두면 시작할 때 그날로 채웁니다</small></span> <input type="date" name="start_date"></label>
+  <fieldset class="planner-group">
+    <legend>기한 <small class="muted">선택 · 시각이 없으면 그날 끝까지</small></legend>
+    <div class="row">
+      <input type="date" name="due_date" aria-label="기한 날짜">
+      <input type="time" name="due_time" aria-label="기한 시각">
+    </div>
+  </fieldset>
+  <p class="muted">책임자와 담당자는 이 채널을 읽을 수 있는 사람 중에서 고릅니다. 혼자 하는 일이면 둘 다 자신으로 둡니다.</p>
+  <div class="row"><button class="primary">올리기</button></div>
+</form>
+{% endif %}

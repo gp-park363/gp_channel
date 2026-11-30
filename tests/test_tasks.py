@@ -1,5 +1,6 @@
 """할 일·일정 채널 1단계: 할 일 올리기, 책임자·담당자, 상태, 변경 기록, 목록."""
 
+import json
 from datetime import UTC, date, datetime, time
 from types import SimpleNamespace
 
@@ -1078,3 +1079,139 @@ def test_tasks_cannot_be_pinned():
     post_id = created_id(create(browser(lead), channel, owner=lead, assignees=[kim]))
     assert browser(manager).post(f"/posts/{post_id}/pin").status_code == 400
     assert "/pin" not in browser(manager).get(f"/tasks/{post_id}").text
+
+
+# 채널 화면: 목록에서 펼친 상세와 올리기·고치기 팝업
+
+
+def from_channel(page, url, channel, **kwargs):
+    """채널 화면에서 보낸 요청. htmx가 지금 주소를 HX-Current-URL로 붙인다."""
+    headers = {
+        "X-CSRF-Token": page.token,
+        "HX-Request": "true",
+        "HX-Current-URL": f"http://testserver/channels/{channel.id}?view=list",
+    }
+    return page.http.post(url, headers=headers, **kwargs)
+
+
+def test_list_item_expands_detail_with_thread_link():
+    channel, _, lead, kim, _, _, outsider = setup_channel()
+    page = browser(lead)
+    post_id = created_id(create(page, channel, title="견적 비교", owner=lead, assignees=[kim]))
+    listing = page.get(f"/channels/{channel.id}").text
+    assert f'data-task-detail="{post_id}"' in listing and "data-task-modal" in listing
+    detail = page.get(f"/tasks/{post_id}/detail").text
+    assert 'class="task-detail"' in detail and f'data-thread="/posts/{post_id}/thread"' in detail
+    assert "task-facts" in detail and "<html" not in detail
+    assert f'href="/tasks/{post_id}/edit" data-task-modal' in detail
+    assert browser(outsider).get(f"/tasks/{post_id}/detail").status_code in (403, 404)
+    event_id = int(make_event(page, channel).headers["HX-Redirect"].rsplit("/", 1)[1])
+    event = page.get(f"/tasks/{event_id}/detail").text
+    assert "event-facts" in event and "3층 회의실" in event
+
+
+def test_forms_render_inside_popup_when_asked():
+    channel, _, lead, _, _, _, _ = setup_channel()
+    page = browser(lead)
+    popup = {"HX-Request": "true", "HX-Target": "task-modal-body"}
+    form = page.get(f"/channels/{channel.id}/tasks/new", headers=popup).text
+    assert "<html" not in form and "새 할 일" in form and 'name="owner"' in form
+    event_form = page.get(f"/channels/{channel.id}/events/new", headers=popup).text
+    assert "<html" not in event_form and "새 일정" in event_form
+    assert "<html" in page.get(f"/channels/{channel.id}/tasks/new").text
+
+
+def test_saving_from_channel_screen_stays_and_signals():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    data = {"title": "팝업 할 일", "body": "", "owner": [str(lead.id)], "assignees": [str(kim.id)]}
+    made = from_channel(page, f"/channels/{channel.id}/tasks", channel, data=data)
+    assert "HX-Redirect" not in made.headers
+    saved = json.loads(made.headers["HX-Trigger"])["task-saved"]
+    assert saved["created"] is True
+    post_id = saved["id"]
+    started = from_channel(
+        page, f"/tasks/{post_id}/status", channel, data={"action": "start", "from": "todo"}
+    )
+    assert json.loads(started.headers["HX-Trigger"]) == {
+        "task-saved": {"id": post_id, "created": False}
+    }
+    # 할 일 화면에서 보내면 예전처럼 그 화면으로 돌아간다.
+    assert (
+        act(browser(kim), post_id, "request", "doing").headers["HX-Redirect"] == f"/tasks/{post_id}"
+    )
+
+
+def test_board_and_calendar_items_return_to_their_view():
+    """보드·달력에서 연 할 일·일정은 위쪽 되돌아가기가 그 보기(보던 달·주)로 간다."""
+    from urllib.parse import quote, unquote
+
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(
+        create(
+            page, channel, title="보드 할 일", owner=lead, assignees=[kim], due_date="2030-12-03"
+        )
+    )
+    board = page.get(f"/channels/{channel.id}?view=board").text
+    back = f"/channels/{channel.id}?view=board"
+    assert f"/tasks/{post_id}?back={quote(back, safe='/')}" in board
+    shown = page.get(f"/tasks/{post_id}", params={"back": back}).text
+    assert f'class="back" href="{back}"' in shown.replace("&amp;", "&")
+    assert f"{channel.name} 보드" in shown
+
+    week = page.get(f"/channels/{channel.id}/calendar?mode=week&week=2030-12-03").text
+    link = unquote(week.split(f"/tasks/{post_id}?back=")[1].split('"')[0]).replace("&amp;", "&")
+    assert link == f"/channels/{channel.id}?view=calendar&month=2030-12&week=2030-12-01&mode=week"
+    shown = page.get(f"/tasks/{post_id}", params={"back": link}).text
+    assert f"{channel.name} 달력" in shown
+    restored = page.get(link).text
+    assert "calendar-weekly" in restored and "2030년 12월 01일" in restored
+
+    # 다른 채널이나 바깥 주소는 받지 않는다.
+    for bad in ("https://evil.example/", "/channels/999?view=board", f"/channels/{channel.id}"):
+        shown = page.get(f"/tasks/{post_id}", params={"back": bad}).text
+        assert "evil" not in shown and f"{channel.name} 보드" not in shown
+    # 할 일 화면에서 상태를 바꾸면 되돌아갈 곳을 그대로 둔다.
+    headers = {
+        "X-CSRF-Token": page.token,
+        "HX-Request": "true",
+        "HX-Current-URL": f"http://testserver/tasks/{post_id}?back={quote(back)}",
+    }
+    moved = page.http.post(
+        f"/tasks/{post_id}/status", headers=headers, data={"action": "start", "from": "todo"}
+    )
+    assert moved.headers["HX-Redirect"] == f"/tasks/{post_id}?back={quote(back)}"
+
+
+def test_detail_is_grouped_into_tabs():
+    """상세 탭은 내용·담당·상태 순서다. 하위 할 일 탭은 전체 화면에만 있다."""
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(create(page, channel, title="탭 할 일", owner=lead, assignees=[kim]))
+    sub(page, post_id, "하위 하나", lead, [kim])
+
+    def tabs(html):
+        bar = html.split('class="tab-bar"')[1].split("</div>")[0]
+        return [part.split('"')[0] for part in bar.split('data-tab="')[1:]]
+
+    full = page.get(f"/tasks/{post_id}").text
+    inline = page.get(f"/tasks/{post_id}/detail").text
+    assert tabs(full) == ["content", "people", "status", "tree"]
+    assert tabs(inline) == ["content", "people", "status"]
+    for html in (full, inline):
+        content = html.split('data-panel="content"')[1].split('data-panel="people"')[0]
+        assert f'id="post-{post_id}"' in content and "/edit" in content
+        people = html.split('data-panel="people"')[1].split('data-panel="status"')[0]
+        assert "담당자 저장" in people
+        status = html.split('data-panel="status"')[1]
+        assert "task-facts" in status and "시작일" in status
+    assert "0/1" in full.split('class="tab-bar"')[1].split("</div>")[0]
+    # 담당자에게도 담당 탭은 있지만 바꾸는 칸은 없다.
+    seen = browser(kim).get(f"/tasks/{post_id}/detail").text
+    assert 'data-tab="people"' in seen and "담당자 저장" not in seen
+    event_id = int(
+        make_event(page, channel, attendees=[kim]).headers["HX-Redirect"].rsplit("/", 1)[1]
+    )
+    invited = browser(kim).get(f"/tasks/{event_id}").text
+    assert tabs(invited) == ["content", "people", "status"] and "tab-dot" in invited

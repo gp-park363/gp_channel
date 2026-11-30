@@ -3,7 +3,7 @@
   {% if day.items %}
   <ul class="calendar-agenda">
     {% for item in day.items %}
-    <li class="{{ item.kind }} phase-{{ item.phase }}{% if item.done %} is-done{% endif %}"><span class="calendar-phase phase-{{ item.phase }}">{% if item.kind == "event" %}일정 · {% endif %}{{ item.label }}</span> <a href="/tasks/{{ item.post_id }}">{{ item.title }}</a></li>
+    <li class="{{ item.kind }} phase-{{ item.phase }}{% if item.done %} is-done{% endif %}"><span class="calendar-phase phase-{{ item.phase }}">{% if item.kind == "event" %}일정 · {% endif %}{{ item.label }}</span> {% set day_back = back if back is defined else "/channels/%d?view=calendar&month=%s&week=%s" % (channel.id, day.day.strftime("%Y-%m"), day.day.isoformat()) %}<a href="/tasks/{{ item.post_id }}?back={{ day_back|urlencode }}">{{ item.title }}</a></li>
     {% endfor %}
   </ul>
   {% else %}<p class="muted">없음</p>{% endif %}

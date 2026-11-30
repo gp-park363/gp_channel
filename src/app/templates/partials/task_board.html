@@ -1,3 +1,4 @@
+{% set back = "/channels/%d?view=board%s" % (channel.id, "&mine=true" if board.mine else "") %}
 <div class="board-tools row">
   <button type="button" class="chip{% if not board.mine %} mine{% endif %}" hx-get="/channels/{{ channel.id }}/board" hx-target="#task-box" hx-swap="innerHTML">전체</button>
   <button type="button" class="chip{% if board.mine %} mine{% endif %}" hx-get="/channels/{{ channel.id }}/board?mine=true" hx-target="#task-box" hx-swap="innerHTML">내 할 일</button>
@@ -10,7 +11,7 @@
     {% for row in column.rows %}
     <article class="board-card{% if row.overdue %} is-overdue{% endif %}" data-post="{{ row.post_id }}" data-status="{{ row.status }}"{% if row.mine %} draggable="true"{% endif %}>
       {% if row.path %}<p class="muted task-path">{{ row.path|join(" › ") }}</p>{% endif %}
-      <a class="list-link" href="/tasks/{{ row.post_id }}">{{ row.title }}</a>
+      <a class="list-link" href="/tasks/{{ row.post_id }}?back={{ back|urlencode }}">{{ row.title }}</a>
       <p class="muted">책임 {{ row.owner_name }} · 담당 {{ row.assignee_text }}</p>
       <p class="row board-card-tags">
         {% if row.start %}<span class="tag">시작 {{ row.start }}</span>{% endif %}

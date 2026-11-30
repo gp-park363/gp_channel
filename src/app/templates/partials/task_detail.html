@@ -1,0 +1,127 @@
+{# 할 일 화면(task.html)과 채널 목록에서 펼친 상세(task_inline.html)가 함께 쓴다. 탭은 app.js가 바꾼다.
+   탭 순서는 내용, 담당, 상태. 하위 할 일 탭은 전체 화면(full_page)에만 둔다. #}
+{% from "partials/flow_fields.html" import people_picker %}
+{% set top = tree|selectattr("level", "equalto", 1)|list %}
+{% set has_tree = full_page|default(false) and (tree or can_add_child) %}
+{% set waiting = task.status == "review" and is_owner %}
+{% set approval_live = approvals|selectattr("live")|list if approval_linked else [] %}
+<div class="detail-tabs" data-tabs="task-{{ v.post.id }}">
+  <div class="tab-bar" role="tablist" aria-label="할 일 상세">
+    <button type="button" role="tab" data-tab="content" aria-selected="true">내용</button>
+    <button type="button" role="tab" data-tab="people" aria-selected="false">담당</button>
+    <button type="button" role="tab" data-tab="status" aria-selected="false">상태 <span class="muted">{{ status_label }}</span>{% if waiting %}<i class="tab-dot" title="완료 요청을 확인해 주세요"></i>{% endif %}</button>
+    {% if has_tree %}<button type="button" role="tab" data-tab="tree" aria-selected="false">하위 할 일{% if tree %} <span class="muted">{{ top|selectattr("row.status", "equalto", "done")|list|length }}/{{ top|rejectattr("row.status", "equalto", "canceled")|list|length }}</span>{% endif %}</button>{% endif %}
+    {% if approval_linked %}<button type="button" role="tab" data-tab="approval" aria-selected="false">결재{% if approval_live %} <span class="muted">진행 중</span>{% endif %}</button>{% endif %}
+  </div>
+  <div class="tab-panel stack" role="tabpanel" data-panel="content">
+{% include "partials/post_card.html" %}
+{% if can_edit %}<p><a class="button soft" href="/tasks/{{ v.post.id }}/edit" data-task-modal>고치기</a> <span class="muted">제목, 본문{% if is_owner %}, 시작일, 기한{% endif %}</span></p>{% endif %}
+  </div>
+  <div class="tab-panel stack" role="tabpanel" data-panel="people" hidden>
+<section class="section stack task-facts" id="task-people">
+  <dl>
+    <dt>책임자</dt><dd>{{ owner_name }}</dd>
+    <dt>담당자</dt><dd>{{ assignee_rows|map(attribute="name")|join(", ") }}</dd>
+  </dl>
+    {% if can_change_assignees %}
+    <form class="stack" hx-post="/tasks/{{ v.post.id }}/assignees" hx-swap="none">
+      <strong>담당자 <span class="muted">{{ max_assignees }}명까지 · 마지막 한 명은 뺄 수 없습니다</span></strong>
+      {{ people_picker("people", people_url ~ "?groups=true", assignee_rows, max_assignees, "이름, 이메일, 소속으로 찾기 · @소속은 소속원 전원") }}
+      <div class="row"><button>담당자 저장</button></div>
+    </form>
+    {% endif %}
+    {% if can_change_owner %}
+    <form class="stack" hx-post="/tasks/{{ v.post.id }}/owner" hx-swap="none">
+      <strong>책임자 <span class="muted">{% if is_owner %}다른 사람에게 넘깁니다{% elif is_upper_owner %}상위 할 일의 책임자로서 바꿉니다{% else %}그룹 관리자로서 바꿉니다{% endif %}</span></strong>
+      {{ people_picker("owner", people_url, owner_rows, 1) }}
+      <div class="row"><button>책임자 저장</button></div>
+    </form>
+    {% endif %}
+  {% if not (can_change_assignees or can_change_owner) %}<p class="muted">담당자는 책임자가, 책임자는 지금 책임자·상위 할 일의 책임자·그룹 관리자가 바꿉니다.</p>{% endif %}
+</section>
+  </div>
+  <div class="tab-panel stack" role="tabpanel" data-panel="status" hidden>
+<section class="section task-facts" id="task-facts">
+  <dl>
+    <dt>상태</dt><dd>{{ status_label }}{% if overdue %} <span class="tag danger">기한 지남</span>{% endif %}</dd>
+    <dt>시작일</dt><dd>{{ start }}</dd>
+    <dt>기한</dt><dd class="{% if overdue %}task-overdue{% endif %}">{{ due }}{% if later_than_parent %} <span class="flow-warning">상위 기한보다 늦습니다</span>{% endif %}</dd>
+    {% if task.status == "review" %}<dt>완료 요청</dt><dd>{{ requested_name }} · {{ task.requested_at|time }}</dd>{% endif %}
+    {% if task.status == "done" %}<dt>완료</dt><dd>{{ task.completed_at|time }}</dd>{% endif %}
+  </dl>
+</section>
+{% if actions %}
+<section class="section stack" id="task-actions">
+  {% if task.status == "review" and is_owner %}<p class="muted">{{ requested_name }}님이 완료를 요청했습니다. 확인하고 완료하거나, 사유를 적어 되돌립니다.</p>{% endif %}
+  {% if is_assignee and not is_owner and task.status in ("todo", "doing") %}<p class="muted">일을 마치면 완료 요청을 합니다. 완료는 책임자가 합니다.</p>{% endif %}
+  {% if open_children and task.status in ("todo", "doing", "review") %}<p class="muted">끝나지 않은 하위 할 일이 {{ open_children }}개 있습니다. 하위를 모두 완료하거나 취소해야 {{ "완료" if is_owner else "완료 요청" }}할 수 있습니다.</p>{% elif tree and task.status in ("todo", "doing") %}<p class="muted">하위 할 일을 모두 마쳤습니다.</p>{% endif %}
+  {% set simple = actions|rejectattr("1.takes_note")|list %}
+  {% if simple %}
+  <form class="row" hx-post="/tasks/{{ v.post.id }}/status" hx-swap="none">
+    <input type="hidden" name="from" value="{{ task.status }}">
+    {% for key, action in simple %}<button name="action" value="{{ key }}"{% if key == "complete" %} class="primary"{% elif key == "cancel" %} class="danger" data-confirm="이 할 일을 취소할까요?{% if cancel_below %} 끝나지 않은 하위 할 일 {{ cancel_below }}개도 함께 취소됩니다.{% endif %}"{% endif %}>{{ action.label }}</button>{% endfor %}
+  </form>
+  {% endif %}
+  {% for key, action in actions if action.takes_note %}
+  <details class="approval-form"{% if key == "request" %} open{% endif %}>
+    <summary>{{ action.label }}</summary>
+    <form class="stack" hx-post="/tasks/{{ v.post.id }}/status" hx-swap="none">
+      <input type="hidden" name="from" value="{{ task.status }}">
+      <input type="hidden" name="action" value="{{ key }}">
+      <textarea name="note" rows="2" maxlength="1000"{% if action.needs_note %} required placeholder="되돌리는 사유" aria-label="되돌리는 사유"{% else %} placeholder="의견 (선택)" aria-label="완료 요청 의견"{% endif %}></textarea>
+      <div class="row"><button{% if key == "request" %} class="primary"{% endif %}>{{ action.label }}</button></div>
+    </form>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+  </div>
+  {% if has_tree %}
+  <div class="tab-panel stack" role="tabpanel" data-panel="tree" hidden>
+<section class="section stack" id="task-tree">
+  <h2>하위 할 일{% if tree %} <span class="muted">{{ tree|selectattr("level", "equalto", 1)|selectattr("row.status", "equalto", "done")|list|length }}/{{ tree|selectattr("level", "equalto", 1)|rejectattr("row.status", "equalto", "canceled")|list|length }}</span>{% endif %}</h2>
+  {% if tree %}
+  <ul class="task-tree">
+    {% for item in tree %}
+    {% set row = item.row %}
+    <li class="task-node level-{{ item.level }}{% if row.status == 'canceled' %} is-canceled{% endif %}">
+      <div class="flow-row-main">
+        <a class="list-link" href="/tasks/{{ row.post_id }}">{{ row.title }}</a>
+        <span class="tag{% if row.status in ('doing', 'review') %} blue{% endif %}">{{ row.status_label }}</span>
+        {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
+        {% if row.overdue %}<span class="tag danger">기한 지남</span>{% endif %}
+      </div>
+      <p class="muted">책임 {{ row.owner_name }} · 담당 {{ row.assignee_text }}{% if row.start %} · 시작 {{ row.start }}{% endif %}{% if row.due %} · 기한 {{ row.due }}{% endif %}</p>
+      {% if item.actions %}
+      <form class="row task-node-actions" hx-post="/tasks/{{ row.post_id }}/status" hx-swap="none">
+        <input type="hidden" name="from" value="{{ row.status }}">
+        {% for key, action in item.actions %}<button name="action" value="{{ key }}">{{ action.label }}</button>{% endfor %}
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if can_add_child %}<p><a class="button soft" href="/tasks/{{ v.post.id }}/subtasks/new" data-task-modal>+ 하위 할 일</a></p>
+  {% elif task.depth >= 3 %}<p class="muted">하위 할 일은 최상위를 포함해 3단계까지 둡니다.</p>{% endif %}
+</section>
+  </div>
+  {% endif %}
+  {% if approval_linked %}
+  <div class="tab-panel stack" role="tabpanel" data-panel="approval" hidden>
+<section class="section stack" id="task-approvals">
+  <h2>결재</h2>
+  {% for row in approvals %}
+  <p class="row"><a href="/approvals/{{ row.post_id }}"># {{ row.channel_name }}</a> <span class="tag{% if row.live %} blue{% endif %}">{{ row.status_label }}</span></p>
+  {% endfor %}
+  {% if changed_since_raise %}<p class="flow-warning">결재를 올린 뒤 바뀐 내용이 있습니다. 결재 본문은 올린 시점의 사본입니다.</p>{% endif %}
+  {% if can_raise %}
+  <p class="muted">이 할 일과 하위 할 일의 지금 모습을 본문에 채워 결재를 작성합니다. 올린 사람이 기안자가 되고, 결재 결과는 이 할 일의 상태를 바꾸지 않습니다.</p>
+  {% if raise_targets %}
+  <div class="row">{% for target in raise_targets %}<a class="button{% if loop.first %} soft{% endif %}" href="/channels/{{ target.id }}/approvals/new?task={{ v.post.id }}">결재 올리기 # {{ target.name }}</a>{% endfor %}</div>
+  {% else %}<p class="muted">쓰기 권한이 있는 결재 채널이 없습니다.</p>{% endif %}
+  {% endif %}
+</section>
+  </div>
+  {% endif %}
+</div>
