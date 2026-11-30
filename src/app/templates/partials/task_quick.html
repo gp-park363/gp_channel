@@ -10,6 +10,7 @@
     {{ people_picker("assignees", people_url ~ "?groups=true", me, max_assignees) }}
   </div>
   <div class="row wrap">
+    <span class="muted">기한</span>
     <input type="date" name="due_date" aria-label="기한 날짜">
     <button class="primary">더하기</button>
     <a class="link" href="/tasks/{{ parent.post.id }}/subtasks/new">자세히 입력</a>

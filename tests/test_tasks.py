@@ -872,7 +872,7 @@ def test_calendar_places_events_and_due_tasks():
     assert text.count("워크숍") >= 4  # 12-02~12-05 날마다
     assert "continues" in text and "취소한 회의" not in text
     day = page.get(f"/channels/{channel.id}/calendar/day?date=2030-12-03").text
-    assert "원고 마감" in day and "워크숍" in day and "할 일 · 마감 · 할 일" in day
+    assert "원고 마감" in day and "워크숍" in day and "마감 · 시작 전" in day
     assert page.get(f"/channels/{channel.id}/calendar/day?date=nope").status_code == 400
     week = page.get(f"/channels/{channel.id}/calendar?month=2030-12&week=2030-12-01").text
     assert "12-01 주" in week
@@ -971,11 +971,11 @@ def test_calendar_marks_start_progress_due_and_done():
     assert "phase-start" in text and "phase-progress" in text and "phase-done" in text
     day = page.get(f"/channels/{channel.id}/calendar/day?date={now_day.isoformat()}").text
     if now_day.day != 1:
-        assert "진행 · 할 일" in day  # 1일에 시작해 오늘 진행
+        assert "진행 · 시작 전" in day  # 1일에 시작해 오늘 진행
     assert "종료 · 완료" in day and "끝낸 일" in day
     # 기한 지난 일은 기한 날에 기한 지남으로, 시작하지 않았으면 오늘에는 없다.
     old = page.get(f"/channels/{channel.id}/calendar/day?date=2020-01-01").text
-    assert "기한 지남 · 할 일" in old
+    assert "기한 지남 · 시작 전" in old
     assert "늦은 일" not in day
     # 시작을 누르면 오늘이 시작일이고 그날은 시작으로 보인다.
     late = created_id(create(page, channel, title="오늘 시작", owner=lead, assignees=[kim]))
@@ -1003,3 +1003,51 @@ def test_weekly_calendar_shows_every_item():
     month = page.get(f"/channels/{channel.id}/calendar?month=2030-12").text
     assert "+2" in month  # 월간은 칸마다 셋까지
     assert "calendar-weekly" in page.get(f"/channels/{channel.id}?view=calendar&mode=week").text
+
+
+# 7단계: 검색과 감사 로그
+
+
+def test_search_finds_tasks_subtasks_and_events():
+    channel, _, lead, kim, _, _, outsider = setup_channel()
+    page = browser(lead)
+    top = created_id(create(page, channel, title="부스 견적 비교", owner=lead, assignees=[kim]))
+    child = created_id(sub(page, top, "부스 도면 받기", lead, [kim]))
+    event = created_id(make_event(page, channel, title="부스 현장 점검"))
+    found = browser(kim).get("/search?q=부스").text
+    for post_id in (top, child, event):
+        assert f'href="/posts/{post_id}"' in found
+    assert "부스 견적 비교" in found and "부스 현장 점검" in found
+    assert page.get(f"/posts/{child}").headers["location"] == f"/tasks/{child}"
+    hidden = browser(outsider).get("/search?q=부스").text
+    assert "부스 견적 비교" not in hidden and "부스 현장 점검" not in hidden
+
+
+def test_audit_detail_names_people_for_task_changes():
+    from app.services.audit_view import Names, action_label, describe
+
+    channel, _, lead, kim, lee, _, _ = setup_channel()
+    post_id = created_id(create(browser(lead), channel, owner=lead, assignees=[kim]))
+    browser(lead).post(f"/tasks/{post_id}/assignees", data={"people": [str(lee.id)]})
+    log = fetch(select(AuditLog).where(AuditLog.action == "task.assignees"))[0]
+
+    async def described():
+        async with SessionLocal() as session:
+            row = await session.get(AuditLog, log.id)
+            names = Names()
+            names.want_detail(row)
+            await names.load(session)
+            return describe(names, row)
+
+    detail = run(described())
+    assert action_label("task.assignees") == "할 일 담당자 변경"
+    assert detail.changes[0].before.startswith("김담당")
+    assert detail.changes[0].after.startswith("이담당")
+
+
+def test_tasks_cannot_be_pinned():
+    channel, manager, lead, kim, _, _, _ = setup_channel()
+    grant(channel, manager, **READ_ONLY)
+    post_id = created_id(create(browser(lead), channel, owner=lead, assignees=[kim]))
+    assert browser(manager).post(f"/posts/{post_id}/pin").status_code == 400
+    assert "/pin" not in browser(manager).get(f"/tasks/{post_id}").text

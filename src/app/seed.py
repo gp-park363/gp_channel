@@ -19,6 +19,7 @@ from app.models import (
     Attachment,
     Channel,
     Department,
+    EventAttendee,
     FlowApprovalTarget,
     FlowAssignee,
     FlowDefinition,
@@ -29,6 +30,11 @@ from app.models import (
     Post,
     PostRevision,
     Reaction,
+    ScheduleEvent,
+    Task,
+    TaskApprovalTarget,
+    TaskAssignee,
+    TaskChange,
     User,
     WorkCommand,
 )
@@ -40,6 +46,7 @@ from app.services.flow_rules import default_steps
 from app.services.flows import FlowDoc, complete, rebuild_body, save_picks, submit
 from app.services.spreadsheet import read_workbook
 from app.services.storage import ensure_bucket, mime_for, put_file
+from app.services.tasks import STATUS_LABELS, day_text
 
 # seed_data/sample_org.xlsx의 초기 비밀번호와 같다.
 SAMPLE_PASSWORD = "qlalfqjsgh-1"  # 한글 자판으로 '비밀번호-1'
@@ -170,6 +177,127 @@ async def seed_flows(db: Seeder, u: dict[str, User], group_id: int, expense: Cha
                 comment="",
                 finish=False,
             )
+
+
+async def seed_tasks(db: Seeder, u: dict[str, User], group_id: int, expense: Channel) -> None:
+    """할 일·일정: 3단계 하위 할 일, 여러 상태, 시작일, 일정과 응답, 결재 연계."""
+    from app.core.templating import LOCAL_TZ
+
+    channel = await db.add(
+        Channel(group_id=group_id, type="task", name="영업 할 일·일정", sort_order=6)
+    )
+    await db.add(
+        TaskApprovalTarget(channel_id=channel.id, target_channel_id=expense.id, is_default=True)
+    )
+    today = db.now.astimezone(LOCAL_TZ).date()
+
+    async def task(
+        title: str,
+        author: str,
+        owner: str,
+        assignees: list[str],
+        status: str = "todo",
+        parent: Post | None = None,
+        depth: int = 1,
+        start: int | None = None,
+        due: int | None = None,
+        body: str = "",
+        hours_ago: float = 48,
+    ) -> Post:
+        post = await db.post(channel, u[author], body, hours_ago)
+        post.title = title
+        row = Task(
+            post_id=post.id,
+            parent_id=parent.id if parent else None,
+            depth=depth,
+            owner_id=u[owner].id,
+            status=status,
+            start_date=today + timedelta(days=start) if start is not None else None,
+            due_date=today + timedelta(days=due) if due is not None else None,
+        )
+        if status == "review":
+            row.requested_at, row.requested_by = db.now - timedelta(hours=3), u[assignees[0]].id
+        if status == "done":
+            row.completed_at, row.completed_by = db.now - timedelta(hours=20), u[owner].id
+        await db.add(row)
+        for name in assignees:
+            await db.add(TaskAssignee(post_id=post.id, user_id=u[name].id, added_by=u[author].id))
+        if status != "todo":
+            await db.add(
+                TaskChange(
+                    post_id=post.id,
+                    actor_id=u[assignees[0]].id,
+                    field="status",
+                    before=STATUS_LABELS["todo"],
+                    after=STATUS_LABELS["doing"],
+                    created_at=db.now - timedelta(hours=hours_ago - 1),
+                )
+            )
+        return post
+
+    booth = await task(
+        "전시회 부스 준비",
+        "sa1",
+        "sa1",
+        ["sa2", "sa3"],
+        "doing",
+        start=-3,
+        due=7,
+        body="## 목표\n\n- 12월 코엑스 전시회 부스 운영\n- 방문 고객 명단 확보",
+        hours_ago=72,
+    )
+    await task("부스 디자인 시안", "sa1", "sa2", ["sa4"], "done", booth, 2, start=-3, due=-1)
+    await task("현수막 인쇄", "sa1", "sa2", ["sa3"], "review", booth, 2, start=-2, due=2)
+    apply = await task("참가 신청서 제출", "sa1", "sa1", ["sa3"], "todo", booth, 2, due=-1)
+    await task("사업자등록증 사본 준비", "sa3", "sa3", ["sa3"], "todo", apply, 3, due=-1)
+    await task("1분기 고객 명단 정리", "sa2", "sa2", ["sa4"], due=0, hours_ago=30)
+    await task("견적서 양식 개편", "sa1", "sa1", ["sa1"], "done", start=-5, due=-2, hours_ago=120)
+    await task("신규 거래처 계약서 검토", "sa2", "sa1", ["sa2"], due=1, body="법무 검토 필요")
+
+    tomorrow = today + timedelta(days=1)
+    meeting = await db.post(channel, u["sa1"], "지난주 실적과 이번 주 목표를 공유합니다.", 26)
+    meeting.title = "주간 영업 회의"
+    await db.add(
+        ScheduleEvent(
+            post_id=meeting.id,
+            starts_at=datetime.combine(tomorrow, datetime.min.time(), LOCAL_TZ)
+            + timedelta(hours=10),
+            ends_at=datetime.combine(tomorrow, datetime.min.time(), LOCAL_TZ) + timedelta(hours=11),
+            location="3층 회의실",
+        )
+    )
+    for name, answer in (("sa2", "yes"), ("sa3", "maybe"), ("sa4", None)):
+        await db.add(
+            EventAttendee(
+                post_id=meeting.id,
+                user_id=u[name].id,
+                response=answer,
+                responded_at=db.now - timedelta(hours=5) if answer else None,
+            )
+        )
+    visit_day = today + timedelta(days=3)
+    visit = await db.post(channel, u["sa2"], "", 10)
+    visit.title = "고객사 방문"
+    await db.add(
+        ScheduleEvent(
+            post_id=visit.id,
+            starts_at=datetime.combine(visit_day, datetime.min.time(), LOCAL_TZ),
+            ends_at=datetime.combine(visit_day + timedelta(days=1), datetime.min.time(), LOCAL_TZ),
+            all_day=True,
+            location="고객사 본사",
+        )
+    )
+    await db.add(EventAttendee(post_id=visit.id, user_id=u["sa2"].id, response="yes"))
+    await db.add(
+        TaskChange(
+            post_id=booth.id,
+            actor_id=u["sa1"].id,
+            field="start",
+            before=None,
+            after=day_text(today - timedelta(days=3)),
+            created_at=db.now - timedelta(hours=71),
+        )
+    )
 
 
 async def seed(session: AsyncSession) -> None:
@@ -391,6 +519,7 @@ async def seed(session: AsyncSession) -> None:
 
     if "flow" not in get_settings().disabled_channel_types:
         await seed_flows(db, u, channels["영업 일반"].group_id, expense)
+    await seed_tasks(db, u, channels["영업 일반"].group_id, expense)
 
     record_audit(
         session,

@@ -217,7 +217,7 @@ async def build_views(
                 can_pin=(
                     parent is None
                     and not deleted
-                    and channel.type not in ("approval", "flow")
+                    and channel.type not in ("approval", "flow", "task")
                     and is_manager
                 ),
                 ack_total=0 if deleted else len(acks[post.id]),

@@ -53,7 +53,7 @@ def sign_in(login: str) -> Browser:
 def test_seed_builds_every_group_with_a_manager() -> None:
     apply_seed()
     assert count(WorkspaceGroup) == 3 and count(GroupManager) == 3
-    assert count(User) == 10 and count(Channel) == 13
+    assert count(User) == 10 and count(Channel) == 14
     assert count(PermissionGrant) == 17
     assert count(Post) > 15 and count(Attachment) == 2
 
@@ -167,5 +167,29 @@ def test_seed_works_while_types_are_disabled(monkeypatch) -> None:
     """샘플 데이터는 중지한 업무 채널도 만들어 둔다. 워크플로우 샘플은 켜져 있을 때만 넣는다."""
     monkeypatch.setattr(get_settings(), "disabled_channel_types", frozenset({"work", "flow"}))
     apply_seed()
-    assert count(Channel) == 12
+    assert count(Channel) == 13
     assert not access("sa1", "할 일").can_enter
+
+
+def test_seed_task_channel_shows_every_view() -> None:
+    """할 일·일정 샘플: 영업본부가 보고, 목록·보드·달력·내 할 일에 모두 나온다."""
+    from app.models import ScheduleEvent, Task
+
+    apply_seed()
+    assert access("sa2", "영업 할 일·일정").read
+    assert not access("pd1", "영업 할 일·일정").can_enter
+    assert count(Task) == 8 and count(ScheduleEvent) == 2
+    page = sign_in("sa2")
+
+    async def channel_id() -> int:
+        async with SessionLocal() as session:
+            return await session.scalar(select(Channel.id).where(Channel.name == "영업 할 일·일정"))
+
+    channel = run(channel_id())
+    listing = page.get(f"/channels/{channel}").text
+    assert "전시회 부스 준비" in listing and "level-3" in listing and "주간 영업 회의" in listing
+    assert "현수막 인쇄" in page.get(f"/channels/{channel}?view=board").text
+    calendar = page.get(f"/channels/{channel}?view=calendar").text
+    assert "phase-progress" in calendar and "phase-overdue" in calendar
+    todo = page.get("/todo").text
+    assert "책임 할 일" in todo and "현수막 인쇄" in todo and "오늘·이번 주 일정" in todo

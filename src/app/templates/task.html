@@ -97,7 +97,7 @@
         {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
         {% if row.overdue %}<span class="tag danger">기한 지남</span>{% endif %}
       </div>
-      <p class="muted">책임 {{ row.owner_name }} · 담당 {{ row.assignee_text }}{% if row.due %} · 기한 {{ row.due }}{% endif %}</p>
+      <p class="muted">책임 {{ row.owner_name }} · 담당 {{ row.assignee_text }}{% if row.start %} · 시작 {{ row.start }}{% endif %}{% if row.due %} · 기한 {{ row.due }}{% endif %}</p>
       {% if item.actions %}
       <form class="row task-node-actions" hx-post="/tasks/{{ row.post_id }}/status" hx-swap="none">
         <input type="hidden" name="from" value="{{ row.status }}">

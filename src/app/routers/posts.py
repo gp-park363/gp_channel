@@ -622,7 +622,7 @@ async def toggle_reaction(
 @router.post("/posts/{post_id}/pin", response_class=HTMLResponse)
 async def toggle_pin(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
     post, parent, channel, access = await post_context(session, authz, post_id)
-    unpinnable = channel.type in ("approval", "flow")
+    unpinnable = channel.type in ("approval", "flow", "task")
     if parent is not None or unpinnable or post.deleted_at is not None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "고정할 수 없는 글입니다.")
     if not await authz.is_manager(channel):

@@ -289,7 +289,8 @@ def task_marks(task: Task, post: Post, current: date) -> list[tuple[date, DayIte
     시작일(시작), 끝나지 않았으면 오늘(진행), 기한(마감·기한 지남), 완료한 날(종료).
     """
     title = post.title or ""
-    status = STATUS_LABELS[task.status]
+    # 상태 이름 "할 일"은 단계 옆에서 헷갈리므로 "시작 전"으로 쓴다.
+    status = "시작 전" if task.status == "todo" else STATUS_LABELS[task.status]
 
     def mark(day: date, phase: str, extra: str = "") -> tuple[date, DayItem]:
         label = PHASE_LABELS[phase] + (f" {extra}" if extra else "")
