@@ -1,0 +1,11 @@
+{% from "partials/editor.html" import editor %}
+{# 새 문서 입력. 채널 화면에서는 팝업(task-modal)에, 주소로 열면 전체 화면에 그린다. #}
+<form class="section stack" hx-post="/channels/{{ channel.id }}/docs" hx-encoding="multipart/form-data">
+  <label>제목 <input name="title" required maxlength="200"
+    hx-get="/channels/{{ channel.id }}/docs/same-title" hx-trigger="input changed delay:400ms" hx-target="#same-title" hx-swap="innerHTML"></label>
+  <div id="same-title" aria-live="polite"></div>
+  {{ editor("본문", rows=14, mentions="/channels/%d/mention-candidates" % channel.id) }}
+  {% include "partials/file_picker.html" %}
+  <p class="muted">등록한 문서는 삭제할 수 없습니다. 본문과 파일은 채널 관리자만 고칠 수 있고, 고치면 이전 버전이 남습니다.</p>
+  <button class="primary">등록</button>
+</form>

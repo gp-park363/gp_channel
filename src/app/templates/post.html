@@ -1,8 +1,12 @@
 {% extends "channel_page.html" %}
 {% from "partials/icons.html" import icon %}
-{% block title %}{{ channel.name }} · 바로채널{% endblock %}
+{% block title %}{{ v.post.title or channel.name }} · 바로채널{% endblock %}
 {% block content %}
 <a class="back" href="/channels/{{ channel.id }}">{{ icon("back") }}{{ channel.name }}</a>
+{% if v.is_doc %}
+{% include "partials/doc_tabs.html" %}
+{% else %}
 {% include "partials/post_card.html" %}
+{% endif %}
 {% if show_thread %}<div hidden data-auto-thread="/posts/{{ v.post.id }}/thread"></div>{% endif %}
 {% endblock %}

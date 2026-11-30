@@ -57,7 +57,7 @@
       </div>
     </form>
     {% elif access.write and channel.type == "doc" %}
-    <p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/docs/new">새 문서</a></p>
+    <p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/docs/new" data-task-modal>새 문서</a></p>
     {% elif access.write and channel.type == "vote" %}
     <p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/polls/new">새 투표</a></p>
     {% elif access.write and channel.type == "flow" %}

@@ -74,9 +74,14 @@ class Attachment(Base):
     storage_key: Mapped[str] = mapped_column(String(255), unique=True)
     size: Mapped[int] = mapped_column(BigInteger)
     mime: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # 글과 같이 자리만 지운다. 저장소의 파일과 행은 이력으로 남긴다.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    # 문서는 파일을 바꿔도 이전 버전의 파일을 남긴다(F-41). 버전 k의 파일은
+    # added_version <= k 이고 removed_version이 비었거나 k보다 큰 파일이다.
+    added_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    removed_version: Mapped[int | None] = mapped_column(Integer)
 
     @property
     def is_image(self) -> bool:

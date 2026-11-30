@@ -666,3 +666,21 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .tab-dot { background: var(--danger); border-radius: 50%; display: inline-block; height: 7px; width: 7px; }
 .tab-panel[hidden] { display: none; }
 .doc-detail-slot { padding: 8px 0 14px !important; }
+.doc-files { border: 1px solid var(--fill-strong); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 10px 14px; }
+.doc-files legend { color: var(--text-2); font-size: 14px; padding: 0 4px; }
+.attachments li .file-date { float: right; margin-left: 12px; }
+.doc-versions-card { margin-bottom: 0; }
+.doc-versions summary { align-items: center; cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; }
+.doc-versions details > :not(summary) { margin-top: 10px; }
+.doc-version-body { border-left: 3px solid var(--fill-strong); padding-left: 12px; }
+/* 쓰레드 원글: 한 줄로 접고 누르면 펼친다 */
+.thread-root-fold summary { align-items: center; cursor: pointer; display: flex; gap: 8px; list-style: none; min-width: 0; }
+.thread-root-fold summary::-webkit-details-marker { display: none; }
+.thread-root-fold summary::after { color: var(--text-3); content: "▾"; flex: none; font-size: 12px; margin-left: auto; }
+.thread-root-fold[open] summary::after { content: "▴"; }
+.thread-root-line { color: var(--text-2); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-root-fold[open] .thread-root-line { visibility: hidden; }
+.thread-root-fold > :not(summary) { margin-top: 8px; }
+.thread-root:has(.thread-root-fold) { padding: 10px 16px; }
+.thread-root:has(.thread-root-fold[open]) { max-height: 45%; }
+.thread-root .approval-title { font-size: 15px; margin: 0; padding: 0; }

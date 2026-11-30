@@ -1,0 +1,29 @@
+{# 문서 버전 목록. 최근 버전부터. 이전 버전은 보기만 할 수 있다(F-41). #}
+<div class="card doc-versions-card">
+<ul class="list doc-versions">
+  {% for row in rows %}
+  <li>
+    <details{% if row.current %} open{% endif %}>
+      <summary>
+        <strong>버전 {{ row.version }}</strong>
+        {% if row.current %}<span class="tag blue">현재</span>{% endif %}
+        <span class="muted">{{ row.made_by }} · {{ row.made_at|time }}{% if row.files %} · 파일 {{ row.files|length }}개{% endif %}</span>
+      </summary>
+      {% if row.current %}
+      <p class="muted">현재 버전의 내용은 내용 탭에서 봅니다.</p>
+      {% else %}
+      <div class="stack doc-version-body">
+        {% if row.title %}<h3 class="approval-title">{{ row.title }}</h3>{% endif %}
+        <div class="body">{{ row.html|safe }}</div>
+      </div>
+      {% endif %}
+      {% if row.files %}
+      <ul class="attachments">
+        {% for file in row.files %}<li><a href="/attachments/{{ file.id }}?download=true">{{ file.file_name }}</a> <span class="muted">{{ file.size|filesize }}</span><time class="file-date muted">{{ file.created_at|date }}</time></li>{% endfor %}
+      </ul>
+      {% endif %}
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+</div>

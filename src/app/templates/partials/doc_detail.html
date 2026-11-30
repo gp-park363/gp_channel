@@ -1,0 +1,9 @@
+{# 채널 목록에서 고른 문서를 그 행 아래에 펼친다. 쓰레드는 오른쪽 창에 연다(app.js). #}
+<div class="task-detail" data-thread="{{ '/posts/%d/thread' % v.post.id if show_thread else '' }}">
+  <div class="row task-detail-head">
+    <a class="link" href="/posts/{{ v.post.id }}">전체 화면으로 보기</a>
+    <span class="spacer"></span>
+    <button type="button" class="link js-close-doc">접기</button>
+  </div>
+  {% include "partials/doc_tabs.html" %}
+</div>

@@ -1,0 +1,15 @@
+{# 문서는 내용과 버전을 탭으로 나눈다. 전체 화면과 채널 목록의 펼침 화면이 함께 쓴다.
+   버전 탭은 열 때마다 새로 불러온다. #}
+<div class="detail-tabs" data-tabs="doc-{{ v.post.id }}"{% if tab == "versions" %} data-tab-initial="versions"{% endif %}>
+  <div class="tab-bar" role="tablist" aria-label="문서">
+    <button type="button" role="tab" data-tab="content" aria-selected="true">내용</button>
+    <button type="button" role="tab" data-tab="versions" aria-selected="false"
+            hx-get="/posts/{{ v.post.id }}/versions" hx-target="#doc-versions-{{ v.post.id }}" hx-swap="innerHTML" hx-trigger="click, load">버전</button>
+  </div>
+  <div class="tab-panel stack" role="tabpanel" data-panel="content">
+    {% include "partials/post_card.html" %}
+  </div>
+  <div class="tab-panel stack" role="tabpanel" data-panel="versions" id="doc-versions-{{ v.post.id }}" hidden>
+    <div class="card"><p class="muted">불러오는 중…</p></div>
+  </div>
+</div>

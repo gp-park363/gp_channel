@@ -1223,6 +1223,13 @@
   function setupTabs(root) {
     const boxes = root.matches && root.matches("[data-tabs]") ? [root] : root.querySelectorAll("[data-tabs]");
     boxes.forEach((box) => {
+      // 주소로 고른 탭(?tab=)이 기억해 둔 탭보다 앞선다. 한 번만 따른다.
+      const initial = box.dataset.tabInitial;
+      if (initial) {
+        delete box.dataset.tabInitial;
+        sessionStorage.setItem(TAB_KEY + box.dataset.tabs, selectTab(box, initial));
+        return;
+      }
       const saved = sessionStorage.getItem(TAB_KEY + box.dataset.tabs);
       if (saved) selectTab(box, saved);
     });
@@ -1239,6 +1246,7 @@
 
   // 할 일·일정 채널. 목록에서 고른 항목은 그 행 아래에 상세를 펼치고, 쓰레드는 오른쪽 창에 연다.
   // 올리기와 고치기는 팝업(task-modal)에서 한다. 서버는 채널 화면에서 저장하면 task-saved를 알린다.
+  // 문서 채널의 새 문서도 같은 팝업과 알림을 쓴다.
   const taskModal = document.getElementById("task-modal");
   let taskDirty = false;
   const plainClick = (event) => !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button);
@@ -1354,6 +1362,13 @@
     if (!wanted) return;
     url.searchParams.delete("open");
     history.replaceState(history.state, "", url);
+    // 문서 채널도 팝업에서 새 문서를 올리면 같은 방법으로 그 문서를 펼친다.
+    const doc = document.getElementById(`doc-row-${wanted}`);
+    if (doc) {
+      toggleDocDetail(wanted);
+      doc.scrollIntoView({ block: "center" });
+      return;
+    }
     const row = taskRow(wanted);
     if (!row || !row.closest("#task-box")) return;
     toggleDetail(wanted);
@@ -1380,21 +1395,14 @@
     slot.id = `doc-detail-${id}`;
     slot.className = "doc-detail-slot";
     slot.dataset.post = id;
-    slot.innerHTML = `<div class="task-detail">
-      <div class="row task-detail-head">
-        <a class="link" href="/posts/${id}">전체 화면으로 보기</a>
-        <span class="spacer"></span>
-        <button type="button" class="link js-close-doc">접기</button>
-      </div>
-      <div class="doc-detail-body"><p class="muted">불러오는 중…</p></div>
-    </div>`;
+    slot.innerHTML = '<p class="muted">불러오는 중…</p>';
     row.after(slot);
     row.classList.add("is-open");
-    htmx.ajax("GET", `/posts/${id}/card`, { target: `#doc-detail-${id} .doc-detail-body`, swap: "innerHTML" }).then(() => {
-      // 답글을 볼 수 있는 문서만 쓰레드 단추가 있다. 좁은 화면은 쓰레드가 목록을 덮으므로 단추로 연다.
-      const opener = slot.querySelector(`button[hx-get="/posts/${id}/thread"]`);
-      if (opener && slot.isConnected && window.matchMedia("(min-width: 801px)").matches) {
-        htmx.ajax("GET", `/posts/${id}/thread`, { target: "#thread", swap: "innerHTML" });
+    htmx.ajax("GET", `/posts/${id}/detail`, { target: `#doc-detail-${id}`, swap: "innerHTML" }).then(() => {
+      // 답글을 볼 수 있는 문서만 쓰레드를 연다. 좁은 화면은 쓰레드가 목록을 덮으므로 답글 단추로 연다.
+      const box = slot.querySelector(".task-detail");
+      if (slot.isConnected && box && box.dataset.thread && window.matchMedia("(min-width: 801px)").matches) {
+        htmx.ajax("GET", box.dataset.thread, { target: "#thread", swap: "innerHTML" });
       }
     });
   }

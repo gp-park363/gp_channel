@@ -1,4 +1,16 @@
 <div class="thread-root" sse-swap="root-{{ root.post.id }}" hx-swap="outerHTML">
-  <strong>{{ root.author_name }}</strong>
-  {% if root.is_deleted %}<p class="muted">삭제된 글</p>{% elif root.flow or root.is_task %}<p class="work-text">{{ root.post.title }}</p>{% elif root.work %}<p class="work-text">{{ root.work.message.text }}</p>{% else %}<div class="body">{{ root.body_html|safe }}</div>{% endif %}
+  {% if root.is_deleted %}<strong>{{ root.author_name }}</strong><p class="muted">삭제된 글</p>
+  {% elif root.flow or root.is_task %}<strong>{{ root.author_name }}</strong><p class="work-text">{{ root.post.title }}</p>
+  {% elif root.work %}<strong>{{ root.author_name }}</strong><p class="work-text">{{ root.work.message.text }}</p>
+  {% else %}
+  {# 원글이 길면 쓰레드를 가리므로 한 줄로 접어 두고, 누르면 아래로 펼친다. #}
+  <details class="thread-root-fold">
+    <summary title="눌러서 펼치기">
+      <strong>{{ root.author_name }}</strong>
+      <span class="thread-root-line">{{ root.post.title ~ " · " if root.post.title else "" }}{{ root.body_html|striptags|truncate(300) }}</span>
+    </summary>
+    {% if root.post.title %}<h3 class="approval-title">{{ root.post.title }}</h3>{% endif %}
+    <div class="body">{{ root.body_html|safe }}</div>
+  </details>
+  {% endif %}
 </div>

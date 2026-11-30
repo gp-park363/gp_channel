@@ -61,6 +61,8 @@ class PostView:
     note: str = ""
     # 할 일·일정 채널의 할 일. 제목과 칸은 할 일 화면에서 고친다.
     is_task: bool = False
+    # 문서 채널의 문서. 본문 수정은 관리자만 하고 다른 사람은 쓰레드에 남긴다.
+    is_doc: bool = False
 
     @property
     def is_reply(self) -> bool:
@@ -107,7 +109,11 @@ async def build_views(
     attachments: dict[int, list[Attachment]] = defaultdict(list)
     for attachment in await session.scalars(
         select(Attachment)
-        .where(Attachment.post_id.in_(ids), Attachment.deleted_at.is_(None))
+        .where(
+            Attachment.post_id.in_(ids),
+            Attachment.deleted_at.is_(None),
+            Attachment.removed_version.is_(None),
+        )
         .order_by(Attachment.id)
     ):
         attachments[attachment.post_id].append(attachment)
@@ -183,6 +189,8 @@ async def build_views(
         if post.id in flows or post.id in notes:
             can_change = False
         is_task = channel.type == "task" and parent is None
+        # 문서 본문과 파일은 채널 관리자만 고친다. 다른 사람은 쓰레드에 남긴다.
+        is_doc = channel.type == "doc" and parent is None
         views.append(
             PostView(
                 post=post,
@@ -196,8 +204,7 @@ async def build_views(
                 ],
                 reply_count=replies,
                 # 업무 메시지는 남긴 그대로 둔다. 지우는 것만 일반 글과 같다.
-                can_edit=own
-                and can_change
+                can_edit=(is_manager if is_doc else own and can_change)
                 and not deleted
                 and post.id not in works
                 and not is_task,
@@ -231,6 +238,7 @@ async def build_views(
                 flow=None if deleted else flows.get(post.id),
                 note=notes.get(post.id, ""),
                 is_task=is_task,
+                is_doc=is_doc,
             )
         )
     return views

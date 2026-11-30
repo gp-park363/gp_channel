@@ -21,6 +21,10 @@ def format_time(value: datetime | None) -> str:
     return value.astimezone(LOCAL_TZ).strftime("%m-%d %H:%M") if value else ""
 
 
+def format_date(value: datetime | None) -> str:
+    return value.astimezone(LOCAL_TZ).strftime("%Y-%m-%d") if value else ""
+
+
 def format_size(size: int) -> str:
     if size < 1024 * 1024:
         return f"{max(size // 1024, 1)}KB"
@@ -34,6 +38,7 @@ def asset(path: str) -> str:
 
 
 templates.env.filters["time"] = format_time
+templates.env.filters["date"] = format_date
 templates.env.filters["filesize"] = format_size
 templates.env.globals["CHANNEL_TYPES"] = CHANNEL_TYPES
 templates.env.globals["csrf_token"] = csrf_token

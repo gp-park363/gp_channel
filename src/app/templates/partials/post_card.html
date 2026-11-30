@@ -46,7 +46,7 @@
     {% endif %}
     {% if v.can_edit %}<button class="link" hx-get="/posts/{{ v.post.id }}/edit">수정</button>{% endif %}
     {% if v.can_delete %}<button class="link" hx-post="/posts/{{ v.post.id }}/delete" hx-confirm="이 글을 삭제할까요?">삭제</button>{% endif %}
-    {% if v.post.title and v.post.edited_at and not v.is_reply %}<a class="link" href="/posts/{{ v.post.id }}/revisions">이전 버전</a>{% endif %}
+    {% if v.is_doc and not v.can_edit and v.can_open_thread %}<span class="muted">본문은 채널 관리자가 고칩니다. 고칠 내용은 답글로 남겨 주세요.</span>{% endif %}
     {% if v.can_pin %}<button class="link" hx-post="/posts/{{ v.post.id }}/pin">{{ "고정 해제" if v.post.pinned_at else "고정" }}</button>{% endif %}
   </footer>
 </article>

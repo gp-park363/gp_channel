@@ -80,7 +80,7 @@ def test_document_and_approval_pages_keep_channel_sidebar() -> None:
 
     for url, current in (
         (f"/posts/{doc_post}", doc),
-        (f"/posts/{doc_post}/revisions", doc),
+        (f"/posts/{doc_post}?tab=versions", doc),
         (f"/channels/{doc.id}/docs/new", doc),
         (f"/approvals/{approval_post}", approval),
         (f"/channels/{approval.id}/approvals/new", approval),

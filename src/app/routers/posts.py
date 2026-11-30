@@ -321,6 +321,7 @@ async def post_page(
             "active_tab": "home",
             "channel": channel,
             "v": view,
+            "tab": request.query_params.get("tab"),
             "show_thread": can_view_replies(access, post, authz.user.id),
             "live_channel": (await authz.access(channel)).can_enter,
         },
@@ -359,22 +360,61 @@ async def edit_form(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLR
         select(func.count()).select_from(MentionAck).where(MentionAck.post_id == post.id)
     )
     approval = await session.scalar(select(Approval).where(Approval.post_id == post.id))
+    channel = await session.get(Channel, post.channel_id)
+    document = channel is not None and is_document(post, channel)
     return fragment(
-        "partials/post_edit.html", post=post, has_acks=bool(has_acks), approval=approval
+        "partials/post_edit.html",
+        post=post,
+        has_acks=bool(has_acks),
+        approval=approval,
+        document=document,
+        files=await current_files(session, post.id) if document else [],
     )
 
 
-@router.post("/posts/{post_id}/edit", response_class=HTMLResponse)
+async def current_files(session: AsyncSession, post_id: int) -> list[Attachment]:
+    return list(
+        await session.scalars(
+            select(Attachment)
+            .where(
+                Attachment.post_id == post_id,
+                Attachment.deleted_at.is_(None),
+                Attachment.removed_version.is_(None),
+            )
+            .order_by(Attachment.id)
+        )
+    )
+
+
+@router.post(
+    "/posts/{post_id}/edit",
+    response_class=HTMLResponse,
+    dependencies=[Depends(check_upload_size)],
+)
 async def update_post(
     post_id: int,
     session: SessionDep,
     authz: AuthzDep,
-    body: Body,
+    body: Body = "",
     reconfirm: Annotated[bool, Form()] = False,
     title: Annotated[str, Form(max_length=200)] = "",
+    files: Files = None,
+    # 폼 칸 이름이 remove면 form.remove()를 가려 htmx가 폼을 바꾸지 못한다.
+    drop_file: Annotated[list[int] | None, Form()] = None,
 ) -> HTMLResponse:
     post, parent, channel, access = await editable_view(session, authz, post_id, lock=True)
-    if not body.strip():
+    # 문서만 새 버전을 올리면서 파일을 빼거나 더할 수 있다. 다른 글은 첨부를 그대로 둔다.
+    document = is_document(post, channel)
+    uploads = [file for file in files or [] if file.filename] if document else []
+    attached = await current_files(session, post.id) if document else []
+    dropping = [file for file in attached if file.id in set(drop_file or [])]
+    keeping = len(attached) - len(dropping)
+    if keeping + len(uploads) > get_settings().max_files_per_post:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"첨부는 {get_settings().max_files_per_post}개까지 가능합니다.",
+        )
+    if not body.strip() and not (document and keeping + len(uploads)):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "내용을 입력해 주세요.")
     if title.strip():
         approval = await session.scalar(select(Approval).where(Approval.post_id == post.id))
@@ -382,7 +422,7 @@ async def update_post(
             approval.title = title.strip()
     # 문서는 제목도 버전에 들어간다. 제목만 바꿔도 이전 버전을 남긴다.
     new_title = title.strip() if post.title is not None and title.strip() else post.title
-    if body != post.body_md or new_title != post.title:
+    if body != post.body_md or new_title != post.title or dropping or uploads:
         version = await session.scalar(
             select(func.coalesce(func.max(PostRevision.version), 0)).where(
                 PostRevision.post_id == post.id
@@ -397,6 +437,12 @@ async def update_post(
                 edited_by=authz.user.id,
             )
         )
+        # 고친 뒤의 내용이 버전 version + 2가 된다. 이전 버전 화면이 그때의 파일을 보여 준다.
+        current = (version or 0) + 2
+        for file in dropping:
+            file.removed_version = current
+        for file in await store_attachments(session, post, uploads):
+            file.added_version = current
         post.body_md = body
         post.title = new_title
         post.edited_at = datetime.now(UTC)

@@ -1,6 +1,19 @@
-<form id="post-{{ post.id }}" class="card stack" hx-post="/posts/{{ post.id }}/edit" hx-target="this" hx-swap="outerHTML">
+<form id="post-{{ post.id }}" class="card stack" hx-post="/posts/{{ post.id }}/edit" hx-target="this" hx-swap="outerHTML"{% if document %} hx-encoding="multipart/form-data"{% endif %}>
   {% if approval %}<input name="title" value="{{ approval.title }}" required maxlength="200" aria-label="제목">{% elif post.title is not none %}<input name="title" value="{{ post.title }}" required maxlength="200" aria-label="제목">{% endif %}
-  <textarea name="body" rows="4" maxlength="50000" required data-mentions="/channels/{{ post.channel_id }}/mention-candidates">{{ post.body_md }}</textarea>
+  <textarea name="body" rows="{{ 10 if document else 4 }}" maxlength="50000"{% if not document %} required{% endif %} data-mentions="/channels/{{ post.channel_id }}/mention-candidates">{{ post.body_md }}</textarea>
+  {% if document %}
+  {# 문서는 고치면 새 버전이 된다. 뺀 파일도 이전 버전에서 받을 수 있다. #}
+  <fieldset class="doc-files">
+    <legend>파일</legend>
+    {% for file in files %}
+    <label class="check"><input type="checkbox" name="drop_file" value="{{ file.id }}"> {{ file.file_name }} <span class="muted">{{ file.size|filesize }} · 새 버전에서 빼기</span></label>
+    {% else %}
+    <p class="muted">붙은 파일이 없습니다.</p>
+    {% endfor %}
+    <div>{% include "partials/file_picker.html" %}</div>
+    <p class="muted">고친 파일을 같은 이름으로 다시 올리려면 기존 파일을 빼고 새 파일을 붙여 주세요. 저장하면 새 버전이 되고, 이전 버전의 파일은 버전 탭에서 받을 수 있습니다.</p>
+  </fieldset>
+  {% endif %}
   {% if has_acks %}<label class="check"><input type="checkbox" name="reconfirm" value="true"> 확인한 사람에게 재확인 요청</label>{% endif %}
   <div class="composer-actions">
     <button type="button" hx-get="/posts/{{ post.id }}/card">취소</button>
