@@ -441,7 +441,7 @@ button.danger { background: var(--danger); color: #fff; }
 .rail-dot[hidden] { display: none; }
 
 /* 업무 채널: 명령어 입력, 메시지 카드, 업무 화면 팝업(iframe) */
-.menu-icon.work, .menu-icon.flow { background: var(--accent-soft); color: var(--accent-soft-text); }
+.menu-icon.work, .menu-icon.flow, .menu-icon.task { background: var(--accent-soft); color: var(--accent-soft-text); }
 .work-composer .work-input { position: relative; }
 .work-composer input[name=command] { background: none; padding: 10px; width: 100%; }
 .work-composer .composer-actions { justify-content: space-between; }
