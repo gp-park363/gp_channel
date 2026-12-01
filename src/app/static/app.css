@@ -564,10 +564,25 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .task-node.is-canceled .list-link { text-decoration: line-through; }
 .task-node-actions { gap: 6px; }
 .task-node-actions button { font-size: 13px; min-height: 32px; padding: 0 10px; }
-/* 할 일 목록: 하위 할 일 들여쓰기와 바로 더하기 */
-.task-tree-list .task-row.level-2 { border-left: 2px solid var(--fill); margin-left: 22px; padding-left: 12px; }
-.task-tree-list .task-row.level-3 { border-left: 2px solid var(--fill); margin-left: 44px; padding-left: 12px; }
+/* 할 일 목록: 하위 할 일은 파일 탐색기처럼 화살표로 접고 편다. 하위가 없는 행도 화살표 자리를 비워 제목 줄을 맞춘다. */
+.task-tree-list .task-row.level-2 { margin-left: 22px; }
+.task-tree-list .task-row.level-3 { margin-left: 44px; }
+.tree-toggle { display: none; }
+.task-tree-list .tree-toggle { align-items: center; background: none; border-radius: 4px; color: var(--text-3); display: inline-flex; flex: none; height: 22px; justify-content: center; margin-right: -4px; min-height: 0; padding: 0; visibility: hidden; width: 22px; }
+.task-tree-list .task-row.has-children .tree-toggle { visibility: visible; }
+.task-tree-list .tree-toggle:hover { background: var(--fill); color: var(--text); }
+.tree-toggle::before { content: "▾"; font-size: 15px; line-height: 1; }
+.tree-toggle[aria-expanded="false"]::before { content: "▸"; }
+#task-list > li[hidden] { display: none; }
 .task-tree-list .task-path { display: none; }
+/* 할 일 목록은 할 일 하나(최상위와 그 하위 전체)가 한 덩어리로 보이게 덩어리 사이에만 진한 가로줄을 긋는다.
+   덩어리 안의 하위 행에는 줄을 긋지 않는다. 들여쓰지 않는 사람 탭은 행마다 긋는다. */
+#task-list > li + li { box-shadow: 0 -1px 0 var(--fill-strong); }
+#task-list.task-tree-list > li + li { box-shadow: none; }
+#task-list.task-tree-list > li.level-1:not(:first-child) { box-shadow: 0 -1px 0 var(--fill-strong); }
+.task-tree-list > li.level-2, .task-tree-list > li.level-3 { padding-bottom: 6px; padding-top: 6px; }
+/* 마지막 덩어리 아래에도 줄을 긋는다. 하위 행이 마지막이어도 들여쓰지 않고 끝까지 긋는다. */
+#task-list:has(> li)::after { border-top: 1px solid var(--fill-strong); content: ""; }
 /* 할 일·일정 채널: 일정 */
 .event-period { color: var(--accent-soft-text); font-size: 13px; font-weight: 700; }
 .event-row.is-canceled .list-link { text-decoration: line-through; }
@@ -625,7 +640,10 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 @media (max-width: 720px) {
   .task-board { grid-template-columns: 1fr; overflow-x: visible; scroll-snap-type: none; }
   .board-column { min-height: 0; }
-  #task-box > .task-board, #task-box > #task-list, #task-box > .calendar { flex: none; }
+  /* 모바일도 아래 단추 줄까지 채운다. 보드는 마지막 칸이, 주간 일정은 마지막 날이 남은 높이를 받는다. */
+  #task-box > .task-board { grid-template-rows: auto auto auto 1fr; }
+  #task-box > .calendar > .calendar-week { display: flex; flex: 1 0 auto; flex-direction: column; }
+  .calendar-week .calendar-agenda-day:last-of-type { flex: 1 0 auto; }
   .board-column + .board-column { border-left: 0; border-top: 1px solid var(--fill-strong); }
   .calendar-grid { display: none; }
   .calendar-week { display: block; }

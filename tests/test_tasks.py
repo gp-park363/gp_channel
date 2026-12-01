@@ -617,7 +617,9 @@ def test_channel_list_indents_subtasks_under_their_parent():
     order = [text.index(f'id="task-row-{one}"') for one in (top, middle, leaf, other)]
     assert order == sorted(order)
     assert f'id="task-row-{middle}" class="flow-row task-row level-2"' in text
-    assert f'id="task-row-{leaf}" class="flow-row task-row level-3"' in text
+    assert f'id="task-row-{leaf}" class="flow-row task-row level-3" data-level="3"' in text
+    # 하위는 화살표로 접고 편다. 접힌 상태는 브라우저가 기억한다.
+    assert "data-tree-toggle" in text
     # 사람 탭은 들여쓰지 않고 상위 경로를 단다.
     mine = browser(kim).get(f"/channels/{channel.id}/tasks?tab=mine").text
     assert "task-tree-list" not in mine and "보도자료 › 법무 검토" in mine

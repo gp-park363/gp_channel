@@ -1301,6 +1301,70 @@
     });
   }
 
+  // 할 일 목록의 하위 접기. 하위는 트리 순서로 부모 바로 아래에 이어 나오므로 단계(data-level)만 보고 숨긴다.
+  // 접어 둔 할 일은 브라우저에 기억한다. 처음에는 모두 펼친다.
+  const COLLAPSED_KEY = "baro.taskCollapsed";
+
+  function collapsedIds() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]").map(String));
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveCollapsed(ids) {
+    try {
+      // 오래 쌓이지 않게 최근 500개만 둔다.
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids].slice(-500)));
+    } catch {
+      // 저장하지 못하면 이번 화면에서만 접힌다.
+    }
+  }
+
+  function applyTree() {
+    const list = document.querySelector("#task-list.task-tree-list");
+    if (!list) return;
+    const collapsed = collapsedIds();
+    const rows = [...list.children];
+    let hideBelow = Infinity;
+    let previousHidden = false;
+    rows.forEach((item, index) => {
+      if (!item.matches(".task-row")) {
+        // 펼친 상세 칸은 바로 위 행을 따른다.
+        item.hidden = previousHidden;
+        return;
+      }
+      const level = Number(item.dataset.level || 1);
+      if (level <= hideBelow) hideBelow = Infinity;
+      item.hidden = level > hideBelow;
+      previousHidden = item.hidden;
+      const next = rows.slice(index + 1).find((one) => one.matches(".task-row"));
+      const hasChildren = Boolean(next && Number(next.dataset.level || 1) > level);
+      item.classList.toggle("has-children", hasChildren);
+      const id = item.id.replace("task-row-", "");
+      const open = !(hasChildren && collapsed.has(id));
+      const toggle = item.querySelector("[data-tree-toggle]");
+      if (toggle) {
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute("aria-label", open ? "하위 할 일 접기" : "하위 할 일 펴기");
+      }
+      if (!item.hidden && !open) hideBelow = level;
+    });
+  }
+
+  function toggleTree(row) {
+    const id = row.id.replace("task-row-", "");
+    const ids = collapsedIds();
+    if (ids.has(id)) ids.delete(id);
+    else ids.add(id);
+    saveCollapsed(ids);
+    applyTree();
+  }
+
+  document.addEventListener("DOMContentLoaded", applyTree);
+  document.body.addEventListener("htmx:load", () => applyTree());
+
   // 목록에서 할 일을 고르면 할 일 화면으로 가거나(page, 기본) 행 아래에 펼친다(inline).
   const OPEN_MODE_KEY = "baro.taskOpenMode";
 
@@ -1397,6 +1461,8 @@
     }
     if (event.target.closest(".js-close-task-modal")) { closeTaskModal(false); return; }
     if (event.target.closest(".js-close-detail")) { closeDetails(); closeThread(); return; }
+    const treeToggle = event.target.closest("[data-tree-toggle]");
+    if (treeToggle) { toggleTree(treeToggle.closest(".task-row")); return; }
     const mode = event.target.closest("[data-open-mode]");
     if (mode) { setOpenMode(mode.dataset.openMode); return; }
     const item = event.target.closest("#task-box a[data-task-detail]");

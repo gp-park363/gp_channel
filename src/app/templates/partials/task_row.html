@@ -1,7 +1,9 @@
-{# 한 줄: 제목·상태·하위 진행은 왼쪽, 책임자·담당자·날짜는 오른쪽 끝. 하위 할 일은 할 일 화면에서 더한다. #}
-<li id="task-row-{{ row.post_id }}" class="flow-row task-row level-{{ row.level }}" sse-swap="row-{{ row.post_id }}" hx-swap="outerHTML" hx-target="this">
+{# 한 줄: 제목·상태·하위 진행은 왼쪽, 책임자·담당자·날짜는 오른쪽 끝. 하위 할 일은 할 일 화면에서 더한다.
+   들여쓴 목록에서는 하위가 있는 행의 화살표로 하위를 접고 편다(app.js). #}
+<li id="task-row-{{ row.post_id }}" class="flow-row task-row level-{{ row.level }}" data-level="{{ row.level }}" sse-swap="row-{{ row.post_id }}" hx-swap="outerHTML" hx-target="this">
   {% if row.path %}<p class="muted task-path">{{ row.path|join(" › ") }}</p>{% endif %}
   <div class="flow-row-main task-row-line">
+    <button type="button" class="tree-toggle" data-tree-toggle aria-expanded="true" aria-label="하위 할 일 접기"></button>
     <a class="list-link" href="/tasks/{{ row.post_id }}" data-task-detail="{{ row.post_id }}">{{ row.title }}</a>
     <span class="tag{% if row.status in ('doing', 'review') %} blue{% endif %}">{{ row.status_label }}</span>
     {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
