@@ -10,6 +10,8 @@ from app.core.markdown import plain_summary
 from app.models import Approval, Channel, Post, User, WorkspaceGroup
 from app.services.mail import find_mail_channel, search_condition
 from app.services.permissions import Authorizer
+from app.services.suggest import find_suggest_channel
+from app.services.suggest import search_condition as suggest_search
 
 RESULT_LIMIT = 50
 SNIPPET = 80
@@ -59,7 +61,12 @@ async def search_posts(
     parent = aliased(Post)
     # 메일은 채널 권한이 아니라 메일마다 참여자로 판정한다. 범위를 좁히지 않은 검색에만 넣는다.
     mail = await find_mail_channel(session) if group_id is None and channel_id is None else None
-    if not (read or write_only or mail):
+    # 건의도 같다. 건의마다 참여자와 건의 관리자만 찾는다(suggest_channel.md).
+    suggest = (
+        await find_suggest_channel(session) if group_id is None and channel_id is None else None
+    )
+    manager = await authz.is_suggest_manager() if suggest else False
+    if not (read or write_only or mail or suggest):
         return []
 
     approval = aliased(Approval)
@@ -87,6 +94,9 @@ async def search_posts(
                 and_(Post.parent_post_id.is_(None), root_visible),
                 and_(Post.parent_post_id.is_not(None), reply_visible),
                 and_(Post.channel_id == mail.id, search_condition(me, parent)) if mail else false(),
+                and_(Post.channel_id == suggest.id, suggest_search(me, manager, parent))
+                if suggest
+                else false(),
             ),
             or_(
                 Post.body_md.icontains(query, autoescape=True),
@@ -104,6 +114,8 @@ async def search_posts(
         page = f"/approvals/{root}" if approval_title else f"/posts/{root}"
         if channel_type == "mail":
             page = f"/mail/{root}"
+        if channel_type == "suggest":
+            page = f"/suggest/{root}"
         results.append(
             SearchResult(
                 href=page if parent_id is None else f"{page}#post-{post.id}",

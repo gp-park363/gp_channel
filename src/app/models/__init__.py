@@ -40,6 +40,14 @@ from app.models.space import (
     PermissionGrant,
     WorkspaceGroup,
 )
+from app.models.suggest import (
+    SUGGEST_RESULTS,
+    SUGGEST_STATUSES,
+    Suggestion,
+    SuggestionMember,
+    SuggestionRead,
+    SuggestManager,
+)
 from app.models.task import (
     EVENT_RESPONSES,
     TASK_STATUSES,
@@ -96,6 +104,12 @@ __all__ = [
     "PostRevision",
     "Reaction",
     "SYSTEM_CHANNEL_TYPES",
+    "SUGGEST_RESULTS",
+    "SUGGEST_STATUSES",
+    "SuggestManager",
+    "Suggestion",
+    "SuggestionMember",
+    "SuggestionRead",
     "EVENT_RESPONSES",
     "EventAttendee",
     "ScheduleEvent",

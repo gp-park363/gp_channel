@@ -368,6 +368,9 @@ def test_count_stream_sends_on_connect_and_on_change(space) -> None:
         # 안 읽은 메일 수도 처음에 한 번 보낸다(mail_channel.md 9절).
         assert await anext(stream) == "event: mail\ndata: 0\n\n"
         assert await anext(stream) == "event: mail-activity\ndata: 0\n\n"
+        # 안 읽은 건의 수와 건의 변화 표시도 처음에 한 번 보낸다(suggest_channel.md).
+        assert await anext(stream) == "event: suggest\ndata: 0\n\n"
+        assert (await anext(stream)).startswith("event: suggest-activity\n")
         waiting = asyncio.create_task(anext(stream))
         await asyncio.sleep(0)
         async with SessionLocal() as session:

@@ -1,0 +1,25 @@
+{% extends "page.html" %}
+{% from "partials/flow_fields.html" import people_picker %}
+{% block title %}건의 관리자 · 바로채널{% endblock %}
+{% block content %}
+<h1>건의 관리자</h1>
+<p class="muted">건의 관리자는 모든 시스템 건의를 보고 답하며 처리 상태를 바꿉니다. 시스템 관리자는 따로 지정하지 않아도 건의 관리자입니다.</p>
+<section class="section stack">
+  <h2>지정된 사람 <span class="muted">{{ managers|length }}</span></h2>
+  <ul class="list">
+    {% for person in managers %}
+    <li class="row">
+      <span><strong>{{ person.name }}</strong> <small class="muted">{{ person.department or person.email }}</small></span>
+      <span class="spacer"></span>
+      <button class="link danger" hx-post="/admin/suggest-managers/{{ person.user_id }}/delete" hx-confirm="{{ person.name }}님을 건의 관리자에서 뺄까요?">빼기</button>
+    </li>
+    {% else %}
+    <li class="muted">지정된 사람이 없습니다.</li>
+    {% endfor %}
+  </ul>
+  <form class="stack" hx-post="/admin/suggest-managers">
+    {{ people_picker("people", "/admin/suggest-managers/people", [], max=50, placeholder="이름, 이메일, 소속으로 찾기") }}
+    <div class="row"><button class="primary">지정</button></div>
+  </form>
+</section>
+{% endblock %}

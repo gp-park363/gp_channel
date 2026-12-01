@@ -24,6 +24,7 @@ from app.core.deps import AuthzDep, current_user
 from app.core.markdown import render_markdown
 from app.core.templating import fragment, templates
 from app.models import (
+    SYSTEM_CHANNEL_TYPES,
     Approval,
     Attachment,
     Channel,
@@ -76,9 +77,13 @@ def not_found() -> HTTPException:
 
 
 def reject_mail(channel: Channel) -> None:
-    """메일은 메일 화면에서만 회신한다. 보낸 뒤 고치거나 지우거나 반응할 수 없다."""
-    if channel.type == "mail":
-        raise HTTPException(status.HTTP_409_CONFLICT, "메일은 메일 화면에서 다룹니다.")
+    """메일과 건의는 전용 화면에서만 답하고 고친다.
+
+    일반 글 경로의 쓰레드, 수정, 삭제, 반응은 막는다.
+    """
+    label = SYSTEM_CHANNEL_TYPES.get(channel.type)
+    if label is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{label} 화면에서 다룹니다.")
 
 
 async def channel_access(
@@ -315,6 +320,8 @@ async def post_page(
         return RedirectResponse(f"/tasks/{post.id}", status.HTTP_303_SEE_OTHER)
     if channel.type == "mail":
         return RedirectResponse(f"/mail/{post.id}", status.HTTP_303_SEE_OTHER)
+    if channel.type == "suggest":
+        return RedirectResponse(f"/suggest/{post.id}", status.HTTP_303_SEE_OTHER)
     (view,) = await build_views(session, [post], authz, channel, access)
     return templates.TemplateResponse(
         request,
@@ -674,7 +681,7 @@ async def toggle_reaction(
 @router.post("/posts/{post_id}/pin", response_class=HTMLResponse)
 async def toggle_pin(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
     post, parent, channel, access = await post_context(session, authz, post_id)
-    unpinnable = channel.type in ("approval", "flow", "task", "mail")
+    unpinnable = channel.type in ("approval", "flow", "task", *SYSTEM_CHANNEL_TYPES)
     if parent is not None or unpinnable or post.deleted_at is not None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "고정할 수 없는 글입니다.")
     if not await authz.is_manager(channel):

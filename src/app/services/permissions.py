@@ -3,17 +3,19 @@
 순서: 승인자 자동 부여 > 사용자 설정(채널, 그룹) > 소속 설정(상위 소속까지) > 기본 차단.
 워크플로우 채널에 등록된 담당자도 승인자 자리에서 판정하되 쓰기는 주지 않는다.
 메일 채널은 이 순서를 쓰지 않는다. 채널 권한은 아무에게도 없고, 메일마다 참여자만 읽는다.
+건의 채널도 같다. 건의마다 참여자와 건의 관리자만 읽는다(suggest_channel.md).
 """
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models import (
     CHANNEL_TYPES,
+    SYSTEM_CHANNEL_TYPES,
     Approval,
     ApprovalLineTemplate,
     ApprovalReference,
@@ -31,9 +33,13 @@ from app.models import (
     MailReplyTarget,
     PermissionGrant,
     Post,
+    Suggestion,
+    SuggestionMember,
+    SuggestManager,
     User,
     UserDepartment,
 )
+from app.services.admin import is_admin_email
 
 PERMISSIONS = ("read", "write", "reply_read", "reply_write")
 Layer = Mapping[str, str | None]
@@ -66,6 +72,15 @@ def is_closed(channel: Channel) -> bool:
 
 def is_mail(channel: Channel) -> bool:
     return channel.type == "mail"
+
+
+def is_suggest(channel: Channel) -> bool:
+    return channel.type == "suggest"
+
+
+def is_system_channel(channel: Channel) -> bool:
+    """메일, 건의처럼 채널 권한을 쓰지 않고 글마다 볼 사람을 정하는 채널."""
+    return channel.type in SYSTEM_CHANNEL_TYPES
 
 
 def available_types() -> dict[str, str]:
@@ -201,6 +216,8 @@ async def document_users(session: AsyncSession, channel: Channel, root_post_id: 
         return set()
     if is_mail(channel):
         return await mail_participants(session, root_post_id)
+    if is_suggest(channel):
+        return await suggest_viewers(session, root_post_id)
     rows = await session.execute(
         _document_posts_query(lambda people: people.c.post_id == root_post_id)
     )
@@ -212,7 +229,7 @@ async def access_for_users(
 ) -> dict[int, ChannelAccess]:
     """여러 사람을 한 번에 판정한다. @소속이 수백 명으로 펼쳐져도 쿼리 수가 늘지 않는다."""
     ids = set(user_ids)
-    if not ids or is_closed(channel) or is_mail(channel):
+    if not ids or is_closed(channel) or is_system_channel(channel):
         return dict.fromkeys(ids, NO_ACCESS)
     parents = dict((await session.execute(select(Department.id, Department.parent_id))).all())
     memberships = await session.execute(
@@ -307,6 +324,29 @@ def can_see_mail_reply(targets: set[int] | None, reply: Post, user_id: int) -> b
     return not targets or reply.author_id == user_id or user_id in targets
 
 
+async def suggest_managers(session: AsyncSession) -> set[int]:
+    """지정된 건의 관리자와 시스템 관리자. 활성 사용자만이다."""
+    admin_email = get_settings().admin_email
+    rows = await session.scalars(
+        select(User.id).where(
+            User.status == "active",
+            or_(
+                User.id.in_(select(SuggestManager.user_id)),
+                func.lower(User.email) == admin_email if admin_email else false(),
+            ),
+        )
+    )
+    return set(rows)
+
+
+async def suggest_viewers(session: AsyncSession, root_post_id: int) -> set[int]:
+    """건의를 볼 수 있는 사람: 참여자와 건의 관리자."""
+    members = await session.scalars(
+        select(SuggestionMember.user_id).where(SuggestionMember.post_id == root_post_id)
+    )
+    return set(members) | await suggest_managers(session)
+
+
 MAIL_PARTICIPANT = ChannelAccess(read=True, write=False, reply_read=True, reply_write=True)
 
 
@@ -325,6 +365,8 @@ class Authorizer:
         self._document_posts: set[int] = set()
         # 메일 번호 → 내 역할. 메일은 많을 수 있어 처음부터 다 읽지 않고 볼 때마다 찾는다.
         self._mail_roles: dict[int, str | None] = {}
+        self._suggest_manager: bool | None = None
+        self._suggest_roles: dict[int, str | None] = {}
 
     async def _load(self) -> None:
         if self._loaded:
@@ -394,7 +436,7 @@ class Authorizer:
         return channel.id in self._approver_channels
 
     async def access(self, channel: Channel) -> ChannelAccess:
-        if is_closed(channel) or is_mail(channel):
+        if is_closed(channel) or is_system_channel(channel):
             return NO_ACCESS
         await self._load()
         return decide_access(
@@ -418,6 +460,8 @@ class Authorizer:
         """
         if is_mail(channel):
             return await self._mail_access(post, parent)
+        if is_suggest(channel):
+            return await self._suggest_access(channel, parent or post)
         access = await self.access(channel)
         root = parent.id if parent else post.id
         if root in self._document_posts and not is_closed(channel):
@@ -443,6 +487,38 @@ class Authorizer:
             if not can_see_mail_reply(targets, post, self.user.id):
                 return NO_ACCESS
         return MAIL_PARTICIPANT
+
+    async def is_suggest_manager(self) -> bool:
+        """건의 관리자. 시스템 관리자이거나 지정된 사람이다."""
+        if self._suggest_manager is None:
+            self._suggest_manager = self.user.status == "active" and (
+                is_admin_email(self.user.email)
+                or await self.session.get(SuggestManager, self.user.id) is not None
+            )
+        return self._suggest_manager
+
+    async def suggest_role(self, root_post_id: int) -> str | None:
+        """건의에서 내 역할(author, added). 참여자가 아니면 None이다."""
+        if root_post_id not in self._suggest_roles:
+            self._suggest_roles[root_post_id] = await self.session.scalar(
+                select(SuggestionMember.role).where(
+                    SuggestionMember.post_id == root_post_id,
+                    SuggestionMember.user_id == self.user.id,
+                )
+            )
+        return self._suggest_roles[root_post_id]
+
+    async def can_view_suggestion(self, root_post_id: int) -> bool:
+        return await self.is_suggest_manager() or await self.suggest_role(root_post_id) is not None
+
+    async def _suggest_access(self, channel: Channel, root: Post) -> ChannelAccess:
+        """쓰레드는 완료 전까지 쓴다. 본문 수정·삭제는 건의 화면이 상태를 보고 따로 판정한다."""
+        if is_closed(channel) or not await self.can_view_suggestion(root.id):
+            return NO_ACCESS
+        status = await self.session.scalar(
+            select(Suggestion.status).where(Suggestion.post_id == root.id)
+        )
+        return ChannelAccess(read=True, write=False, reply_read=True, reply_write=status != "done")
 
     async def managed_group_ids(self) -> set[int]:
         await self._load()

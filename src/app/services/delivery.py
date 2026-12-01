@@ -25,6 +25,8 @@ from app.services.navigation import build_navigation, unread_payload
 from app.services.permissions import Authorizer, can_view_replies
 from app.services.post_views import REMOVED_HTML, build_views, can_view_any, pinned_views
 from app.services.realtime import Event
+from app.services.suggest import activity_marker as suggest_activity_marker
+from app.services.suggest import unread_count as suggest_unread_count
 from app.services.task_inbox import inbox
 from app.services.tasks import task_row
 
@@ -82,6 +84,9 @@ class CountState:
     mail: int = 0
     # 내가 볼 수 있는 메일·회신의 마지막 번호. 바뀌면 열린 메일 화면이 새 회신을 불러온다.
     mail_activity: int = 0
+    # 안 읽은 건의 수와 건의 변화 표시(suggest_channel.md)
+    suggest: int = 0
+    suggest_activity: str = ""
 
 
 async def count_state(user_id: int, version: int | None = None) -> CountState | None:
@@ -93,11 +98,23 @@ async def count_state(user_id: int, version: int | None = None) -> CountState | 
         user = await session.get(User, user_id)
         if signed_out(user, version):
             return None
-        navigation = await build_navigation(Authorizer(session, user))
+        authz = Authorizer(session, user)
+        navigation = await build_navigation(authz)
         mail = await mail_unread_count(session, user_id)
         mail_activity = await mail_activity_marker(session, user_id)
+        manager = await authz.is_suggest_manager()
+        suggest = await suggest_unread_count(session, user_id, manager)
+        suggest_activity = await suggest_activity_marker(session, user_id, manager)
     watched = frozenset(channel.id for item in navigation for channel in item.channels)
-    return CountState(todo, unread_payload(navigation), watched, mail, mail_activity)
+    return CountState(
+        todo,
+        unread_payload(navigation),
+        watched,
+        mail,
+        mail_activity,
+        suggest,
+        suggest_activity,
+    )
 
 
 async def messages_for(event: Event, user_id: int) -> list[Message] | None:

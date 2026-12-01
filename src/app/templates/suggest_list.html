@@ -1,0 +1,46 @@
+{% extends "page.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}시스템 건의 · 바로채널{% endblock %}
+{% block content %}
+{% include "partials/suggest_head.html" %}
+<p class="muted">{% if is_manager %}건의 관리자로서 모든 건의를 봅니다.{% else %}바로채널을 쓰며 불편한 점이나 바라는 점을 남겨 주세요. 내가 올렸거나 함께 보도록 추가된 건의만 보입니다.{% endif %}</p>
+<form class="row mail-filter" method="get" action="/suggest" role="search">
+  {% if is_manager %}
+  <select name="status" aria-label="상태" onchange="this.form.requestSubmit()">
+    {% for key, label in filters.items() %}<option value="{{ key }}"{% if state == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  {% else %}<input type="hidden" name="status" value="{{ state }}">{% endif %}
+  <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="제목, 본문으로 찾기" aria-label="건의 찾기">
+  <button>찾기</button>
+</form>
+<section class="section mail-box">
+  <div class="mail-list-head suggest-list-head" aria-hidden="true"><span>상태</span><span>제목</span><span>올린 사람</span><span>최근 활동</span></div>
+  <ul class="list mail-list" id="suggest-list">
+    {% for row in rows %}
+    <li class="mail-row{% if row.unread %} unread{% endif %}" id="suggest-row-{{ row.post.id }}">
+      <a class="mail-link suggest-link" href="/suggest/{{ row.post.id }}">
+        <span><span class="tag suggest-{{ row.suggestion.status }}">{{ statuses[row.suggestion.status] }}</span>{% if row.suggestion.result %} <small class="muted">{{ results[row.suggestion.result] }}</small>{% endif %}</span>
+        <span class="mail-title">
+          {% if row.unread %}<i class="mail-dot" aria-hidden="true"></i><span class="sr-only">안 읽음</span>{% endif %}
+          <span class="mail-subject">{{ row.post.title }}</span>
+          {% if row.has_files %}<span class="mail-file" title="첨부 있음">{{ icon("file") }}<span class="sr-only">첨부 있음</span></span>{% endif %}
+          <span class="muted">{% if row.reply_count %}답글 {{ row.reply_count }}{% endif %}</span>
+        </span>
+        <span class="mail-who">{{ row.author_name }}</span>
+        <time class="muted">{{ row.last_activity_at|time }}</time>
+      </a>
+    </li>
+    {% else %}
+    <li class="muted mail-empty">{% if q %}찾은 건의가 없습니다.{% elif is_manager %}해당하는 건의가 없습니다.{% else %}아직 올린 건의가 없습니다.{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if page_no > 1 or has_more %}
+  <div class="row pager">
+    {% set base = '/suggest?status=' ~ state ~ '&q=' ~ (q|urlencode) %}
+    {% if page_no > 1 %}<a class="button" href="{{ base }}&page={{ page_no - 1 }}">이전</a>{% endif %}
+    <span class="spacer"></span>
+    {% if has_more %}<a class="button" href="{{ base }}&page={{ page_no + 1 }}">다음</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

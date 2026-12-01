@@ -9,6 +9,8 @@ from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
+    SUGGEST_RESULTS,
+    SUGGEST_STATUSES,
     Approval,
     AuditLog,
     Channel,
@@ -83,6 +85,11 @@ ACTION_LABELS = {
     "permission.change": "권한 변경",
     "post.delete": "글 삭제",
     "mail.recall": "메일 발송 취소",
+    "suggest.status": "건의 상태 변경",
+    "suggest.member_add": "건의 인원 추가",
+    "suggest.member_remove": "건의 인원 빼기",
+    "suggest.manager_add": "건의 관리자 지정",
+    "suggest.manager_remove": "건의 관리자 해제",
     "system.seed": "샘플 데이터 생성",
     "user.create": "사용자 등록",
     "user.update": "사용자 변경",
@@ -187,6 +194,7 @@ FIELDS: dict[str, tuple[str, str | None]] = {
     "approval_id": ("결재", "approval"),
     "before": ("변경 전", None),
     "after": ("변경 후", None),
+    "result": ("완료 결과", None),
 }
 
 VALUE_LABELS = {
@@ -211,6 +219,8 @@ VALUE_LABELS = {
     "canceled": "취소",
     "finish": "마무리",
     "continue": "다음 단계로",
+    **{key: label for key, label in SUGGEST_STATUSES.items() if key != "done"},
+    **SUGGEST_RESULTS,
     **REVIEW_LABELS,
 }
 

@@ -25,8 +25,9 @@ CHANNEL_TYPES = {
     "flow": "워크플로우",
     "task": "할 일·일정",
 }
-# 사람이 만들지 않는 채널. 메일은 시스템 그룹에 하나만 두고 메일 화면으로만 쓴다(mail_channel.md).
-SYSTEM_CHANNEL_TYPES = {"mail": "메일"}
+# 사람이 만들지 않는 채널. 시스템 그룹에 하나씩만 두고 전용 화면으로만 쓴다
+# (mail_channel.md, suggest_channel.md).
+SYSTEM_CHANNEL_TYPES = {"mail": "메일", "suggest": "건의"}
 
 
 class WorkspaceGroup(Base):
@@ -36,7 +37,7 @@ class WorkspaceGroup(Base):
     name: Mapped[str] = mapped_column(String(100))
     created_by: Mapped[int] = mapped_column(ForeignKey("user.id"))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # 메일처럼 시스템이 만든 그룹. 그룹 관리, 가져오기, 채널 목록에 나오지 않는다.
+    # 메일, 건의처럼 시스템이 만든 그룹. 그룹 관리, 가져오기, 채널 목록에 나오지 않는다.
     is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
@@ -53,7 +54,8 @@ class Channel(Base):
     __tablename__ = "channel"
     __table_args__ = (
         CheckConstraint(
-            "type IN ('talk', 'vote', 'doc', 'approval', 'work', 'flow', 'task', 'mail')",
+            "type IN ('talk', 'vote', 'doc', 'approval', 'work', 'flow', 'task', 'mail',"
+            " 'suggest')",
             name="type",
         ),
         CheckConstraint("pin_limit >= 0", name="pin_limit"),

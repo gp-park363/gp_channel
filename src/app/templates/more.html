@@ -15,6 +15,7 @@
   <header class="menu-head"><h2>시스템 관리</h2></header>
   <a class="menu-row" href="/admin/org"><span class="menu-icon">{{ icon("people") }}</span><span class="menu-text"><strong>조직 관리</strong><small>소속과 사용자</small></span>{{ icon("chevron") }}</a>
   <a class="menu-row" href="/admin/groups"><span class="menu-icon">{{ icon("groups") }}</span><span class="menu-text"><strong>그룹 관리</strong><small>그룹 생성과 그룹 관리자 지정</small></span>{{ icon("chevron") }}</a>
+  <a class="menu-row" href="/admin/suggest-managers"><span class="menu-icon">{{ icon("suggest") }}</span><span class="menu-text"><strong>건의 관리자</strong><small>시스템 건의를 처리할 사람 지정</small></span>{{ icon("chevron") }}</a>
   <a class="menu-row" href="/admin/audit"><span class="menu-icon">{{ icon("lock") }}</span><span class="menu-text"><strong>감사 로그</strong><small>권한 변경과 결재 이력</small></span>{{ icon("chevron") }}</a>
 </section>
 {% endif %}
@@ -24,6 +25,10 @@
   <a class="menu-row" href="/groups"><span class="menu-icon">{{ icon("settings") }}</span><span class="menu-text"><strong>내가 관리하는 그룹</strong><small>채널 생성과 권한 설정</small></span>{{ icon("chevron") }}</a>
 </section>
 {% endif %}
+<section class="section menu">
+  <header class="menu-head"><h2>바로채널</h2></header>
+  <a class="menu-row" href="/suggest"><span class="menu-icon">{{ icon("suggest") }}</span><span class="menu-text"><strong>시스템 건의</strong><small>불편한 점, 바라는 점 남기기</small></span><b class="menu-count js-suggest-count" hidden></b>{{ icon("chevron") }}</a>
+</section>
 <section class="section menu">
   <header class="menu-head"><h2>내 계정</h2></header>
   {% if not is_system_admin(user) %}

@@ -1,0 +1,64 @@
+{% extends "page.html" %}
+{% from "partials/flow_fields.html" import people_picker %}
+{% block title %}{{ post.title }} · 시스템 건의 · 바로채널{% endblock %}
+{% block main %}
+<main class="page-scroll"><div class="page">
+{% include "partials/suggest_head.html" %}
+<article class="section mail-view" data-suggest-view>
+  <header class="stack mail-header">
+    {# 답글 수는 목록과 같이 제목 옆에 둔다. 누르면 쓰레드 창을 연다(좁은 화면은 자동으로 열지 않으므로). #}
+    <h2 class="mail-view-title"><span class="tag suggest-{{ suggestion.status }}">{{ statuses[suggestion.status] }}</span> {{ post.title }} <a class="muted suggest-replies" href="#reply" hx-get="/suggest/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">답글 {{ reply_count }}</a></h2>
+    <dl class="mail-people">
+      <dt>올린 사람</dt><dd>{{ author_name }}</dd>
+      <dt>올린 시각</dt><dd><time>{{ post.created_at|time }}</time>{% if post.edited_at %} <small class="muted">(고침 {{ post.edited_at|time }})</small>{% endif %}</dd>
+      {% set added = members|selectattr("role", "equalto", "added")|list %}
+      {% if added %}<dt>함께 보는 사람</dt><dd>{% for person in added %}<span class="mail-person" title="{{ person.department }}">{{ person.name }}{% if is_manager %} <button class="link danger" hx-post="/suggest/{{ post.id }}/members/{{ person.user_id }}/delete" hx-confirm="{{ person.name }}님을 이 건의에서 뺄까요? 더 이상 이 건의를 볼 수 없습니다." aria-label="{{ person.name }} 빼기">빼기</button>{% endif %}</span>{% endfor %}</dd>{% endif %}
+      {% if suggestion.result %}<dt>완료 결과</dt><dd>{{ results[suggestion.result] }}{% if suggestion.result_note %} · {{ suggestion.result_note }}{% endif %}</dd>{% endif %}
+    </dl>
+  </header>
+  <div class="body markdown">{{ body_html|safe }}</div>
+  {% with v = {"attachments": attachments} %}{% include "partials/attachment_list.html" %}{% endwith %}
+  {% if can_edit or can_delete %}
+  <div class="row mail-actions">
+    <span class="spacer"></span>
+    {% if can_edit %}<a class="button" href="/suggest/{{ post.id }}/edit">고치기</a>{% endif %}
+    {% if can_delete %}<button class="danger" hx-post="/suggest/{{ post.id }}/delete" hx-confirm="이 건의를 지울까요?">지우기</button>{% endif %}
+  </div>
+  {% endif %}
+</article>
+{% if is_manager %}
+<section class="section stack suggest-manage" aria-labelledby="manage-title">
+  <h2 id="manage-title">처리 <small class="muted">건의 관리자에게만 보입니다</small></h2>
+  <div class="row">
+    {% if next_status %}<button class="primary" hx-post="/suggest/{{ post.id }}/status" hx-vals='{"action": "advance", "expected": "{{ suggestion.status }}"}'>{{ statuses[next_status] }}</button>{% endif %}
+    {% if previous_status %}<button hx-post="/suggest/{{ post.id }}/status" hx-vals='{"action": "revert", "expected": "{{ suggestion.status }}"}' hx-confirm="'{{ statuses[previous_status] }}' 상태로 되돌릴까요?{% if suggestion.status == 'done' %} 완료 결과가 지워지고 대화가 다시 열립니다.{% endif %}">{{ statuses[previous_status] }}으로 되돌리기</button>{% endif %}
+  </div>
+  {% if suggestion.status != "done" %}
+  <details class="suggest-complete">
+    <summary class="button">완료…</summary>
+    <form class="stack" hx-post="/suggest/{{ post.id }}/status">
+      <input type="hidden" name="action" value="complete">
+      <input type="hidden" name="expected" value="{{ suggestion.status }}">
+      <fieldset class="flow-options"><legend>완료 결과 <b class="required">필수</b></legend>
+        {% for key, label in results.items() %}
+        {% set allowed = suggestion.status != "registered" or key in registered_results %}
+        <label class="check"><input type="radio" name="result" value="{{ key }}" required{% if not allowed %} disabled{% endif %}> {{ label }}{% if key == "other" %} <small class="muted">내용 필수</small>{% endif %}</label>
+        {% endfor %}
+        {% if suggestion.status == "registered" %}<p class="muted">접수 전에는 '중복' 또는 '기타'로만 완료할 수 있습니다.</p>{% endif %}
+      </fieldset>
+      <label>내용 <input name="note" maxlength="500" placeholder="등록자에게 남길 한 줄 (기타는 필수)"></label>
+      <div class="row"><button class="primary">완료 처리</button><span class="muted">결과는 대화에 남고, 완료되면 대화가 닫힙니다.</span></div>
+    </form>
+  </details>
+  {% endif %}
+  <form class="stack" hx-post="/suggest/{{ post.id }}/members">
+    <span class="field-label">인원 추가 <small class="muted">추가한 사람은 이 건의와 앞선 대화를 모두 보고 대화에 참여합니다</small></span>
+    {{ people_picker("people", "/suggest/" ~ post.id ~ "/people", [], max=50, placeholder="이름, 이메일, 소속으로 찾기") }}
+    <div class="row"><button>추가</button></div>
+  </form>
+</section>
+{% endif %}
+<div hidden data-auto-thread="/suggest/{{ post.id }}/thread"></div>
+</div></main>
+{% include "partials/thread_pane.html" %}
+{% endblock %}

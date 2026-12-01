@@ -1,0 +1,22 @@
+{% extends "page.html" %}
+{% from "partials/editor.html" import editor %}
+{% block title %}{{ "건의 고치기" if post is defined else "건의 올리기" }} · 바로채널{% endblock %}
+{% block content %}
+{% include "partials/suggest_head.html" %}
+{% if post is defined %}
+<form class="section stack mail-form" hx-post="/suggest/{{ post.id }}/edit">
+  <label>제목 <input name="title" required maxlength="200" value="{{ post.title }}"></label>
+  {{ editor("내용", value=post.body_md, rows=10) }}
+  <div class="row"><button class="primary">고친 내용 저장</button><a class="button" href="/suggest/{{ post.id }}">취소</a></div>
+  <p class="muted">첨부는 그대로 남습니다. 더할 파일은 대화에 올려 주세요. 확정된 뒤에는 고칠 수 없습니다.</p>
+</form>
+{% else %}
+<form class="section stack mail-form" hx-post="/suggest" hx-encoding="multipart/form-data">
+  <label>제목 <input name="title" required maxlength="200" placeholder="한 줄로 요약해 주세요"></label>
+  {{ editor("내용", rows=10) }}
+  {% include "partials/file_picker.html" %}
+  <div class="row"><button class="primary">올리기</button></div>
+  <p class="muted">건의 관리자가 확인하고 대화로 답합니다. 내용은 확정 전까지 고칠 수 있고, 접수 전까지 지울 수 있습니다.</p>
+</form>
+{% endif %}
+{% endblock %}

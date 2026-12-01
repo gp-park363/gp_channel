@@ -524,6 +524,14 @@
       mailActivity = event.data;
       if (changed) refreshMail();
     });
+    // 안 읽은 건의 수와 건의 변화 표시(suggest_channel.md). 바뀌면 열린 건의 화면만 새로 그린다.
+    source.addEventListener("suggest", (event) => showCount(document.querySelectorAll(".js-suggest-count"), Number(event.data)));
+    let suggestActivity = null;
+    source.addEventListener("suggest-activity", (event) => {
+      const changed = suggestActivity !== null && suggestActivity !== event.data;
+      suggestActivity = event.data;
+      if (changed) refreshSuggest();
+    });
     source.addEventListener("unread", (event) => {
       try {
         showUnread(JSON.parse(event.data));
@@ -1599,6 +1607,58 @@
     htmx.process(fresh);
     const oldTabs = document.querySelector(".mail-tabs");
     if (tabs && oldTabs) oldTabs.replaceWith(tabs);
+  }
+
+  // 건의: 열린 대화 창, 건의 화면, 목록을 다시 불러온다. 쓰던 글과 펼쳐 둔 칸은 그대로 둔다.
+  async function fetchPage(url) {
+    const response = await fetch(url, { headers: { "HX-Request": "true" } });
+    if (!response.ok) return { status: response.status, page: null };
+    return { status: response.status, page: new DOMParser().parseFromString(await response.text(), "text/html") };
+  }
+
+  function busy(element) {
+    return element.contains(document.activeElement) || element.querySelector("details[open]")
+      || [...element.querySelectorAll("input[type=hidden][name=people]")].length > 0;
+  }
+
+  function swapIn(old, fresh) {
+    if (!old || !fresh) return;
+    old.replaceWith(fresh);
+    htmx.process(fresh);
+  }
+
+  async function refreshSuggest() {
+    const head = document.querySelector("#thread [data-suggest-thread]");
+    if (head) {
+      const { status, page } = await fetchPage(`/suggest/${head.dataset.suggestThread}/thread`);
+      const pane = document.getElementById("thread");
+      if (status === 404) closeThread();
+      else if (page && pane) {
+        const hadForm = Boolean(pane.querySelector("form.composer"));
+        const hasForm = Boolean(page.querySelector("form.composer"));
+        const list = document.getElementById("thread-list");
+        if (hadForm !== hasForm) {
+          pane.replaceChildren(...page.body.childNodes);
+          htmx.process(pane);
+        } else if (list && !busy(list)) {
+          swapIn(list, page.getElementById("thread-list"));
+          swapIn(pane.querySelector(".thread-root"), page.querySelector(".thread-root"));
+        }
+      }
+    }
+    const list = document.getElementById("suggest-list");
+    const view = document.querySelector("[data-suggest-view]");
+    if (!list && !view) return;
+    const { status, page } = await fetchPage(location.href);
+    if (status === 404 && view) { location.href = "/suggest"; return; }
+    if (!page) return;
+    if (list) swapIn(list, page.getElementById("suggest-list"));
+    if (view) {
+      swapIn(view, page.querySelector("[data-suggest-view]"));
+      const manage = document.querySelector(".suggest-manage");
+      const fresh = page.querySelector(".suggest-manage");
+      if (manage && fresh && !busy(manage)) swapIn(manage, fresh);
+    }
   }
 
   function toggleMailDetail(id) {

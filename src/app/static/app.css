@@ -781,3 +781,22 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .mail-detail-bar { font-size: 14px; }
 .mail-flags { display: inline-flex; gap: 6px; }
 .mail-flags:empty { display: none; }
+/* 시스템 건의(suggest_channel.md). 메일 목록과 화면의 모양을 함께 쓴다. */
+.suggest-home { color: inherit; text-decoration: none; }
+#thread-list:has(article) .js-thread-empty { display: none; }
+.menu-count { background: var(--danger); border-radius: 999px; color: #fff; flex: none; font-size: 12px; font-weight: 700; line-height: 18px; min-width: 18px; padding: 0 5px; text-align: center; }
+.suggest-replies { font-size: 14px; font-weight: 400; text-decoration: none; white-space: nowrap; }
+.thread-closed { margin: 0 16px 20px; }
+.suggest-complete > summary { display: inline-flex; list-style: none; }
+.suggest-complete > summary::-webkit-details-marker { display: none; }
+.suggest-complete[open] > summary { margin-bottom: 10px; }
+.suggest-reply-edit > summary { color: var(--text-3); cursor: pointer; font-size: 13px; list-style: none; }
+.suggest-reply-edit > summary::-webkit-details-marker { display: none; }
+.suggest-list-head, .suggest-link { grid-template-columns: 96px minmax(0, 1fr) minmax(70px, 120px) 84px; }
+.suggest-link .tag { font-size: 11px; padding: 1px 6px; }
+.tag.suggest-registered { background: var(--fill-strong); color: var(--text); }
+.tag.suggest-accepted, .tag.suggest-confirmed { background: var(--accent-soft); color: var(--accent-soft-text); }
+.tag.suggest-done { background: var(--fill); color: var(--text-3); }
+@media (max-width: 640px) {
+  .suggest-link { grid-template-columns: auto minmax(0, 1fr) auto; }
+}

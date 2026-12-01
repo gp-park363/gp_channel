@@ -35,6 +35,7 @@ from app.routers import (
     schedule,
     search,
     spaces,
+    suggest,
     tasks,
     work,
 )
@@ -144,6 +145,7 @@ def create_app() -> FastAPI:
         events,
         alerts,
         mail,
+        suggest,
     ):
         application.include_router(module.router)
     application.include_router(work.hook_router)
