@@ -867,8 +867,6 @@ class TaskRow:
     path: list[str] = field(default_factory=list)
     # 채널 기준 단계(1~3). 목록에서 들여쓰기에 쓴다.
     level: int = 1
-    # 목록에서 바로 하위 할 일을 더할 수 있는지.
-    can_add_child: bool = False
 
     @property
     def status_label(self) -> str:
@@ -890,8 +888,6 @@ TABS = {
     "canceled": "취소",
     "all": "전체",
 }
-# 일정 탭. 할 일 탭과 같은 줄에 둔다.
-EVENT_TABS = {"events": "일정", "past": "지난 일정"}
 
 
 # 사람으로 거르는 탭은 단계와 관계없이 그 사람의 할 일을 모두 보여준다(6절).
@@ -907,13 +903,6 @@ class TaskListing:
     pages: int
     # 참이면 하위를 들여써 보여준다. 사람으로 거르는 탭은 상위 경로를 단 평평한 목록이다.
     tree: bool = True
-    # 일정 탭의 행, 또는 "진행 중인 일" 탭 위에 보여줄 다가오는 일정.
-    events: list = field(default_factory=list)
-    upcoming: list = field(default_factory=list)
-
-    @property
-    def is_events(self) -> bool:
-        return self.tab in EVENT_TABS
 
 
 def tab_condition(tab: str, user_id: int):
@@ -947,9 +936,7 @@ async def build_rows(
     session: AsyncSession,
     pairs: Sequence[tuple[Task, Post]],
     user_id: int,
-    can_write: bool = False,
 ) -> list[TaskRow]:
-    """can_write는 보는 사람의 채널 쓰기 권한이다. 하위 할 일을 바로 더할 수 있는지 정한다."""
     ids = [task.post_id for task, _ in pairs]
     people: dict[int, list[int]] = defaultdict(list)
     for post_id, assignee in await session.execute(
@@ -996,9 +983,6 @@ async def build_rows(
             total_children=progress[task.post_id][1] if task.post_id in progress else 0,
             path=paths.get(task.post_id, []),
             level=task.depth,
-            can_add_child=task.depth < MAX_DEPTH
-            and task.status != "canceled"
-            and (can_write or user_id == task.owner_id or user_id in people[task.post_id]),
         )
         for task, post in pairs
     ]
@@ -1012,37 +996,8 @@ async def task_list(
     tab: str = "open",
     page: int = 1,
 ) -> TaskListing:
-    # 일정은 events가 tasks를 쓰므로 여기서 불러온다.
-    from app.services import events as schedule
-
-    tab = tab if tab in TABS or tab in EVENT_TABS else "open"
-    upcoming_count, past_count = await schedule.event_counts(session, channel, access, user_id)
-    event_tabs = [
-        ("events", EVENT_TABS["events"], upcoming_count),
-        ("past", EVENT_TABS["past"], past_count),
-    ]
-    if tab in EVENT_TABS:
-        total = upcoming_count if tab == "events" else past_count
-        pages = max(1, -(-total // PAGE_SIZE))
-        page = min(max(page, 1), pages)
-        tab_counts = await task_tab_counts(session, channel, access, user_id)
-        return TaskListing(
-            tab=tab,
-            tabs=[*[(key, TABS[key], tab_counts[key]) for key in TABS], *event_tabs],
-            rows=[],
-            page=page,
-            pages=pages,
-            tree=False,
-            events=await schedule.event_list(
-                session,
-                channel,
-                access,
-                user_id,
-                past=tab == "past",
-                offset=(page - 1) * PAGE_SIZE,
-                limit=PAGE_SIZE,
-            ),
-        )
+    # 일정은 목록에 두지 않고 달력에만 보인다.
+    tab = tab if tab in TABS else "open"
     counts = await task_tab_counts(session, channel, access, user_id)
     total = counts[tab]
     pages = max(1, -(-total // PAGE_SIZE))
@@ -1068,16 +1023,11 @@ async def task_list(
         pairs = await with_descendants(session, pairs, tab in ("canceled", "all"))
     return TaskListing(
         tab=tab,
-        tabs=[*[(key, label, counts[key]) for key, label in TABS.items()], *event_tabs],
-        rows=await build_rows(session, pairs, user_id, access.write),
+        tabs=[(key, label, counts[key]) for key, label in TABS.items()],
+        rows=await build_rows(session, pairs, user_id),
         page=page,
         pages=pages,
         tree=tree,
-        upcoming=await schedule.event_list(
-            session, channel, access, user_id, past=False, limit=schedule.UPCOMING, live_only=True
-        )
-        if tab == "open" and page == 1
-        else [],
     )
 
 
@@ -1129,13 +1079,11 @@ async def with_descendants(
     return ordered
 
 
-async def task_row(
-    session: AsyncSession, post: Post, user_id: int, can_write: bool = False
-) -> TaskRow | None:
+async def task_row(session: AsyncSession, post: Post, user_id: int) -> TaskRow | None:
     task = await session.get(Task, post.id)
     if task is None:
         return None
-    (row,) = await build_rows(session, [(task, post)], user_id, can_write)
+    (row,) = await build_rows(session, [(task, post)], user_id)
     return row
 
 

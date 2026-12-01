@@ -119,6 +119,10 @@ button.link:hover { color: var(--text); }
 .avatar { align-items: center; background: var(--accent); border-radius: 50%; color: var(--on-accent); display: flex; flex: none; font-size: 20px; font-weight: 700; height: 52px; justify-content: center; width: 52px; }
 .back { align-items: center; color: var(--text-3); display: inline-flex; font-size: 15px; font-weight: 500; gap: 2px; }
 .back .icon { height: 18px; width: 18px; }
+.task-crumbs { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.task-crumbs a { align-items: center; color: inherit; display: inline-flex; gap: 2px; }
+.task-crumbs a:hover { color: var(--text); }
+.detail-edit { display: flex; justify-content: flex-end; margin: 0; }
 .section { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; padding: 22px; }
 .section h2 { margin: 0; }
 .list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
@@ -483,11 +487,17 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .flow-options input[type=file]::file-selector-button { background: var(--fill); border: 0; border-radius: 10px; color: var(--text-2); cursor: pointer; font: inherit; font-weight: 600; margin-right: 10px; min-height: 40px; padding: 0 14px; }
 .people-picker { display: flex; flex-direction: column; gap: 8px; }
 .flow-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+/* 거름 탭은 누르기 전에도 단추로 보이게 회색 바탕을 깐다. 바탕이 화면과 같은 색이라 한 단계 진한 회색을 쓴다. */
+.flow-tabs .chip:not(.mine) { background: var(--fill-strong); }
+.flow-tabs .chip:not(.mine):hover { background: color-mix(in srgb, var(--fill-strong), var(--text) 10%); }
+.task-list-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; column-gap: 12px; }
+.open-mode { display: flex; gap: 4px; margin-bottom: 10px; }
 .flow-list { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 4px 18px; }
 .flow-list:empty { display: none; }
 .flow-row { display: flex; flex-direction: column; gap: 6px; }
 .flow-row .muted { font-size: 13px; }
 .flow-row-main { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.task-row-meta { font-size: 13px; margin-left: auto; text-align: right; }
 .flow-empty { padding: 24px 0; text-align: center; }
 .flow-pager { justify-content: center; margin-top: 12px; }
 .flow-section { border-top: 1px solid var(--fill); margin-top: 14px; padding-top: 12px; }
@@ -558,15 +568,9 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .task-tree-list .task-row.level-2 { border-left: 2px solid var(--fill); margin-left: 22px; padding-left: 12px; }
 .task-tree-list .task-row.level-3 { border-left: 2px solid var(--fill); margin-left: 44px; padding-left: 12px; }
 .task-tree-list .task-path { display: none; }
-.task-quick summary { color: var(--accent, inherit); cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
-.task-quick summary::-webkit-details-marker { display: none; }
-.task-quick[open] summary { margin-bottom: 8px; }
-.task-quick-form { background: var(--fill); border-radius: 10px; padding: 12px; }
 /* 할 일·일정 채널: 일정 */
 .event-period { color: var(--accent-soft-text); font-size: 13px; font-weight: 700; }
 .event-row.is-canceled .list-link { text-decoration: line-through; }
-.upcoming-events { margin-bottom: 14px; }
-.upcoming-events h3 { font-size: 14px; margin: 0 0 6px; }
 .event-attendees { display: flex; flex-wrap: wrap; gap: 8px 14px; list-style: none; margin: 0; padding: 0; }
 .event-attendees li { align-items: center; display: flex; gap: 6px; }
 /* 할 일·일정 채널: 보기 전환, 보드, 달력 */
@@ -577,10 +581,13 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .task-board { border: 1px solid var(--fill-strong); border-radius: var(--radius); display: grid; gap: 0; grid-template-columns: repeat(4, minmax(220px, 1fr)); overflow-x: auto; scroll-snap-type: x mandatory; }
 .board-column { background: var(--fill); display: flex; flex-direction: column; gap: 8px; min-height: 120px; padding: 0 10px 10px; scroll-snap-align: start; }
 .board-column + .board-column { border-left: 1px solid var(--fill-strong); }
-/* 보드 보기는 칸 세로선이 아래 + 할 일·+ 일정 단추 줄까지 닿도록 남은 높이를 채운다. 카드가 많으면 전체가 스크롤된다. */
-.scroll:has(> #task-box > .task-board) { display: flex; flex-direction: column; }
-#task-box:has(> .task-board) { display: flex; flex: 1 0 auto; flex-direction: column; }
-#task-box > .task-board { flex: 1 0 auto; }
+/* 목록·보드·달력은 아래 + 할 일·+ 일정 단추 줄까지 남은 높이를 채운다. 내용이 많으면 전체가 스크롤된다.
+   목록은 흰 판이, 보드는 칸 세로선이, 달력은 칸 높이가 늘어난다. */
+.scroll:has(> #task-box) { display: flex; flex-direction: column; }
+#task-box { display: flex; flex: 1 0 auto; flex-direction: column; }
+#task-box > .task-board, #task-box > #task-list, #task-box > .calendar { flex: 1 0 auto; }
+#task-box > .calendar { display: flex; flex-direction: column; }
+#task-box > .calendar > .calendar-grid { flex: 1 0 auto; }
 .board-column.drop-here { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .board-column h3 { border-bottom: 1px solid var(--fill-strong); font-size: 14px; margin: 0 -10px 2px; padding: 10px 12px; }
 .board-card { background: var(--surface); border-radius: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px; padding: 10px; }
@@ -618,7 +625,7 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 @media (max-width: 720px) {
   .task-board { grid-template-columns: 1fr; overflow-x: visible; scroll-snap-type: none; }
   .board-column { min-height: 0; }
-  #task-box > .task-board { flex: none; }
+  #task-box > .task-board, #task-box > #task-list, #task-box > .calendar { flex: none; }
   .board-column + .board-column { border-left: 0; border-top: 1px solid var(--fill-strong); }
   .calendar-grid { display: none; }
   .calendar-week { display: block; }

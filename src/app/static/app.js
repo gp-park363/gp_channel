@@ -1301,6 +1301,41 @@
     });
   }
 
+  // 목록에서 할 일을 고르면 할 일 화면으로 가거나(page, 기본) 행 아래에 펼친다(inline).
+  const OPEN_MODE_KEY = "baro.taskOpenMode";
+
+  function openMode() {
+    try {
+      return localStorage.getItem(OPEN_MODE_KEY) === "inline" ? "inline" : "page";
+    } catch {
+      return "page";
+    }
+  }
+
+  function markOpenMode(root) {
+    const mode = openMode();
+    root.querySelectorAll("[data-open-mode]").forEach((button) => {
+      const on = button.dataset.openMode === mode;
+      button.classList.toggle("mine", on);
+      button.setAttribute("aria-pressed", String(on));
+    });
+  }
+
+  function setOpenMode(mode) {
+    try {
+      localStorage.setItem(OPEN_MODE_KEY, mode);
+    } catch {
+      // 저장하지 못하면 이번 화면에서만 바꾼다.
+    }
+    markOpenMode(document);
+    if (mode === "page") { closeDetails(); closeThread(); }
+  }
+
+  document.addEventListener("DOMContentLoaded", () => markOpenMode(document));
+  document.body.addEventListener("htmx:load", (event) => {
+    if (event.target.querySelectorAll) markOpenMode(event.target);
+  });
+
   function toggleDetail(id) {
     const row = taskRow(id);
     if (!row) return;
@@ -1362,8 +1397,10 @@
     }
     if (event.target.closest(".js-close-task-modal")) { closeTaskModal(false); return; }
     if (event.target.closest(".js-close-detail")) { closeDetails(); closeThread(); return; }
+    const mode = event.target.closest("[data-open-mode]");
+    if (mode) { setOpenMode(mode.dataset.openMode); return; }
     const item = event.target.closest("#task-box a[data-task-detail]");
-    if (item) {
+    if (item && openMode() === "inline") {
       event.preventDefault();
       toggleDetail(item.dataset.taskDetail);
     }
@@ -1373,6 +1410,10 @@
     const { id, created } = event.detail;
     closeTaskModal(true);
     if (created) {
+      if (openMode() === "page" && document.getElementById("task-list")) {
+        location.assign(`/tasks/${id}`);
+        return;
+      }
       // 새 할 일·일정은 목록을 다시 불러 그 항목을 펼친다.
       const url = new URL(location.href);
       url.searchParams.set("open", id);
@@ -1398,7 +1439,11 @@
       return;
     }
     const row = taskRow(wanted);
-    if (!row || !row.closest("#task-box")) return;
+    if (!row || !row.closest("#task-box")) {
+      // 일정은 목록에 없고 달력에만 보인다.
+      showToast("저장했습니다.");
+      return;
+    }
     toggleDetail(wanted);
     row.scrollIntoView({ block: "center" });
   });

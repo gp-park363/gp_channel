@@ -129,9 +129,7 @@ async def messages_for(event: Event, user_id: int) -> list[Message] | None:
         if channel.type == "flow":
             messages += await flow_row_messages(session, event, channel, parent or post)
         if channel.type == "task":
-            messages += await task_row_messages(
-                session, event, channel, parent or post, user_id, access.write
-            )
+            messages += await task_row_messages(session, event, channel, parent or post, user_id)
         if view.is_deleted:
             # 지운 글은 화면에서 뺀다. 원글이면 열린 쓰레드도 브라우저가 닫는다.
             messages.append((f"post-{post.id}", REMOVED_HTML))
@@ -175,14 +173,13 @@ async def task_row_messages(
     channel: Channel,
     root: Post,
     user_id: int,
-    can_write: bool,
 ) -> list[Message]:
     """할 일 목록도 글 카드가 아니라 행을 받는다. 지운 할 일은 행을 뺀다."""
     if root.deleted_at is not None:
         return [(f"row-{root.id}", REMOVED_HTML)]
-    row = await task_row(session, root, user_id, can_write)
+    row = await task_row(session, root, user_id)
     if row is None:
-        # 일정은 일정 탭과 다가오는 일정 칸의 행만 바꾼다. 새 일정은 목록을 다시 열면 보인다.
+        # 일정은 목록에 없고 달력에만 보인다. 열려 있는 일정 행이 있으면 그 행만 바꾼다.
         found = await event_row(session, root, user_id)
         if found is None or (event.kind == "created" and event.post_id == root.id):
             return []

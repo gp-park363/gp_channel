@@ -187,9 +187,12 @@ def test_seed_task_channel_shows_every_view() -> None:
 
     channel = run(channel_id())
     listing = page.get(f"/channels/{channel}").text
-    assert "전시회 부스 준비" in listing and "level-3" in listing and "주간 영업 회의" in listing
+    assert "전시회 부스 준비" in listing and "level-3" in listing
+    # 일정은 목록에 없고 달력에만 보인다.
+    assert "주간 영업 회의" not in listing
     assert "현수막 인쇄" in page.get(f"/channels/{channel}?view=board").text
     calendar = page.get(f"/channels/{channel}?view=calendar").text
     assert "phase-progress" in calendar and "phase-overdue" in calendar
+    assert "주간 영업 회의" in calendar
     todo = page.get("/todo").text
     assert "책임 할 일" in todo and "현수막 인쇄" in todo and "오늘·이번 주 일정" in todo

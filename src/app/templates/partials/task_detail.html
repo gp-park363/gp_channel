@@ -16,7 +16,7 @@
   </div>
   <div class="tab-panel stack" role="tabpanel" data-panel="content">
 {% include "partials/post_card.html" %}
-{% if can_edit %}<p><a class="button soft" href="/tasks/{{ v.post.id }}/edit" data-task-modal>고치기</a> <span class="muted">제목, 본문{% if is_owner %}, 시작일, 기한{% endif %}</span></p>{% endif %}
+{% if can_edit %}<p class="detail-edit"><a class="button soft" href="/tasks/{{ v.post.id }}/edit" data-task-modal>고치기</a></p>{% endif %}
   </div>
   <div class="tab-panel stack" role="tabpanel" data-panel="people" hidden>
 <section class="section task-facts task-people" id="task-people">

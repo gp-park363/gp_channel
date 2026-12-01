@@ -328,7 +328,10 @@ def test_subtasks_go_three_levels_deep():
     assert page.get(f"/tasks/{leaf}/subtasks/new").status_code == 400
     shown = page.get(f"/tasks/{leaf}").text
     assert f"/tasks/{leaf}/subtasks/new" not in shown
-    assert "보도자료</a> › <a" in shown  # 상위 경로
+    # 목록 › 상위 1 › 상위 2
+    crumbs = shown.split('class="back task-crumbs"')[1].split("</nav>")[0]
+    assert f'href="/channels/{channel.id}"' in crumbs
+    assert crumbs.index(f'href="/tasks/{top}"') < crumbs.index(f'href="/tasks/{middle}"')
     top_page = browser(lead).get(f"/tasks/{top}").text
     assert "법무 검토" in top_page and "조항 확인" in top_page and "level-2" in top_page
     thread = browser(lead).get(f"/tasks/{top}/detail").text
@@ -602,7 +605,7 @@ def test_copy_is_a_snapshot_and_change_is_flagged():
     assert "원래 제목 사본" in page.get(f"/approvals/{approval_post}").text
 
 
-# 채널 목록: 하위 들여쓰기와 바로 더하기
+# 채널 목록: 하위 들여쓰기
 
 
 def test_channel_list_indents_subtasks_under_their_parent():
@@ -615,8 +618,6 @@ def test_channel_list_indents_subtasks_under_their_parent():
     assert order == sorted(order)
     assert f'id="task-row-{middle}" class="flow-row task-row level-2"' in text
     assert f'id="task-row-{leaf}" class="flow-row task-row level-3"' in text
-    # 3단계 행에는 바로 더하기가 없다.
-    assert f"/tasks/{leaf}/quick-subtask" not in text and f"/tasks/{middle}/quick-subtask" in text
     # 사람 탭은 들여쓰지 않고 상위 경로를 단다.
     mine = browser(kim).get(f"/channels/{channel.id}/tasks?tab=mine").text
     assert "task-tree-list" not in mine and "보도자료 › 법무 검토" in mine
@@ -630,33 +631,6 @@ def test_canceled_subtasks_show_only_in_canceled_and_all_tabs():
     assert act(page, child, "cancel", "todo").status_code == 200
     assert f"task-row-{child}" not in page.get(f"/channels/{channel.id}/tasks").text
     assert f"task-row-{child}" in page.get(f"/channels/{channel.id}/tasks?tab=all").text
-
-
-def test_quick_add_subtask_from_channel_list():
-    channel, _, lead, kim, lee, viewer, _ = setup_channel()
-    top = created_id(create(browser(lead), channel, owner=lead, assignees=[kim]))
-    page = browser(kim)
-    form = page.get(f"/tasks/{top}/quick-subtask?tab=open&page=1")
-    assert form.status_code == 200 and 'name="quick" value="true"' in form.text
-    response = page.post(
-        f"/tasks/{top}/subtasks",
-        data={
-            "title": "현수막 시안",
-            "owner": [str(kim.id)],
-            "assignees": [str(lee.id)],
-            "due_date": "2026-12-05",
-            "quick": "true",
-            "tab": "open",
-            "page": "1",
-        },
-    )
-    # 이동하지 않고 목록 조각을 돌려준다.
-    assert response.status_code == 200 and "HX-Redirect" not in response.headers
-    assert "현수막 시안" in response.text and "level-2" in response.text
-    child = fetch(select(Task).where(Task.parent_id == top))[0]
-    assert (child.owner_id, child.depth) == (kim.id, 2)
-    # 상위의 책임자·담당자가 아니고 쓰기 권한도 없으면 칸을 열 수 없다.
-    assert browser(viewer).get(f"/tasks/{top}/quick-subtask").status_code == 403
 
 
 # 4단계: 일정
@@ -787,24 +761,18 @@ def test_cancel_and_past_events_are_locked():
     assert browser(kim).post(f"/posts/{past}/replies", data={"body": "회의록"}).status_code == 200
 
 
-def test_event_tabs_and_upcoming_block():
+def test_events_stay_out_of_list():
     channel, _, lead, kim, _, _, _ = setup_channel()
     page = browser(lead)
     soon = created_id(make_event(page, channel, title="다가오는 회의", attendees=[kim]))
-    past = created_id(make_event(page, channel, title="지난 회의"))
-    move_to_past(past)
-    canceled = created_id(make_event(page, channel, title="취소한 회의"))
-    page.post(f"/events/{canceled}/cancel")
     opened = page.get(f"/channels/{channel.id}").text
-    assert "다가오는 일정" in opened and "다가오는 회의" in opened
-    assert "취소한 회의" not in opened and "지난 회의" not in opened
-    events = page.get(f"/channels/{channel.id}/tasks?tab=events").text
-    assert "일정 2" in events and "지난 일정 1" in events
-    assert events.index("다가오는 회의") and "취소한 회의" in events and "지난 회의" not in events
-    assert "지난 회의" in page.get(f"/channels/{channel.id}/tasks?tab=past").text
-    assert "응답 전" in browser(kim).get(f"/channels/{channel.id}/tasks?tab=events").text
-    messages = run(messages_for(Event("updated", channel.id, soon, lead.id), kim.id))
-    assert f"row-{soon}" in [name for name, _ in messages]
+    # 일정은 목록에 두지 않고 달력에만 보인다.
+    assert "다가오는 회의" not in opened and "다가오는 일정" not in opened
+    assert "지난 일정" not in opened
+    assert 'data-open-mode="inline"' in opened and 'data-open-mode="page"' in opened
+    fallback = page.get(f"/channels/{channel.id}/tasks?tab=events").text
+    assert "다가오는 회의" not in fallback and 'aria-current="true"' in fallback
+    assert "다가오는 회의" in page.get(f"/channels/{channel.id}?view=calendar&month=2030-12").text
     messages = run(messages_for(Event("created", channel.id, soon, lead.id), kim.id))
     assert not [name for name, _ in messages if name.startswith("ch-")]
 
@@ -904,7 +872,7 @@ def test_start_date_is_optional_and_checked_against_due():
     assert start_of(post_id) == date(2030, 12, 1)
     shown = page.get(f"/tasks/{post_id}").text
     assert "12-01(일)" in shown
-    assert "시작 12-01(일)" in page.get(f"/channels/{channel.id}/tasks").text
+    assert "12-01(일) ~ " in page.get(f"/channels/{channel.id}/tasks").text
     late = create(
         page, channel, owner=lead, assignees=[kim], start_date="2030-12-09", due_date="2030-12-05"
     )
@@ -1159,7 +1127,8 @@ def test_board_and_calendar_items_return_to_their_view():
     back = f"/channels/{channel.id}?view=board"
     assert f"/tasks/{post_id}?back={quote(back, safe='/')}" in board
     shown = page.get(f"/tasks/{post_id}", params={"back": back}).text
-    assert f'class="back" href="{back}"' in shown.replace("&amp;", "&")
+    assert 'task-crumbs" aria-label="위치">' in shown
+    assert f'<a href="{back}">' in shown.replace("&amp;", "&")
     assert f"{channel.name} 보드" in shown
 
     week = page.get(f"/channels/{channel.id}/calendar?mode=week&week=2030-12-03").text

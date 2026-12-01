@@ -181,11 +181,9 @@ async def save_new(
     due_date: str,
     due_time: str,
     files: list | None,
-    listing: tuple[str, int] | None = None,
     *,
     start_date: str = "",
 ) -> Response:
-    """listing(탭, 쪽)을 주면 채널 목록에서 바로 더한 것이다. 이동하지 않고 목록을 다시 그린다."""
     if len(owner or []) != 1:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "책임자를 한 명 지정해 주세요.")
     try:
@@ -212,33 +210,7 @@ async def save_new(
         await publish(session, Event("updated", channel.id, row.post_id, authz.user.id))
     await publish_counts(session, doc.people | {authz.user.id})
     await session.commit()
-    if listing is not None:
-        access = await authz.access(channel)
-        tasks = await engine.task_list(session, channel, access, authz.user.id, *listing)
-        return fragment("partials/task_list.html", channel=channel, tasks=tasks)
     return finished(request, doc.post.id, created=True)
-
-
-@router.get("/tasks/{post_id}/quick-subtask", response_class=HTMLResponse)
-async def quick_subtask(
-    post_id: int,
-    session: SessionDep,
-    authz: AuthzDep,
-    tab: Annotated[str, Query(max_length=20)] = "open",
-    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
-) -> HTMLResponse:
-    """채널 목록에서 펼치는 짧은 입력 칸. 책임자는 만든 사람이고, 담당자와 기한만 정한다."""
-    parent, access = await open_doc(session, authz, post_id)
-    await check_add_child(parent, authz, access)
-    return fragment(
-        "partials/task_quick.html",
-        parent=parent,
-        me=await people_rows(session, [authz.user.id]),
-        max_assignees=engine.MAX_ASSIGNEES,
-        people_url=f"/channels/{parent.channel.id}/task-people",
-        tab=tab,
-        page=page,
-    )
 
 
 @router.get("/tasks/{post_id}/subtasks/new", response_class=HTMLResponse)
@@ -285,9 +257,6 @@ async def create_subtask(
     due_time: DueTime = "",
     start_date: DueDate = "",
     files: Files = None,
-    quick: Annotated[bool, Form()] = False,
-    tab: Annotated[str, Form(max_length=20)] = "open",
-    page: Annotated[int, Form(ge=1, le=10_000)] = 1,
 ) -> Response:
     """상위를 잠가 두고 만든다. 상위 완료와 하위 추가가 엇갈리지 않는다."""
     parent, access = await open_doc(session, authz, post_id, lock=True)
@@ -305,7 +274,6 @@ async def create_subtask(
         due_date,
         due_time,
         files,
-        (tab, page) if quick else None,
         start_date=start_date,
     )
 

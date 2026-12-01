@@ -3,9 +3,8 @@
 {% from "partials/flow_fields.html" import people_picker %}
 {% block title %}{{ v.post.title }} · 바로채널{% endblock %}
 {% block content %}
-{% if back %}<a class="back" href="{{ back[0] }}">{{ icon("back") }}{{ back[1] }}</a>
-{% else %}<a class="back" href="{{ '/tasks/%d' % path[-1][0] if path else '/channels/%d' % channel.id }}">{{ icon("back") }}{{ path[-1][1] if path else channel.name }}</a>{% endif %}
-{% if path %}<nav class="task-path muted" aria-label="상위 할 일">{% for post_id, title in path %}<a href="/tasks/{{ post_id }}">{{ title }}</a>{% if not loop.last %} › {% endif %}{% endfor %}</nav>{% endif %}
+{# < 목록(또는 보던 보드·달력) < 상위 1 < 상위 2. 하위 할 일에서도 바로 목록으로 간다. #}
+<nav class="back task-crumbs" aria-label="위치"><a href="{{ back[0] if back else '/channels/%d' % channel.id }}">{{ icon("back") }}{{ back[1] if back else channel.name }}</a>{% for post_id, title in path %}<a href="/tasks/{{ post_id }}">{{ icon("back") }}{{ title }}</a>{% endfor %}</nav>
 <h1 class="task-title">{{ v.post.title }}
   <span class="tag{% if task.status in ('doing', 'review') %} blue{% endif %}">{{ status_label }}</span>
   {% if overdue %}<span class="tag danger">기한 지남</span>{% endif %}

@@ -30,7 +30,6 @@ from app.services.tasks import (
 MAX_LOCATION = 100
 MAX_ATTENDEES = 100
 MAX_DAYS = 31
-UPCOMING = 5
 
 
 @dataclass
@@ -374,43 +373,6 @@ def visible_events(channel: Channel, access: ChannelAccess, user_id: int):
     if not access.read:
         query = query.where(Post.author_id == user_id)
     return query
-
-
-async def event_counts(
-    session: AsyncSession, channel: Channel, access: ChannelAccess, user_id: int
-) -> tuple[int, int]:
-    """다가오는(진행 중 포함) 일정 수와 지난 일정 수."""
-    at = now()
-    base = visible_events(channel, access, user_id).subquery()
-    upcoming = await session.scalar(
-        select(func.count()).select_from(base).where(base.c.ends_at > at)
-    )
-    past = await session.scalar(select(func.count()).select_from(base).where(base.c.ends_at <= at))
-    return upcoming or 0, past or 0
-
-
-async def event_list(
-    session: AsyncSession,
-    channel: Channel,
-    access: ChannelAccess,
-    user_id: int,
-    *,
-    past: bool,
-    offset: int = 0,
-    limit: int = 50,
-    live_only: bool = False,
-) -> list[EventRow]:
-    """다가오는 일정은 가까운 순, 지난 일정은 최근 순. live_only면 취소한 일정을 뺀다."""
-    at = now()
-    query = visible_events(channel, access, user_id)
-    if past:
-        query = query.where(ScheduleEvent.ends_at <= at).order_by(ScheduleEvent.starts_at.desc())
-    else:
-        query = query.where(ScheduleEvent.ends_at > at).order_by(ScheduleEvent.starts_at)
-    if live_only:
-        query = query.where(ScheduleEvent.canceled_at.is_(None))
-    pairs = (await session.execute(query.offset(offset).limit(limit))).all()
-    return await build_event_rows(session, pairs, user_id)
 
 
 async def event_row(session: AsyncSession, post: Post, user_id: int) -> EventRow | None:

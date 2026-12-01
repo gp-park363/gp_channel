@@ -115,7 +115,7 @@ BUCKET_ORDER = {"overdue": 0, "today": 1, "week": 2, "later": 3, "none": 4}
 
 
 async def my_assigned(
-    session: AsyncSession, user_id: int, channels: dict[int, Channel], can_write: dict[int, bool]
+    session: AsyncSession, user_id: int, channels: dict[int, Channel]
 ) -> list[InboxRow]:
     """내가 담당자이고 끝나지 않은 할 일. 완료 요청한 것은 남기되 세지 않는다."""
     if not channels:
@@ -134,8 +134,6 @@ async def my_assigned(
         bucket = bucket_of(task, today, at)
         counted = task.status in WORKING and bucket in ("overdue", "today")
         rows.append(InboxRow(row, channels[post.channel_id], bucket, counted))
-    for item in rows:
-        item.row.can_add_child = item.row.can_add_child and can_write.get(item.channel.id, False)
     return sorted(rows, key=lambda item: BUCKET_ORDER[item.bucket])
 
 
@@ -283,12 +281,9 @@ async def orphan_tasks(session: AsyncSession, group_ids: Sequence[int]) -> list[
 
 async def inbox(session: AsyncSession, authz: Authorizer) -> Inbox:
     channels = await readable_channels(session, authz)
-    can_write = {
-        channel_id: (await authz.access(channel)).write for channel_id, channel in channels.items()
-    }
     user_id = authz.user.id
     return Inbox(
-        await my_assigned(session, user_id, channels, can_write),
+        await my_assigned(session, user_id, channels),
         await my_owned(session, user_id, channels),
         await my_events(session, user_id, channels),
         await orphan_tasks(session, await authz.managed_group_ids()),

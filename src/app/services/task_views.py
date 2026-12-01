@@ -78,7 +78,7 @@ async def board(
             query.order_by(Task.due_date.nulls_last(), Task.due_time.nulls_last(), Task.post_id)
         )
     ).all()
-    rows = await build_rows(session, pairs, user_id, access.write)
+    rows = await build_rows(session, pairs, user_id)
     by_status: dict[str, list[TaskRow]] = defaultdict(list)
     for row in rows:
         by_status[row.status].append(row)
