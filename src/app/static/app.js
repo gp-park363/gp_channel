@@ -65,8 +65,9 @@
   }
 
   function scrollTimeline() {
+    // 대화 타임라인만 맨 아래(최신 글)로 내린다. 할 일 목록·보드·달력, 문서 목록은 위에서 시작한다.
     const box = document.getElementById("timeline-scroll");
-    if (box) box.scrollTop = box.scrollHeight;
+    if (box && box.querySelector("#timeline")) box.scrollTop = box.scrollHeight;
   }
 
   // 브라우저는 호스트마다 연결을 6개만 연다. 탭마다 SSE를 붙들고 있으면 7번째 탭이 멈추므로

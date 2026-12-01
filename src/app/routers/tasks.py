@@ -405,6 +405,10 @@ async def task_context(
         "max_assignees": engine.MAX_ASSIGNEES,
         "people_url": f"/channels/{doc.channel.id}/task-people",
         "show_thread": can_view_replies(access, doc.post, user_id),
+        # 기록 탭은 쓰레드를 볼 수 있는 사람에게만 보인다. 예전에 쓰레드 안에 있던 기록이다.
+        "changes": await engine.change_lines(session, doc.post.id)
+        if can_view_replies(access, doc.post, user_id)
+        else None,
     }
 
 

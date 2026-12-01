@@ -1,0 +1,10 @@
+{# 할 일·일정의 변경 기록(상태, 담당자, 기한, 일시 등). 상세의 기록 탭에 시간 순으로 보인다. #}
+<section class="section stack" id="change-log">
+  {% if changes %}
+  <ol class="change-log">
+    {% for line in changes %}
+    <li><span>{{ line.text }}</span> <time class="muted">{{ line.created_at|time }}</time>{% if line.note %}<p class="task-change-note">{{ line.note }}</p>{% endif %}</li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="muted">아직 바뀐 기록이 없습니다.</p>{% endif %}
+</section>

@@ -140,9 +140,11 @@ def test_assignee_requests_and_owner_completes():
     task = fetch(select(Task).where(Task.post_id == post_id))[0]
     assert (task.status, task.completed_at, task.requested_by) == ("doing", None, None)
 
-    thread = owner.get(f"/posts/{post_id}/thread").text
-    assert "김담당님이 상태를 진행 중에서 완료 요청(으)로 바꿨습니다" in thread
-    assert "표를 고쳐 주세요" in thread and "초안 올렸습니다" in thread
+    # 바꾼 기록은 상세의 기록 탭에 있고, 쓰레드에는 없다.
+    log = owner.get(f"/tasks/{post_id}").text.split('data-panel="log"')[1]
+    assert "김담당님이 상태를 진행 중에서 완료 요청(으)로 바꿨습니다" in log
+    assert "표를 고쳐 주세요" in log and "초안 올렸습니다" in log
+    assert "바꿨습니다" not in owner.get(f"/posts/{post_id}/thread").text
     actions = fetch(select(AuditLog.action).where(AuditLog.target_id == post_id))
     assert actions.count("task.request") == 2 and "task.return" in actions
 
@@ -188,8 +190,8 @@ def test_only_owner_changes_assignees_and_never_to_zero():
     assert set(assignees) == {lee.id, viewer.id}
     # 빠진 담당자는 더 이상 상태를 바꾸지 못한다.
     assert act(browser(kim), post_id, "start", "todo").status_code == 403
-    thread = owner.get(f"/posts/{post_id}/thread").text
-    assert "팀장님이 담당자를 김담당에서 이담당, 열람자(으)로 바꿨습니다" in thread
+    log = owner.get(f"/tasks/{post_id}/detail").text.split('data-panel="log"')[1]
+    assert "팀장님이 담당자를 김담당에서 이담당, 열람자(으)로 바꿨습니다" in log
 
 
 def test_owner_hands_over_and_manager_can_reassign():
@@ -232,7 +234,7 @@ def test_edit_title_body_and_due():
     assert response.status_code == 200
     task = fetch(select(Task).where(Task.post_id == post_id))[0]
     assert (task.due_date, task.due_time) == (date(2026, 12, 3), time(15, 0))
-    thread = owner.get(f"/posts/{post_id}/thread").text
+    thread = owner.get(f"/tasks/{post_id}/detail").text
     assert "제목을 보도자료 초안에서 새 제목(으)로" in thread
     assert "기한을 12-01(화)에서 12-03(목) 15:00(으)로" in thread
     assert browser(add_user("남")).get(url).status_code == 404
@@ -329,7 +331,7 @@ def test_subtasks_go_three_levels_deep():
     assert "보도자료</a> › <a" in shown  # 상위 경로
     top_page = browser(lead).get(f"/tasks/{top}").text
     assert "법무 검토" in top_page and "조항 확인" in top_page and "level-2" in top_page
-    thread = browser(lead).get(f"/posts/{top}/thread").text
+    thread = browser(lead).get(f"/tasks/{top}/detail").text
     assert "하위 할 일 &#39;법무 검토&#39;을(를) 더했습니다" in thread
 
 
@@ -381,7 +383,7 @@ def test_new_or_reopened_child_reopens_done_parents():
     assert act(owner, top, "complete", "todo").status_code == 200
     assert act(worker, leaf, "reopen", "done").status_code == 200
     assert [status_of(one) for one in (top, middle, leaf)] == ["doing", "doing", "doing"]
-    thread = owner.get(f"/posts/{top}/thread").text
+    thread = owner.get(f"/tasks/{top}/detail").text
     assert "다시 열려 진행 중으로 돌아갔습니다" in thread
 
     assert act(worker, leaf, "complete", "doing").status_code == 200
@@ -545,7 +547,7 @@ def test_owner_and_assignees_raise_approval_with_tree_copy():
     assert raise_task(browser(lee), expense, child).status_code == 404
     grant(expense, lee, **FULL)
     assert raise_task(browser(lee), expense, child).status_code == 200
-    thread = page.get(f"/posts/{top}/thread").text
+    thread = page.get(f"/tasks/{top}/detail").text
     assert "김담당님이 # 지출결의 채널에 결재를 올렸습니다" in thread
     assert fetch(select(AuditLog.action).where(AuditLog.action == "task.approval"))
 
@@ -562,7 +564,7 @@ def test_approval_result_is_noted_but_task_status_stays():
         page.post(f"/approvals/{approval_post}/reject", data={"comment": "다시"}).status_code == 200
     )
     assert status_of(post_id) == "todo"
-    thread = page.get(f"/posts/{post_id}/thread").text
+    thread = page.get(f"/tasks/{post_id}/detail").text
     assert "# 지출결의 채널의 결재가 반려(으)로 끝났습니다" in thread
     # 반려되면 다시 올릴 수 있다.
     assert "결재 올리기 # 지출결의" in page.get(f"/tasks/{post_id}").text
@@ -570,7 +572,7 @@ def test_approval_result_is_noted_but_task_status_stays():
     assert page.post(f"/approvals/{second}/submit").status_code == 200
     assert page.post(f"/approvals/{second}/approve", data={"comment": ""}).status_code == 200
     assert status_of(post_id) == "todo"
-    assert "결재가 승인 완료(으)로 끝났습니다" in page.get(f"/posts/{post_id}/thread").text
+    assert "결재가 승인 완료(으)로 끝났습니다" in page.get(f"/tasks/{post_id}/detail").text
 
 
 def test_raise_needs_configured_target_and_live_task():
@@ -762,7 +764,7 @@ def test_author_edits_event_and_responses_stay():
     shown = page.get(f"/tasks/{post_id}").text
     assert "14:00–15:00" in shown and "5층 회의실" in shown and "참석 1" in shown
     assert "이담당" not in shown.split('id="event-attendees"')[1].split("</section>")[0]
-    thread = page.get(f"/posts/{post_id}/thread").text
+    thread = page.get(f"/tasks/{post_id}/detail").text
     assert "일시를 12-02(월) 10:00–11:00에서 12-02(월) 14:00–15:00(으)로" in thread
     assert "장소를 3층 회의실에서 5층 회의실(으)로" in thread
     assert "참석자를 김담당, 이담당에서 김담당(으)로" in thread
@@ -776,7 +778,7 @@ def test_cancel_and_past_events_are_locked():
     assert "일정 취소" not in page.get(f"/tasks/{canceled}").text
     assert answer(browser(kim), canceled, "yes").status_code == 409
     assert page.post(f"/events/{canceled}/cancel").status_code == 409
-    assert "님이 일정을 취소했습니다" in page.get(f"/posts/{canceled}/thread").text
+    assert "님이 일정을 취소했습니다" in page.get(f"/tasks/{canceled}/detail").text
     past = created_id(make_event(page, channel, title="지난 회의", attendees=[kim]))
     move_to_past(past)
     assert page.get(f"/events/{past}/edit").status_code == 403
@@ -923,7 +925,7 @@ def test_start_fills_empty_start_date_with_today():
     )
     assert act(browser(kim), empty, "start", "todo").status_code == 200
     assert start_of(empty) == today()
-    assert "시작일을 없음에서" in page.get(f"/posts/{empty}/thread").text
+    assert "시작일을 없음에서" in page.get(f"/tasks/{empty}/detail").text
     # 정해 둔 시작일은 그대로 둔다.
     assert act(browser(kim), planned, "start", "todo").status_code == 200
     assert start_of(planned) == date(2030, 12, 1)
@@ -945,7 +947,7 @@ def test_only_owner_changes_start_date():
         url, data={"title": "보도자료 초안", "body": "본문", "start_date": "2030-12-01"}
     )
     assert response.status_code == 200 and start_of(post_id) == date(2030, 12, 1)
-    assert "시작일을 없음에서 12-01(일)(으)로" in browser(lead).get(f"/posts/{post_id}/thread").text
+    assert "시작일을 없음에서 12-01(일)(으)로" in browser(lead).get(f"/tasks/{post_id}/detail").text
     assert fetch(select(AuditLog.action).where(AuditLog.action == "task.start_date"))
 
 
@@ -1197,8 +1199,8 @@ def test_detail_is_grouped_into_tabs():
 
     full = page.get(f"/tasks/{post_id}").text
     inline = page.get(f"/tasks/{post_id}/detail").text
-    assert tabs(full) == ["content", "people", "status", "tree"]
-    assert tabs(inline) == ["content", "people", "status"]
+    assert tabs(full) == ["content", "people", "status", "log", "tree"]
+    assert tabs(inline) == ["content", "people", "status", "log"]
     for html in (full, inline):
         content = html.split('data-panel="content"')[1].split('data-panel="people"')[0]
         assert f'id="post-{post_id}"' in content and "/edit" in content
@@ -1214,4 +1216,4 @@ def test_detail_is_grouped_into_tabs():
         make_event(page, channel, attendees=[kim]).headers["HX-Redirect"].rsplit("/", 1)[1]
     )
     invited = browser(kim).get(f"/tasks/{event_id}").text
-    assert tabs(invited) == ["content", "people", "status"] and "tab-dot" in invited
+    assert tabs(invited) == ["content", "people", "status", "log"] and "tab-dot" in invited

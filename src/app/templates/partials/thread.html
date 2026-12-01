@@ -5,10 +5,7 @@
 {% include "partials/thread_root.html" %}
 <div class="scroll">
   <div id="thread-list" sse-swap="thread-{{ root.post.id }}" hx-swap="beforeend">
-    {% for kind, item in entries %}
-    {% if kind == "change" %}<p class="task-change muted">{{ item.text }} · {{ item.created_at|time }}{% if item.note %}<br><span class="task-change-note">{{ item.note }}</span>{% endif %}</p>
-    {% else %}{% with v = item %}{% include "partials/post_card.html" %}{% endwith %}{% endif %}
-    {% endfor %}
+    {% for v in replies %}{% include "partials/post_card.html" %}{% endfor %}
   </div>
 </div>
 {% if can_reply %}

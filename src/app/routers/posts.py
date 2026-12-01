@@ -57,7 +57,6 @@ from app.services.post_views import (
 )
 from app.services.realtime import Event, publish, publish_counts
 from app.services.storage import mime_for, put_file
-from app.services.tasks import change_lines
 from app.services.tasks import children as task_children
 
 router = APIRouter(tags=["posts"], include_in_schema=False, dependencies=[Depends(current_user)])
@@ -236,17 +235,11 @@ async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResp
     )
     (root,) = await build_views(session, [post], authz, channel, access)
     views = await build_views(session, list(replies), authz, channel, access, post)
-    # 할 일은 책임자·담당자·상태를 바꾼 기록을 답글 사이에 시간 순으로 끼워 넣는다.
-    changes = await change_lines(session, post.id) if channel.type == "task" else []
-    entries = sorted(
-        [("post", view.post.created_at, view) for view in views]
-        + [("change", line.created_at, line) for line in changes],
-        key=lambda entry: entry[1],
-    )
+    # 할 일·일정의 변경 기록은 쓰레드가 아니라 상세의 기록 탭에 둔다(partials/change_log.html).
     return fragment(
         "partials/thread.html",
         root=root,
-        entries=[(kind, item) for kind, _, item in entries],
+        replies=views,
         can_reply=can_write_reply(access, post, authz.user.id),
     )
 

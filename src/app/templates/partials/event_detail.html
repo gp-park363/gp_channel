@@ -1,11 +1,12 @@
 {# 일정 화면(event.html)과 채널 목록에서 펼친 상세(task_inline.html)가 함께 쓴다. 탭은 app.js가 바꾼다.
-   탭 순서는 할 일과 같이 내용, 참석자(담당), 상태. #}
+   탭 순서는 할 일과 같이 내용, 참석자(담당), 상태, 기록. #}
 {% set unanswered = can_respond and not mine %}
 <div class="detail-tabs" data-tabs="event-{{ v.post.id }}">
   <div class="tab-bar" role="tablist" aria-label="일정 상세">
     <button type="button" role="tab" data-tab="content" aria-selected="true">내용</button>
     <button type="button" role="tab" data-tab="people" aria-selected="false">참석자 <span class="muted">{{ attendee_rows|length }}</span></button>
     <button type="button" role="tab" data-tab="status" aria-selected="false">상태{% if unanswered %}<i class="tab-dot" title="참석 여부를 알려 주세요"></i>{% endif %}</button>
+    {% if changes is not none %}<button type="button" role="tab" data-tab="log" aria-selected="false">기록 <span class="muted">{{ changes|length }}</span></button>{% endif %}
   </div>
   <div class="tab-panel stack" role="tabpanel" data-panel="content">
 <section class="section task-facts" id="event-facts">
@@ -44,4 +45,9 @@
 </section>
 {% endif %}
   </div>
+{% if changes is not none %}
+  <div class="tab-panel stack" role="tabpanel" data-panel="log" hidden>
+{% include "partials/change_log.html" %}
+  </div>
+  {% endif %}
 </div>

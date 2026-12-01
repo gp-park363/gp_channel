@@ -1,5 +1,5 @@
 {# 할 일 화면(task.html)과 채널 목록에서 펼친 상세(task_inline.html)가 함께 쓴다. 탭은 app.js가 바꾼다.
-   탭 순서는 내용, 담당, 상태. 하위 할 일 탭은 전체 화면(full_page)에만 둔다. #}
+   탭 순서는 내용, 담당, 상태, 기록. 하위 할 일 탭은 전체 화면(full_page)에만 둔다. #}
 {% from "partials/flow_fields.html" import people_picker %}
 {% set top = tree|selectattr("level", "equalto", 1)|list %}
 {% set has_tree = full_page|default(false) and (tree or can_add_child) %}
@@ -10,6 +10,7 @@
     <button type="button" role="tab" data-tab="content" aria-selected="true">내용</button>
     <button type="button" role="tab" data-tab="people" aria-selected="false">담당</button>
     <button type="button" role="tab" data-tab="status" aria-selected="false">상태 <span class="muted">{{ status_label }}</span>{% if waiting %}<i class="tab-dot" title="완료 요청을 확인해 주세요"></i>{% endif %}</button>
+    {% if changes is not none %}<button type="button" role="tab" data-tab="log" aria-selected="false">기록 <span class="muted">{{ changes|length }}</span></button>{% endif %}
     {% if has_tree %}<button type="button" role="tab" data-tab="tree" aria-selected="false">하위 할 일{% if tree %} <span class="muted">{{ top|selectattr("row.status", "equalto", "done")|list|length }}/{{ top|rejectattr("row.status", "equalto", "canceled")|list|length }}</span>{% endif %}</button>{% endif %}
     {% if approval_linked %}<button type="button" role="tab" data-tab="approval" aria-selected="false">결재{% if approval_live %} <span class="muted">진행 중</span>{% endif %}</button>{% endif %}
   </div>
@@ -76,6 +77,11 @@
 </section>
 {% endif %}
   </div>
+  {% if changes is not none %}
+  <div class="tab-panel stack" role="tabpanel" data-panel="log" hidden>
+{% include "partials/change_log.html" %}
+  </div>
+  {% endif %}
   {% if has_tree %}
   <div class="tab-panel stack" role="tabpanel" data-panel="tree" hidden>
 <section class="section stack" id="task-tree">

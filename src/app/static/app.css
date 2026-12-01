@@ -539,7 +539,10 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .task-facts dt { color: var(--text-2); font-size: 14px; }
 .task-facts dd { margin: 0; }
 .task-overdue { color: var(--danger); font-weight: 600; }
-.task-change { border-left: 2px solid var(--fill); font-size: 13px; margin: 8px 0; padding: 2px 0 2px 10px; }
+.change-log { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.change-log li { border-left: 2px solid var(--fill-strong); font-size: 14px; padding: 2px 0 2px 10px; }
+.change-log time { font-size: 12px; }
+.change-log .task-change-note { margin: 4px 0 0; }
 .task-change-note { color: var(--text); white-space: pre-wrap; }
 .task-path { font-size: 13px; margin: 0 0 4px; }
 .task-path a { color: inherit; }
@@ -570,10 +573,16 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .view-switch { display: flex; gap: 6px; margin-bottom: 10px; }
 .board-tools { align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .board-tools .muted { font-size: 13px; }
-.task-board { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(220px, 1fr)); overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
-.board-column { background: var(--fill); border-radius: var(--radius); display: flex; flex-direction: column; gap: 8px; min-height: 120px; padding: 10px; scroll-snap-align: start; }
-.board-column.drop-here { outline: 2px dashed var(--accent); }
-.board-column h3 { font-size: 14px; margin: 0; }
+/* 보드는 표처럼 칸마다 세로선, 칸 이름 아래 가로선을 둔다. */
+.task-board { border: 1px solid var(--fill-strong); border-radius: var(--radius); display: grid; gap: 0; grid-template-columns: repeat(4, minmax(220px, 1fr)); overflow-x: auto; scroll-snap-type: x mandatory; }
+.board-column { background: var(--fill); display: flex; flex-direction: column; gap: 8px; min-height: 120px; padding: 0 10px 10px; scroll-snap-align: start; }
+.board-column + .board-column { border-left: 1px solid var(--fill-strong); }
+/* 보드 보기는 칸 세로선이 아래 + 할 일·+ 일정 단추 줄까지 닿도록 남은 높이를 채운다. 카드가 많으면 전체가 스크롤된다. */
+.scroll:has(> #task-box > .task-board) { display: flex; flex-direction: column; }
+#task-box:has(> .task-board) { display: flex; flex: 1 0 auto; flex-direction: column; }
+#task-box > .task-board { flex: 1 0 auto; }
+.board-column.drop-here { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.board-column h3 { border-bottom: 1px solid var(--fill-strong); font-size: 14px; margin: 0 -10px 2px; padding: 10px 12px; }
 .board-card { background: var(--surface); border-radius: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px; padding: 10px; }
 .board-card[draggable=true] { cursor: grab; }
 .board-card.dragging { opacity: .5; }
@@ -609,6 +618,8 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 @media (max-width: 720px) {
   .task-board { grid-template-columns: 1fr; overflow-x: visible; scroll-snap-type: none; }
   .board-column { min-height: 0; }
+  #task-box > .task-board { flex: none; }
+  .board-column + .board-column { border-left: 0; border-top: 1px solid var(--fill-strong); }
   .calendar-grid { display: none; }
   .calendar-week { display: block; }
   .calendar-week .calendar-agenda-day { border: 1px solid var(--fill-strong); border-top: 0; padding: 0 10px 10px; }

@@ -29,7 +29,7 @@ from app.services.navigation import build_navigation
 from app.services.permissions import Authorizer, ChannelAccess, can_view_replies
 from app.services.post_views import build_views
 from app.services.realtime import Event, publish, publish_counts
-from app.services.tasks import MAX_TITLE, TaskError, expand_people
+from app.services.tasks import MAX_TITLE, TaskError, change_lines, expand_people
 
 router = APIRouter(tags=["schedule"], include_in_schema=False, dependencies=[Depends(current_user)])
 
@@ -210,6 +210,9 @@ async def event_context(
         "can_respond": doc.may_respond(user_id),
         "can_edit": doc.may_edit(user_id),
         "show_thread": can_view_replies(access, doc.post, user_id),
+        "changes": await change_lines(session, doc.post.id)
+        if can_view_replies(access, doc.post, user_id)
+        else None,
     }
 
 
