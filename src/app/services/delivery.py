@@ -18,6 +18,7 @@ from app.services.approvals import (
 from app.services.dispatch import receiving_for
 from app.services.events import event_row
 from app.services.flow_views import flow_todo_count, rows_for, stalled_flows
+from app.services.mail import activity_marker as mail_activity_marker
 from app.services.mail import unread_count as mail_unread_count
 from app.services.mentions import pending_acks
 from app.services.navigation import build_navigation, unread_payload
@@ -79,6 +80,8 @@ class CountState:
     unread: dict[str, dict[str, int]]
     watched: frozenset[int]
     mail: int = 0
+    # 내가 볼 수 있는 메일·회신의 마지막 번호. 바뀌면 열린 메일 화면이 새 회신을 불러온다.
+    mail_activity: int = 0
 
 
 async def count_state(user_id: int, version: int | None = None) -> CountState | None:
@@ -92,8 +95,9 @@ async def count_state(user_id: int, version: int | None = None) -> CountState | 
             return None
         navigation = await build_navigation(Authorizer(session, user))
         mail = await mail_unread_count(session, user_id)
+        mail_activity = await mail_activity_marker(session, user_id)
     watched = frozenset(channel.id for item in navigation for channel in item.channels)
-    return CountState(todo, unread_payload(navigation), watched, mail)
+    return CountState(todo, unread_payload(navigation), watched, mail, mail_activity)
 
 
 async def messages_for(event: Event, user_id: int) -> list[Message] | None:

@@ -517,6 +517,13 @@
     source.addEventListener("counts", (event) => showCount(badges, Number(event.data)));
     // 안 읽은 메일 수(mail_channel.md 9절)
     source.addEventListener("mail", (event) => showCount(document.querySelectorAll(".js-mail-count"), Number(event.data)));
+    // 메일 활동 번호가 바뀌면(새 메일, 새 회신, 발송 취소) 열린 메일 화면만 새로 그린다. 처음 값은 기준으로 둔다.
+    let mailActivity = null;
+    source.addEventListener("mail-activity", (event) => {
+      const changed = mailActivity !== null && mailActivity !== event.data;
+      mailActivity = event.data;
+      if (changed) refreshMail();
+    });
     source.addEventListener("unread", (event) => {
       try {
         showUnread(JSON.parse(event.data));
@@ -1448,6 +1455,39 @@
       }
       slot.remove();
     });
+  }
+
+  // 열린 메일의 회신 목록과 보관함 목록을 다시 불러온다. 회신 입력란과 펼쳐 둔 칸은 그대로 둔다.
+  async function refreshMail() {
+    document.querySelectorAll(".mail-replies-list[data-mail]").forEach((box) => {
+      const compact = box.dataset.compact ? "?compact=true" : "";
+      htmx.ajax("GET", `/mail/${box.dataset.mail}/replies${compact}`, { target: `#${box.id}`, swap: "innerHTML" });
+    });
+    const list = document.getElementById("mail-list");
+    if (!list) return;
+    const response = await fetch(location.href, { headers: { "HX-Request": "true" } });
+    if (!response.ok) return;
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const fresh = page.getElementById("mail-list");
+    const tabs = page.querySelector(".mail-tabs");
+    if (!fresh || !document.body.contains(list)) return;
+    const slot = list.querySelector(".mail-detail-slot");
+    if (slot) {
+      const row = fresh.querySelector(`#mail-row-${slot.dataset.post}`);
+      if (row) {
+        // 펼친 칸은 새로 받은 목록의 같은 줄 아래로 옮겨 쓰던 회신을 지킨다.
+        row.classList.add("is-open");
+        row.classList.remove("unread");
+        row.querySelectorAll(".mail-dot").forEach((dot) => dot.remove());
+        const link = row.querySelector("[data-mail-detail]");
+        if (link) link.setAttribute("aria-expanded", "true");
+        row.after(slot);
+      }
+    }
+    list.replaceWith(fresh);
+    htmx.process(fresh);
+    const oldTabs = document.querySelector(".mail-tabs");
+    if (tabs && oldTabs) oldTabs.replaceWith(tabs);
   }
 
   function toggleMailDetail(id) {

@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.core.db import SessionDep
 from app.core.deps import AuthzDep, current_user
 from app.core.markdown import render_markdown
-from app.core.templating import fragment, templates
+from app.core.templating import fragment, render_text, templates
 from app.models import Channel, Mail, MentionAck, Post
 from app.routers.posts import Files, check_upload_size, require_content, store_attachments
 from app.services import mail as mails
@@ -345,6 +345,40 @@ async def detail(
     if mail.sent_at is None:
         raise not_found()
     return await detail_response(session, authz, post, answer)
+
+
+@router.get("/mail/{post_id}/replies", response_class=HTMLResponse)
+async def replies_list(
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    compact: Annotated[bool, Query()] = False,
+) -> HTMLResponse:
+    """열린 메일 화면의 회신 목록만 다시 그린다. 회신 입력란에 쓰던 글은 건드리지 않는다.
+
+    화면에 보이는 회신까지 읽은 것으로 하고, 목록 줄의 회신 수도 함께 맞춘다.
+    """
+    post, mail = await visible_mail(session, authz, post_id)
+    if mail.sent_at is None:
+        raise not_found()
+    me = authz.user.id
+    box = await mails.my_box(session, post.id, me)
+    if box is None:
+        raise not_found()
+    if await mails.mark_read(session, post, box, me):
+        await publish_counts(session, [me])
+        await session.commit()
+    replies = await mails.visible_replies(session, post, me)
+    html = render_text(
+        "partials/mail_replies_list.html",
+        post=post,
+        replies=replies,
+        can_reply=mail.recalled_at is None,
+        compact=compact,
+    )
+    count = f"회신 {len(replies)}" if replies else ""
+    oob = f'<span id="mail-replies-{post.id}" class="muted" hx-swap-oob="true">{count}</span>'
+    return HTMLResponse(html + oob)
 
 
 @router.get("/mail/{post_id}/people")

@@ -59,6 +59,7 @@ async def count_stream(user_id: int, version: int | None = None) -> AsyncGenerat
     sent_todo: int | None = None
     sent_unread: str | None = None
     sent_mail: int | None = None
+    sent_activity: int | None = None
     try:
         while True:
             state = await uninterrupted(count_state(user_id, version))
@@ -79,6 +80,10 @@ async def count_stream(user_id: int, version: int | None = None) -> AsyncGenerat
                 sent_mail = state.mail
                 changed = True
                 yield format_event("mail", str(state.mail))
+            if state.mail_activity != sent_activity:
+                sent_activity = state.mail_activity
+                changed = True
+                yield format_event("mail-activity", str(state.mail_activity))
             if not changed:
                 yield ": ping\n\n"
             try:

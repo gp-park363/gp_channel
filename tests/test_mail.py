@@ -633,3 +633,57 @@ def test_expanded_mail_buttons_work_in_place() -> None:
     assert "HX-Redirect" not in recalled.headers and "다시 쓰기" in recalled.text
     # 전체 화면에서는 지금처럼 화면을 옮긴다.
     assert "HX-Redirect" in kim_browser.post(f"/mail/{post_id}/trash").headers
+
+
+def test_activity_marker_follows_visible_mail_only() -> None:
+    from app.services.mail import activity_marker
+
+    async def marker(user) -> int:
+        async with SessionLocal() as session:
+            return await activity_marker(session, user.id)
+
+    sender, kim, lee = add_user("보냄"), add_user("김"), add_user("이")
+    assert run(marker(kim)) == 0
+    post_id = mail_id(send(browser(sender), to=[kim, lee]))
+    assert run(marker(kim)) == post_id == run(marker(sender))
+    full = reply_id(reply(browser(kim), post_id, "모두에게"))
+    assert run(marker(lee)) == full
+    # 특정인 회신은 대상이 아닌 사람의 번호를 바꾸지 않는다.
+    private = reply_id(reply(browser(kim), post_id, "보낸 분께", targets=[sender]))
+    assert run(marker(sender)) == private and run(marker(lee)) == full
+    # 발송 취소한 메일은 받는 사람의 번호에서 빠진다.
+    other = mail_id(send(browser(sender), to=[lee]))
+    assert run(marker(lee)) == other
+    browser(sender).post(f"/mail/{other}/recall")
+    assert run(marker(lee)) == full
+
+
+def test_replies_list_refresh() -> None:
+    sender, kim, lee = add_user("보냄"), add_user("김"), add_user("이")
+    post_id = mail_id(send(browser(sender), to=[kim, lee]))
+    reply(browser(kim), post_id, "새로 온 회신")
+    reply(browser(kim), post_id, "이씨 모르게", targets=[sender])
+    lee_browser = browser(lee)
+    assert run(count_state(lee.id)).mail == 1
+    part = lee_browser.get(f"/mail/{post_id}/replies?compact=true")
+    assert part.status_code == 200 and "<html" not in part.text
+    assert "새로 온 회신" in part.text and "이씨 모르게" not in part.text
+    assert f'id="mail-replies-{post_id}" class="muted" hx-swap-oob="true">회신 1<' in part.text
+    # 화면에 보인 회신까지 읽은 것이 된다.
+    assert run(count_state(lee.id)).mail == 0
+    assert browser(add_user("남")).get(f"/mail/{post_id}/replies").status_code == 404
+
+
+def test_count_stream_sends_mail_activity() -> None:
+    from app.routers.events import count_stream
+
+    sender, kim = add_user("보냄"), add_user("김")
+    post_id = mail_id(send(browser(sender), to=[kim]))
+
+    async def scenario() -> list[str]:
+        stream = count_stream(kim.id)
+        events = [await anext(stream) for _ in range(4)]
+        await stream.aclose()
+        return events
+
+    assert f"event: mail-activity\ndata: {post_id}\n\n" in run(scenario())

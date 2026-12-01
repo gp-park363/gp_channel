@@ -447,6 +447,22 @@ async def unread_count(session: AsyncSession, me: int) -> int:
     ) or 0
 
 
+async def activity_marker(session: AsyncSession, me: int) -> int:
+    """내가 볼 수 있는 메일과 회신 중 가장 큰 글 번호. 바뀌면 열린 메일 화면을 새로 그린다.
+
+    번호만 보내므로 내용은 드러나지 않는다. 발송 취소로 메일이 빠져도 바뀔 수 있다.
+    """
+    reply = aliased(Post)
+    readable = readable_mail(Post.id, me)
+    root = await session.scalar(select(func.max(Post.id)).where(readable))
+    latest = await session.scalar(
+        select(func.max(reply.id))
+        .join(Post, Post.id == reply.parent_post_id)
+        .where(readable, _visible_reply(reply, me))
+    )
+    return max(root or 0, latest or 0)
+
+
 async def box_counts(session: AsyncSession, me: int) -> dict[str, int]:
     """보관함 이름 옆의 숫자. 받은 메일함은 안 읽은 수, 임시 보관함은 전체 수다."""
     _, latest_other, _ = _reply_columns(me)

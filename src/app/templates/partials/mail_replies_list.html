@@ -1,0 +1,17 @@
+{# 메일 회신 목록. 메일 화면이 열린 채로 새 회신이 오면 이 부분만 다시 불러온다(/mail/{id}/replies). #}
+  <h2 id="replies-title-{{ post.id }}">회신 <span class="muted">{{ replies|length }}</span></h2>
+  {% for r in replies %}
+  <article class="mail-reply{% if r.target_names %} private{% endif %}" id="post-{{ r.post.id }}">
+    <header class="row">
+      {% if r.target_names %}<span class="tag blue" title="쓴 사람과 대상만 봅니다">🔒 {{ r.target_names|join(", ") }}에게</span>{% endif %}
+      <strong>{{ r.author_name }}</strong>
+      <time class="muted">{{ r.post.created_at|time }}</time>
+      <span class="spacer"></span>
+      {% if can_reply and r.answer_ids %}<a class="link" href="/mail/{{ post.id }}?answer={{ r.post.id }}#reply"{% if compact %} hx-get="/mail/{{ post.id }}/detail?answer={{ r.post.id }}" hx-target="closest .mail-detail-slot" hx-swap="innerHTML show:#reply-{{ post.id }}:top"{% endif %}>이 사람들에게 답하기</a>{% endif %}
+    </header>
+    <div class="body markdown">{{ r.body_html|safe }}</div>
+    {% with v = r %}{% include "partials/attachment_list.html" %}{% endwith %}
+  </article>
+  {% else %}
+  <p class="muted">아직 회신이 없습니다.</p>
+  {% endfor %}
