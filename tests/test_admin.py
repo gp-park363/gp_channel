@@ -343,3 +343,18 @@ def test_system_admin_orders_groups_for_everyone() -> None:
         .status_code
         == 403
     )
+
+
+def test_system_admin_reads_threads_and_replies_in_every_channel() -> None:
+    owner = add_user("owner")
+    channel = add_channel(add_group(owner), name="비공개채널")
+    grant(channel, owner, **FULL)
+    signed_in = browser(owner)
+    created = post_id(signed_in.post(f"/channels/{channel.id}/posts", data={"body": "원글"}))
+    reply = signed_in.post(f"/posts/{created}/replies", data={"body": "비밀답글"})
+    assert reply.status_code == 200
+    admin = admin_browser(add_user("admin"))
+    assert f"/posts/{created}/thread" in admin.get(f"/channels/{channel.id}").text
+    thread = admin.get(f"/posts/{created}/thread")
+    assert thread.status_code == 200 and "비밀답글" in thread.text
+    assert admin.post(f"/posts/{created}/replies", data={"body": "x"}).status_code == 403
