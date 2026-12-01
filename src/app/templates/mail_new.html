@@ -1,0 +1,44 @@
+{% extends "page.html" %}
+{% from "partials/editor.html" import editor %}
+{% from "partials/flow_fields.html" import people_picker %}
+{% block title %}메일 쓰기 · 바로채널{% endblock %}
+{% block content %}
+{% include "partials/mail_tabs.html" %}
+<form class="section stack mail-form" hx-post="/mail" hx-encoding="multipart/form-data">
+  {% if draft_id %}<input type="hidden" name="draft_id" value="{{ draft_id }}">{% endif %}
+  {% if source %}
+  <input type="hidden" name="source_post_id" value="{{ source[1].id }}">
+  <input type="hidden" name="source_kind" value="{{ source[0] }}">
+  <p class="muted">{% if source[0] == "forward" %}<a href="/mail/{{ source[1].id }}">원 메일</a>의 본문을 인용으로 채웠습니다. 회신은 옮기지 않습니다. 받는 사람에게는 원 메일 링크가 남지만, 원 메일의 참여자만 열 수 있습니다.{% else %}발송 취소한 메일의 내용을 불러왔습니다. 고쳐서 새 메일로 보냅니다.{% endif %}</p>
+  {% endif %}
+  <div class="stack-field">
+    <span class="field-label">받는 사람 <b class="required">필수</b></span>
+    {{ people_picker("to", "/mail/people", form.to, max=100000, placeholder="이름, 이메일, 소속으로 찾기 (소속은 소속원 전원)") }}
+  </div>
+  <div class="stack-field">
+    <span class="field-label">참조 <small class="muted">선택</small></span>
+    {{ people_picker("cc", "/mail/people", form.cc, max=100000, placeholder="이름, 이메일, 소속으로 찾기") }}
+  </div>
+  <label>제목 <input name="title" required maxlength="200" value="{{ form.title }}"></label>
+  {{ editor("본문", value=form.body, rows=12) }}
+  <fieldset class="flow-options">
+    <legend>확인 요청 <small class="muted">고른 사람에게 "읽음 확인" 버튼이 뜨고, 누를 때까지 내 할 일에 남습니다</small></legend>
+    <label class="check"><input type="checkbox" name="ack_all_to" value="true"> 받는 사람 모두</label>
+    {{ people_picker("ack", "/mail/people", form.ack, max=100000, placeholder="받는 사람·참조 중에서 고르기") }}
+  </fieldset>
+  {% if draft_id %}<p class="muted">임시저장한 첨부는 그대로 남고, 새로 고른 파일이 더해집니다.</p>{% endif %}
+  {% if source_files %}
+  <fieldset class="flow-options"><legend>함께 보낼 원 메일 첨부</legend>
+    {% for file in source_files %}<label class="check"><input type="checkbox" name="source_files" value="{{ file.id }}" checked> {{ file.file_name }} <span class="muted">{{ file.size|filesize }}</span></label>{% endfor %}
+  </fieldset>
+  {% endif %}
+  {% include "partials/file_picker.html" %}
+  <div class="row">
+    <button class="primary" name="action" value="send">보내기</button>
+    <button name="action" value="draft" formnovalidate>임시저장</button>
+    <span class="spacer"></span>
+    {% if draft_id %}<button type="button" class="link danger" hx-post="/mail/drafts/{{ draft_id }}/delete" hx-confirm="이 임시저장을 지울까요?">임시저장 삭제</button>{% endif %}
+  </div>
+  <p class="muted">보낸 메일은 고칠 수 없습니다. 보낸 지 1시간 이내이고 아무도 열지 않았으면 발송을 취소할 수 있습니다.</p>
+</form>
+{% endblock %}

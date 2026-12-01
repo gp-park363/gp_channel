@@ -28,11 +28,13 @@ from app.models.flow import (
     FlowSubmission,
     FlowTask,
 )
+from app.models.mail import MAIL_ROLES, Mail, MailBox, MailReplyTarget
 from app.models.org import Department, User, UserDepartment
 from app.models.poll import Poll, PollOption, PollVote, PollVoteHistory
 from app.models.push import PushOutbox, PushPreference, PushSubscription
 from app.models.space import (
     CHANNEL_TYPES,
+    SYSTEM_CHANNEL_TYPES,
     Channel,
     GroupManager,
     PermissionGrant,
@@ -77,6 +79,10 @@ __all__ = [
     "FlowSubmission",
     "FlowTask",
     "GroupManager",
+    "MAIL_ROLES",
+    "Mail",
+    "MailBox",
+    "MailReplyTarget",
     "MentionAck",
     "PermissionGrant",
     "Poll",
@@ -89,6 +95,7 @@ __all__ = [
     "PushSubscription",
     "PostRevision",
     "Reaction",
+    "SYSTEM_CHANNEL_TYPES",
     "EVENT_RESPONSES",
     "EventAttendee",
     "ScheduleEvent",

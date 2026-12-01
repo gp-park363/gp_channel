@@ -58,6 +58,7 @@ async def count_stream(user_id: int, version: int | None = None) -> AsyncGenerat
     queue = hub.subscribe_user(user_id)
     sent_todo: int | None = None
     sent_unread: str | None = None
+    sent_mail: int | None = None
     try:
         while True:
             state = await uninterrupted(count_state(user_id, version))
@@ -74,6 +75,10 @@ async def count_stream(user_id: int, version: int | None = None) -> AsyncGenerat
                 sent_unread = unread
                 changed = True
                 yield format_event("unread", unread)
+            if state.mail != sent_mail:
+                sent_mail = state.mail
+                changed = True
+                yield format_event("mail", str(state.mail))
             if not changed:
                 yield ": ping\n\n"
             try:

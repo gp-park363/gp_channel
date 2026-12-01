@@ -75,6 +75,12 @@ def not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "글을 찾을 수 없습니다.")
 
 
+def reject_mail(channel: Channel) -> None:
+    """메일은 메일 화면에서만 회신한다. 보낸 뒤 고치거나 지우거나 반응할 수 없다."""
+    if channel.type == "mail":
+        raise HTTPException(status.HTTP_409_CONFLICT, "메일은 메일 화면에서 다룹니다.")
+
+
 async def channel_access(
     session: AsyncSession, authz: Authorizer, channel_id: int
 ) -> tuple[Channel, ChannelAccess]:
@@ -222,6 +228,8 @@ async def create_post(
 @router.get("/posts/{post_id}/thread", response_class=HTMLResponse)
 async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
     post, parent, channel, access = await post_context(session, authz, post_id)
+    # 메일 회신에는 특정인 회신이 섞여 있어 메일 화면이 사람마다 걸러 보여 준다.
+    reject_mail(channel)
     if (
         parent is not None
         or post.deleted_at is not None
@@ -260,6 +268,7 @@ async def create_reply(
     files = files or []
     # 글 삭제와 답글 작성이 겹쳐도 F-18이 깨지지 않도록 부모 행을 잠근다.
     post, parent, channel, access = await post_context(session, authz, post_id, lock=True)
+    reject_mail(channel)
     if parent is not None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "쓰레드는 1단계만 쓸 수 있습니다.")
     if not can_write_reply(access, post, authz.user.id):
@@ -304,6 +313,8 @@ async def post_page(
         return RedirectResponse(f"/flows/{post.id}", status.HTTP_303_SEE_OTHER)
     if channel.type == "task":
         return RedirectResponse(f"/tasks/{post.id}", status.HTTP_303_SEE_OTHER)
+    if channel.type == "mail":
+        return RedirectResponse(f"/mail/{post.id}", status.HTTP_303_SEE_OTHER)
     (view,) = await build_views(session, [post], authz, channel, access)
     return templates.TemplateResponse(
         request,
@@ -337,6 +348,7 @@ async def editable_view(
 ) -> tuple[Post, Post | None, Channel, ChannelAccess]:
     context = await post_context(session, authz, post_id, lock=lock)
     post, parent, channel, access = context
+    reject_mail(channel)
     (view,) = await build_views(session, [post], authz, channel, access, parent)
     # F-92, F-93: 업무 기록은 고칠 수 없지만 작성자가 지울 수는 있다.
     # 할 일도 할 일 화면에서 고치고, 지우는 것은 일반 글과 같다(F-17, F-18).
@@ -635,6 +647,7 @@ async def toggle_reaction(
     post_id: int, session: SessionDep, authz: AuthzDep, emoji: Annotated[str, Form()]
 ) -> HTMLResponse:
     post, parent, channel, access = await post_context(session, authz, post_id)
+    reject_mail(channel)
     if emoji not in EMOJIS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "지원하지 않는 반응입니다.")
     if not access.read or post.deleted_at is not None:
@@ -661,7 +674,7 @@ async def toggle_reaction(
 @router.post("/posts/{post_id}/pin", response_class=HTMLResponse)
 async def toggle_pin(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
     post, parent, channel, access = await post_context(session, authz, post_id)
-    unpinnable = channel.type in ("approval", "flow", "task")
+    unpinnable = channel.type in ("approval", "flow", "task", "mail")
     if parent is not None or unpinnable or post.deleted_at is not None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "고정할 수 없는 글입니다.")
     if not await authz.is_manager(channel):

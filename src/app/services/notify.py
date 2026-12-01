@@ -64,6 +64,8 @@ KINDS = {
     "event_invited": Kind("일정에 초대되었습니다", "event", 64),
     "task_done": Kind("할 일이 완료되었습니다", "task_done", 40),
     "task_digest": Kind("할 일과 일정 모아 보기", "task_digest", 10),
+    "mail": Kind("새 메일이 왔습니다", "mail", 45),
+    "mail_reply": Kind("회신이 왔습니다", "mail", 42),
     "approval_reference": Kind("참조 문서가 왔습니다", "approval_reference", 30),
     "approval_receiving": Kind("수신 대기 문서가 왔습니다", "approval_receiving", 20),
 }
@@ -88,6 +90,7 @@ GROUPS = [
         True,
     ),
     ("event", "일정 초대·변경", "일정에 초대됨, 일시·장소가 바뀜, 취소됨", True),
+    ("mail", "메일", "새 메일, 회신", True),
     ("task_done", "할 일 완료", "내가 맡은 할 일을 책임자가 완료함", False),
     ("approval_reference", "참조 문서", "참조자로 지정됨", False),
     ("approval_receiving", "수신 대기", "수신 채널에 문서가 옴. 받을 사람이 많을 수 있다", False),
@@ -231,6 +234,8 @@ def url_for(kind: str, post_id: int) -> str:
         return f"/approvals/{post_id}"
     if kind.startswith("flow_"):
         return f"/flows/{post_id}"
+    if kind == "mail":
+        return f"/mail/{post_id}"
     # 답글이면 원글 화면으로, 결재·워크플로우 글이면 그 화면으로 옮겨 준다.
     return f"/posts/{post_id}"
 
@@ -246,6 +251,9 @@ async def still_pending(session: AsyncSession, kind: str, post: Post, user_id: i
                 )
             )
         )
+    if kind.startswith("mail"):
+        # 볼 수 있는지는 decide가 이미 판정했다. 발송 취소한 메일은 거기서 빠진다.
+        return True
     if kind.startswith("approval_"):
         approval = await session.scalar(select(Approval).where(Approval.post_id == post.id))
         return approval is not None and await approval_pending(session, kind, approval, user_id)

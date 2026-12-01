@@ -27,6 +27,7 @@ from app.routers import (
     events,
     flows,
     health,
+    mail,
     org,
     pages,
     polls,
@@ -142,6 +143,7 @@ def create_app() -> FastAPI:
         attachments,
         events,
         alerts,
+        mail,
     ):
         application.include_router(module.router)
     application.include_router(work.hook_router)

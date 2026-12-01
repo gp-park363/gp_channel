@@ -18,6 +18,7 @@ from app.services.approvals import (
 from app.services.dispatch import receiving_for
 from app.services.events import event_row
 from app.services.flow_views import flow_todo_count, rows_for, stalled_flows
+from app.services.mail import unread_count as mail_unread_count
 from app.services.mentions import pending_acks
 from app.services.navigation import build_navigation, unread_payload
 from app.services.permissions import Authorizer, can_view_replies
@@ -69,11 +70,15 @@ async def todo_count(user_id: int) -> int | None:
 
 @dataclass(frozen=True)
 class CountState:
-    """개수 연결이 보내는 값. todo는 내 할 일 개수, unread는 채널·그룹별 새 글 수다."""
+    """개수 연결이 보내는 값. todo는 내 할 일 개수, unread는 채널·그룹별 새 글 수다.
+
+    mail은 안 읽은 메일 수다(받은 메일함과 보낸 메일함).
+    """
 
     todo: int
     unread: dict[str, dict[str, int]]
     watched: frozenset[int]
+    mail: int = 0
 
 
 async def count_state(user_id: int, version: int | None = None) -> CountState | None:
@@ -86,8 +91,9 @@ async def count_state(user_id: int, version: int | None = None) -> CountState | 
         if signed_out(user, version):
             return None
         navigation = await build_navigation(Authorizer(session, user))
+        mail = await mail_unread_count(session, user_id)
     watched = frozenset(channel.id for item in navigation for channel in item.channels)
-    return CountState(todo, unread_payload(navigation), watched)
+    return CountState(todo, unread_payload(navigation), watched, mail)
 
 
 async def messages_for(event: Event, user_id: int) -> list[Message] | None:

@@ -34,7 +34,7 @@ async def build_navigation(authz: Authorizer) -> list[NavGroup]:
     rows = await authz.session.execute(
         select(WorkspaceGroup, Channel)
         .outerjoin(Channel, Channel.group_id == WorkspaceGroup.id)
-        .where(WorkspaceGroup.archived_at.is_(None))
+        .where(WorkspaceGroup.archived_at.is_(None), WorkspaceGroup.is_system.is_(False))
         .order_by(WorkspaceGroup.name, WorkspaceGroup.id, Channel.sort_order, Channel.id)
     )
     groups: dict[int, NavGroup] = {}

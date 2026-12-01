@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -82,6 +82,7 @@ ACTION_LABELS = {
     "mention.reconfirm": "재확인 요청",
     "permission.change": "권한 변경",
     "post.delete": "글 삭제",
+    "mail.recall": "메일 발송 취소",
     "system.seed": "샘플 데이터 생성",
     "user.create": "사용자 등록",
     "user.update": "사용자 변경",
@@ -110,6 +111,7 @@ ACTION_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
     "work.": ("업무", ("work.",)),
     "flow.": ("워크플로우", ("flow.",)),
     "task.": ("할 일·일정", ("task.", "event.")),
+    "mail.": ("메일", ("mail.",)),
     "group.": ("그룹", ("group.",)),
     "org.": ("조직", ("user.", "department.")),
     "admin.": ("관리자", ("admin.", "system.")),
@@ -282,7 +284,15 @@ class Names:
     async def load(self, session: AsyncSession) -> "Names":
         for kind, ids in self.wanted.items():
             model, column = MODELS[kind]
-            rows = await session.execute(select(model.id, column).where(model.id.in_(ids)))
+            query = select(model.id, column).where(model.id.in_(ids))
+            if kind == "post":
+                # 메일 제목은 관리자에게도 보이지 않는다(mail_channel.md 13절). 번호만 남긴다.
+                query = (
+                    select(Post.id, case((Channel.type == "mail", None), else_=Post.title))
+                    .join(Channel, Channel.id == Post.channel_id)
+                    .where(Post.id.in_(ids))
+                )
+            rows = await session.execute(query)
             self.found[kind] = {number: name or "" for number, name in rows}
         return self
 

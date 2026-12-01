@@ -44,14 +44,19 @@ ImportMode = Annotated[str, Form(alias="mode", pattern="^(check|apply)$")]
 
 async def get_group(session: AsyncSession, group_id: int) -> WorkspaceGroup:
     group = await session.get(WorkspaceGroup, group_id)
-    if group is None:
+    # 메일 같은 시스템 그룹은 관리하지 않는다.
+    if group is None or group.is_system:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "그룹을 찾을 수 없습니다.")
     return group
 
 
 @router.get("/groups", response_class=HTMLResponse)
 async def groups_page(request: Request, session: SessionDep, user: AdminUser) -> HTMLResponse:
-    groups = await session.scalars(select(WorkspaceGroup).order_by(WorkspaceGroup.name))
+    groups = await session.scalars(
+        select(WorkspaceGroup)
+        .where(WorkspaceGroup.is_system.is_(False))
+        .order_by(WorkspaceGroup.name)
+    )
     return templates.TemplateResponse(
         request,
         "admin_groups.html",

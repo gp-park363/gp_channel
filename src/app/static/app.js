@@ -194,6 +194,8 @@
     showToast(errorText(event.detail.xhr));
   });
   document.body.addEventListener("htmx:sendError", () => showToast("서버에 연결하지 못했습니다."));
+  // 서버가 HX-Trigger로 보낸 안내 문구(예: 메일을 휴지통으로 옮김)
+  document.body.addEventListener("baro-toast", (event) => showToast(event.detail.value));
 
   document.body.addEventListener("htmx:afterRequest", (event) => {
     const form = event.detail.elt;
@@ -501,17 +503,20 @@
     if (currentId && data.channels[currentId] > 0) readCurrentChannel(currentId);
   }
 
+  function showCount(badges, count) {
+    badges.forEach((badge) => {
+      badge.textContent = count > 99 ? "99+" : String(count);
+      badge.hidden = count === 0;
+    });
+  }
+
   function setupTodoCount() {
     const badges = document.querySelectorAll(".js-todo-count");
     if (!badges.length) return;
     const source = new VisibleEventSource("/events/me");
-    source.addEventListener("counts", (event) => {
-      const count = Number(event.data);
-      badges.forEach((badge) => {
-        badge.textContent = count > 99 ? "99+" : String(count);
-        badge.hidden = count === 0;
-      });
-    });
+    source.addEventListener("counts", (event) => showCount(badges, Number(event.data)));
+    // 안 읽은 메일 수(mail_channel.md 9절)
+    source.addEventListener("mail", (event) => showCount(document.querySelectorAll(".js-mail-count"), Number(event.data)));
     source.addEventListener("unread", (event) => {
       try {
         showUnread(JSON.parse(event.data));
@@ -942,6 +947,21 @@
     });
   }
   document.addEventListener("DOMContentLoaded", () => setupPickers(document));
+
+  // 메일 회신: 입력란 첫머리에 @를 치면 받는 사람 칸으로 옮겨 참여자를 찾는다(mail_channel.md 6절).
+  // 고른 사람은 입력란 위의 칩이 되고 본문에는 남지 않는다. 첫머리가 아닌 @는 평문이다.
+  document.body.addEventListener("input", (event) => {
+    const area = event.target;
+    if (!(area instanceof HTMLTextAreaElement) || !area.closest(".mail-reply-form")) return;
+    const typed = /^@(\S*)$/.exec(area.value);
+    if (!typed) return;
+    const search = area.closest("form").querySelector(".people-picker .line-search input");
+    if (!search) return;
+    area.value = "";
+    search.value = typed[1];
+    search.focus();
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   document.body.addEventListener("htmx:load", (event) => setupPickers(event.target));
 
   // 화면을 연 뒤 추가 내용이 올라왔으면 서버가 한 번 막는다. 확인한 것으로 바꿔 두면 다시 눌러 진행한다.
@@ -1415,6 +1435,48 @@
     if (!item) return;
     event.preventDefault();
     toggleDocDetail(item.dataset.docDetail);
+  });
+
+  // 메일 보관함. 고른 메일은 그 행 아래에 내용을 펼친다(문서 채널과 같은 방식). 한 번에 하나만 연다.
+  function closeMailDetails() {
+    document.querySelectorAll(".mail-detail-slot").forEach((slot) => {
+      const row = document.getElementById(`mail-row-${slot.dataset.post}`);
+      if (row) {
+        row.classList.remove("is-open");
+        const link = row.querySelector("[data-mail-detail]");
+        if (link) link.setAttribute("aria-expanded", "false");
+      }
+      slot.remove();
+    });
+  }
+
+  function toggleMailDetail(id) {
+    const row = document.getElementById(`mail-row-${id}`);
+    if (!row) return;
+    const opened = document.getElementById(`mail-detail-${id}`);
+    closeMailDetails();
+    if (opened) return;
+    const slot = document.createElement("li");
+    slot.id = `mail-detail-${id}`;
+    slot.className = "mail-detail-slot";
+    slot.dataset.post = id;
+    slot.innerHTML = '<p class="muted">불러오는 중…</p>';
+    row.after(slot);
+    row.classList.add("is-open");
+    // 열면 읽은 것이 된다. 굵은 표시는 바로 지우고, 메뉴의 개수는 서버가 다시 보내 준다.
+    row.classList.remove("unread");
+    row.querySelectorAll(".mail-dot").forEach((dot) => dot.remove());
+    row.querySelector("[data-mail-detail]").setAttribute("aria-expanded", "true");
+    htmx.ajax("GET", `/mail/${id}/detail`, { target: `#mail-detail-${id}`, swap: "innerHTML" });
+  }
+
+  document.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+    if (event.target.closest(".js-close-mail")) { closeMailDetails(); return; }
+    const item = event.target.closest("#mail-list a[data-mail-detail]");
+    if (!item) return;
+    event.preventDefault();
+    toggleMailDetail(item.dataset.mailDetail);
   });
 
   document.addEventListener("DOMContentLoaded", () => {

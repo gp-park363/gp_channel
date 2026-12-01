@@ -1,0 +1,42 @@
+{% extends "page.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ boxes[box] }} · 메일 · 바로채널{% endblock %}
+{% block content %}
+{% include "partials/mail_tabs.html" %}
+<form class="row mail-filter" method="get" action="{{ '/mail' if box == 'inbox' else '/mail/' ~ box }}" role="search">
+  <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="제목, 본문으로 찾기" aria-label="메일 찾기">
+  {% if box != "drafts" %}<label class="check"><input type="checkbox" name="unread" value="true"{% if unread %} checked{% endif %} onchange="this.form.requestSubmit()"> 안 읽은 메일만</label>{% endif %}
+  {% if box == "inbox" %}<label class="check"><input type="checkbox" name="ack" value="true"{% if ack %} checked{% endif %} onchange="this.form.requestSubmit()"> 확인 요청만</label>{% endif %}
+  <button>찾기</button>
+</form>
+<section class="section mail-box">
+  <div class="mail-list-head" aria-hidden="true"><span>{% if box in ("sent", "drafts") %}받는 사람{% else %}보낸 사람{% endif %}</span><span>제목</span><span>{% if box == "trash" %}넣은 시각{% elif box == "drafts" %}고친 시각{% else %}보낸 시각{% endif %}</span></div>
+  <ul class="list mail-list" id="mail-list">
+    {% for row in rows %}
+    <li class="mail-row{% if row.unread %} unread{% endif %}" id="mail-row-{{ row.post.id }}">
+      <a class="mail-link" href="{{ '/mail/new?draft=' ~ row.post.id if box == 'drafts' else '/mail/' ~ row.post.id }}"{% if box != "drafts" %} data-mail-detail="{{ row.post.id }}" aria-expanded="false"{% endif %}>
+        <span class="mail-who">{% if row.box.role == "from" %}{{ row.recipients }}{% else %}{{ row.author_name }}{% endif %}</span>
+        <span class="mail-title">
+          {% if row.unread %}<i class="mail-dot" aria-hidden="true"></i><span class="sr-only">안 읽음</span>{% endif %}
+          <span id="mail-flags-{{ row.post.id }}" class="mail-flags">{% if row.recalled %}<span class="tag danger">발송 취소</span>{% endif %}{% if row.ack_pending %}<span class="tag blue">확인 요청</span>{% endif %}</span>
+          <span class="mail-subject">{{ row.post.title }}</span>
+          {% if row.has_files %}<span class="mail-file" title="첨부 있음">{{ icon("file") }}<span class="sr-only">첨부 있음</span></span>{% endif %}
+          <span id="mail-replies-{{ row.post.id }}" class="muted">{% if row.reply_count %}회신 {{ row.reply_count }}{% endif %}</span>
+        </span>
+        <time class="muted">{% if box == "trash" %}{{ row.box.trashed_at|time }}{% elif box == "drafts" %}{{ (row.post.edited_at or row.post.created_at)|time }}{% else %}{{ (row.mail.sent_at or row.post.created_at)|time }}{% endif %}</time>
+      </a>
+    </li>
+    {% else %}
+    <li class="muted mail-empty">{% if q or unread or ack %}찾은 메일이 없습니다.{% elif box == "inbox" %}받은 메일이 없습니다.{% elif box == "sent" %}보낸 메일이 없습니다.{% elif box == "drafts" %}임시저장한 메일이 없습니다.{% else %}휴지통이 비어 있습니다.{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if page_no > 1 or has_more %}
+  <div class="row pager">
+    {% set base = ('/mail' if box == 'inbox' else '/mail/' ~ box) ~ '?q=' ~ (q|urlencode) ~ ('&unread=true' if unread else '') ~ ('&ack=true' if ack else '') %}
+    {% if page_no > 1 %}<a class="button" href="{{ base }}&page={{ page_no - 1 }}">이전</a>{% endif %}
+    <span class="spacer"></span>
+    {% if has_more %}<a class="button" href="{{ base }}&page={{ page_no + 1 }}">다음</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

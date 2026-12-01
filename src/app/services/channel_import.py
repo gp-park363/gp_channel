@@ -110,7 +110,9 @@ class Scope:
 
 
 async def _scope(session: AsyncSession, group_ids: set[int] | None) -> Scope:
-    query = select(WorkspaceGroup).where(WorkspaceGroup.archived_at.is_(None))
+    query = select(WorkspaceGroup).where(
+        WorkspaceGroup.archived_at.is_(None), WorkspaceGroup.is_system.is_(False)
+    )
     if group_ids is not None:
         query = query.where(WorkspaceGroup.id.in_(group_ids))
     groups = list(await session.scalars(query))

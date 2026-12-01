@@ -412,7 +412,9 @@ async def import_groups(
         return report
 
     groups: dict[str, list[WorkspaceGroup]] = {}
-    for group in await session.scalars(select(WorkspaceGroup)):
+    for group in await session.scalars(
+        select(WorkspaceGroup).where(WorkspaceGroup.is_system.is_(False))
+    ):
         groups.setdefault(group.name, []).append(group)
     active = {
         item.email: item
@@ -627,7 +629,11 @@ async def export_groups(session: AsyncSession) -> bytes:
             "; ".join(managers.get(group.id, [])),
             "보관" if group.archived_at else "사용",
         ]
-        for group in await session.scalars(select(WorkspaceGroup).order_by(WorkspaceGroup.name))
+        for group in await session.scalars(
+            select(WorkspaceGroup)
+            .where(WorkspaceGroup.is_system.is_(False))
+            .order_by(WorkspaceGroup.name)
+        )
     ]
     emails = await session.scalars(
         select(User.email).where(User.status == "active").order_by(User.email)

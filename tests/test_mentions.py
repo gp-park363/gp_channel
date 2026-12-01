@@ -365,6 +365,8 @@ def test_count_stream_sends_on_connect_and_on_change(space) -> None:
         assert await anext(stream) == "event: counts\ndata: 1\n\n"
         # 이어서 채널별 새 글 수를 한 번 보낸다.
         assert (await anext(stream)).startswith("event: unread\n")
+        # 안 읽은 메일 수도 처음에 한 번 보낸다(mail_channel.md 9절).
+        assert await anext(stream) == "event: mail\ndata: 0\n\n"
         waiting = asyncio.create_task(anext(stream))
         await asyncio.sleep(0)
         async with SessionLocal() as session:

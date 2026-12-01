@@ -8,6 +8,7 @@ from sqlalchemy.orm import aliased
 
 from app.core.markdown import plain_summary
 from app.models import Approval, Channel, Post, User, WorkspaceGroup
+from app.services.mail import find_mail_channel, search_condition
 from app.services.permissions import Authorizer
 
 RESULT_LIMIT = 50
@@ -54,11 +55,13 @@ async def search_posts(
             write_only.add(channel.id)
         if access.reply_read:
             replies.add(channel.id)
-    if not (read or write_only):
-        return []
-
     me = authz.user.id
     parent = aliased(Post)
+    # 메일은 채널 권한이 아니라 메일마다 참여자로 판정한다. 범위를 좁히지 않은 검색에만 넣는다.
+    mail = await find_mail_channel(session) if group_id is None and channel_id is None else None
+    if not (read or write_only or mail):
+        return []
+
     approval = aliased(Approval)
     root_visible = or_(
         Post.channel_id.in_(read),
@@ -72,7 +75,7 @@ async def search_posts(
         ),
     )
     rows = await session.execute(
-        select(Post, Channel.name, User.name, approval.title, parent.id)
+        select(Post, Channel.name, User.name, approval.title, parent.id, Channel.type)
         .join(Channel, Channel.id == Post.channel_id)
         .join(User, User.id == Post.author_id)
         .outerjoin(parent, parent.id == Post.parent_post_id)
@@ -83,6 +86,7 @@ async def search_posts(
             or_(
                 and_(Post.parent_post_id.is_(None), root_visible),
                 and_(Post.parent_post_id.is_not(None), reply_visible),
+                and_(Post.channel_id == mail.id, search_condition(me, parent)) if mail else false(),
             ),
             or_(
                 Post.body_md.icontains(query, autoescape=True),
@@ -94,10 +98,12 @@ async def search_posts(
         .limit(RESULT_LIMIT)
     )
     results = []
-    for post, channel_name, author_name, approval_title, parent_id in rows:
+    for post, channel_name, author_name, approval_title, parent_id, channel_type in rows:
         root = parent_id or post.id
         # 답글의 원글이 결재면 /posts/{id}가 결재 화면으로 넘겨 준다.
         page = f"/approvals/{root}" if approval_title else f"/posts/{root}"
+        if channel_type == "mail":
+            page = f"/mail/{root}"
         results.append(
             SearchResult(
                 href=page if parent_id is None else f"{page}#post-{post.id}",

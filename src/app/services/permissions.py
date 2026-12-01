@@ -2,6 +2,7 @@
 
 순서: 승인자 자동 부여 > 사용자 설정(채널, 그룹) > 소속 설정(상위 소속까지) > 기본 차단.
 워크플로우 채널에 등록된 담당자도 승인자 자리에서 판정하되 쓰기는 주지 않는다.
+메일 채널은 이 순서를 쓰지 않는다. 채널 권한은 아무에게도 없고, 메일마다 참여자만 읽는다.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -25,6 +26,9 @@ from app.models import (
     FlowPick,
     FlowTask,
     GroupManager,
+    Mail,
+    MailBox,
+    MailReplyTarget,
     PermissionGrant,
     Post,
     User,
@@ -58,6 +62,10 @@ def is_disabled(channel: Channel) -> bool:
 def is_closed(channel: Channel) -> bool:
     """보관한 그룹이나 사용을 중지한 유형의 채널. 누구에게도 열리지 않는다."""
     return channel.group.archived_at is not None or is_disabled(channel)
+
+
+def is_mail(channel: Channel) -> bool:
+    return channel.type == "mail"
 
 
 def available_types() -> dict[str, str]:
@@ -191,6 +199,8 @@ async def document_users(session: AsyncSession, channel: Channel, root_post_id: 
     """글 단위로 읽고 답할 수 있는 사람."""
     if is_closed(channel):
         return set()
+    if is_mail(channel):
+        return await mail_participants(session, root_post_id)
     rows = await session.execute(
         _document_posts_query(lambda people: people.c.post_id == root_post_id)
     )
@@ -202,7 +212,7 @@ async def access_for_users(
 ) -> dict[int, ChannelAccess]:
     """여러 사람을 한 번에 판정한다. @소속이 수백 명으로 펼쳐져도 쿼리 수가 늘지 않는다."""
     ids = set(user_ids)
-    if not ids or is_closed(channel):
+    if not ids or is_closed(channel) or is_mail(channel):
         return dict.fromkeys(ids, NO_ACCESS)
     parents = dict((await session.execute(select(Department.id, Department.parent_id))).all())
     memberships = await session.execute(
@@ -260,6 +270,46 @@ async def access_for_users(
     }
 
 
+def _mail_readers():
+    """(메일, 사람, 역할). 보낸 메일의 참여자다. 발송 취소한 메일은 보낸 사람만 남는다."""
+    return (
+        select(MailBox.post_id, MailBox.user_id, MailBox.role)
+        .join(Mail, Mail.post_id == MailBox.post_id)
+        .where(
+            Mail.sent_at.is_not(None),
+            or_(Mail.recalled_at.is_(None), MailBox.role == "from"),
+        )
+    )
+
+
+async def mail_participants(session: AsyncSession, root_post_id: int) -> set[int]:
+    rows = await session.execute(_mail_readers().where(MailBox.post_id == root_post_id))
+    return {user_id for _, user_id, _ in rows}
+
+
+async def reply_targets(session: AsyncSession, reply_ids: Iterable[int]) -> dict[int, set[int]]:
+    """특정인 회신의 대상. 결과에 없는 회신은 전체 회신이다."""
+    ids = set(reply_ids)
+    if not ids:
+        return {}
+    targets: dict[int, set[int]] = {}
+    for post_id, user_id in await session.execute(
+        select(MailReplyTarget.post_id, MailReplyTarget.user_id).where(
+            MailReplyTarget.post_id.in_(ids)
+        )
+    ):
+        targets.setdefault(post_id, set()).add(user_id)
+    return targets
+
+
+def can_see_mail_reply(targets: set[int] | None, reply: Post, user_id: int) -> bool:
+    """특정인 회신은 쓴 사람과 대상만 본다."""
+    return not targets or reply.author_id == user_id or user_id in targets
+
+
+MAIL_PARTICIPANT = ChannelAccess(read=True, write=False, reply_read=True, reply_write=True)
+
+
 class Authorizer:
     """한 요청 안에서 판정 재료를 한 번만 읽어 재사용한다."""
 
@@ -273,6 +323,8 @@ class Authorizer:
         self._approver_channels: set[int] = set()
         self._assignee_channels: set[int] = set()
         self._document_posts: set[int] = set()
+        # 메일 번호 → 내 역할. 메일은 많을 수 있어 처음부터 다 읽지 않고 볼 때마다 찾는다.
+        self._mail_roles: dict[int, str | None] = {}
 
     async def _load(self) -> None:
         if self._loaded:
@@ -342,7 +394,7 @@ class Authorizer:
         return channel.id in self._approver_channels
 
     async def access(self, channel: Channel) -> ChannelAccess:
-        if is_closed(channel):
+        if is_closed(channel) or is_mail(channel):
             return NO_ACCESS
         await self._load()
         return decide_access(
@@ -364,11 +416,33 @@ class Authorizer:
 
         참조자도 여기에 든다. 승인·검토 버튼은 결재 규칙이 따로 판정하므로 읽기와 의견만 생긴다.
         """
+        if is_mail(channel):
+            return await self._mail_access(post, parent)
         access = await self.access(channel)
         root = parent.id if parent else post.id
         if root in self._document_posts and not is_closed(channel):
             return ChannelAccess(True, access.write, True, True)
         return access
+
+    async def mail_role(self, root_post_id: int) -> str | None:
+        """보낸 메일에서 내 역할(from, to, cc). 참여자가 아니거나 취소된 메일이면 None이다."""
+        if root_post_id not in self._mail_roles:
+            self._mail_roles[root_post_id] = await self.session.scalar(
+                _mail_readers()
+                .where(MailBox.post_id == root_post_id, MailBox.user_id == self.user.id)
+                .with_only_columns(MailBox.role)
+            )
+        return self._mail_roles[root_post_id]
+
+    async def _mail_access(self, post: Post, parent: Post | None) -> ChannelAccess:
+        """임시저장은 can_view_post가 작성자에게만 연다. 특정인 회신은 대상만 본다."""
+        if await self.mail_role(parent.id if parent else post.id) is None:
+            return NO_ACCESS
+        if parent is not None:
+            targets = (await reply_targets(self.session, [post.id])).get(post.id)
+            if not can_see_mail_reply(targets, post, self.user.id):
+                return NO_ACCESS
+        return MAIL_PARTICIPANT
 
     async def managed_group_ids(self) -> set[int]:
         await self._load()
