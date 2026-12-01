@@ -19,25 +19,25 @@
 {% if can_edit %}<p><a class="button soft" href="/tasks/{{ v.post.id }}/edit" data-task-modal>고치기</a> <span class="muted">제목, 본문{% if is_owner %}, 시작일, 기한{% endif %}</span></p>{% endif %}
   </div>
   <div class="tab-panel stack" role="tabpanel" data-panel="people" hidden>
-<section class="section stack task-facts" id="task-people">
+<section class="section task-facts task-people" id="task-people">
   <dl>
     <dt>책임자</dt><dd>{{ owner_name }}</dd>
     <dt>담당자</dt><dd>{{ assignee_rows|map(attribute="name")|join(", ") }}</dd>
   </dl>
-    {% if can_change_assignees %}
-    <form class="stack" hx-post="/tasks/{{ v.post.id }}/assignees" hx-swap="none">
-      <strong>담당자 <span class="muted">{{ max_assignees }}명까지 · 마지막 한 명은 뺄 수 없습니다</span></strong>
-      {{ people_picker("people", people_url ~ "?groups=true", assignee_rows, max_assignees, "이름, 이메일, 소속으로 찾기 · @소속은 소속원 전원") }}
-      <div class="row"><button>담당자 저장</button></div>
-    </form>
-    {% endif %}
-    {% if can_change_owner %}
-    <form class="stack" hx-post="/tasks/{{ v.post.id }}/owner" hx-swap="none">
-      <strong>책임자 <span class="muted">{% if is_owner %}다른 사람에게 넘깁니다{% elif is_upper_owner %}상위 할 일의 책임자로서 바꿉니다{% else %}그룹 관리자로서 바꿉니다{% endif %}</span></strong>
-      {{ people_picker("owner", people_url, owner_rows, 1) }}
-      <div class="row"><button>책임자 저장</button></div>
-    </form>
-    {% endif %}
+  {% if can_change_assignees %}
+  <form class="people-form" hx-post="/tasks/{{ v.post.id }}/assignees" hx-swap="none">
+    <strong>담당자 <span class="muted">{{ max_assignees }}명까지 · 마지막 한 명은 뺄 수 없습니다</span></strong>
+    {{ people_picker("people", people_url ~ "?groups=true", assignee_rows, max_assignees, "이름, 이메일, 소속으로 찾기 · @소속은 소속원 전원") }}
+    <div class="row"><button>담당자 저장</button></div>
+  </form>
+  {% endif %}
+  {% if can_change_owner %}
+  <form class="people-form" hx-post="/tasks/{{ v.post.id }}/owner" hx-swap="none">
+    <strong>책임자 <span class="muted">{% if is_owner %}다른 사람에게 넘깁니다{% elif is_upper_owner %}상위 할 일의 책임자로서 바꿉니다{% else %}그룹 관리자로서 바꿉니다{% endif %}</span></strong>
+    {{ people_picker("owner", people_url, owner_rows, 1) }}
+    <div class="row"><button>책임자 저장</button></div>
+  </form>
+  {% endif %}
   {% if not (can_change_assignees or can_change_owner) %}<p class="muted">담당자는 책임자가, 책임자는 지금 책임자·상위 할 일의 책임자·그룹 관리자가 바꿉니다.</p>{% endif %}
 </section>
   </div>

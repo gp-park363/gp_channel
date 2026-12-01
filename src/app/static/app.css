@@ -695,3 +695,14 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .thread-root:has(.thread-root-fold) { padding: 10px 16px; }
 .thread-root:has(.thread-root-fold[open]) { max-height: 45%; }
 .thread-root .approval-title { font-size: 15px; margin: 0; padding: 0; }
+/* 담당 탭: 사람 칸이 길어지지 않게 줄 간격을 줄인다. */
+.task-people { gap: 10px; }
+.task-people dl { margin: 0; }
+.people-form { border-top: 1px solid var(--fill-strong); display: flex; flex-direction: column; gap: 6px; padding-top: 10px; }
+.people-form strong { font-size: 14px; }
+.people-form .people-picker { gap: 4px; }
+.people-form .line-steps { gap: 3px; }
+.people-form .line-steps li { padding: 3px 6px 3px 10px; }
+.people-form .line-steps button { min-height: 26px; }
+.people-form .line-search input { min-height: 38px; padding-bottom: 6px; padding-top: 6px; }
+.people-form button:not(.line-steps button) { min-height: 34px; }
