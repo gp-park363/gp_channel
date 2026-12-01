@@ -40,6 +40,7 @@ ACTION_LABELS = {
     "approval.line_change": "승인선 변경",
     "attachment.delete": "첨부 삭제",
     "channel.create": "채널 생성",
+    "channel.move": "채널 순서 변경",
     "channel.update": "채널 설정 변경",
     "channel.dispatch_target": "발신 대상 변경",
     "department.create": "소속 추가",
@@ -75,6 +76,8 @@ ACTION_LABELS = {
     "event.cancel": "일정 취소",
     "task.approval_target": "할 일 결재 연계 변경",
     "group.create": "그룹 생성",
+    "group.move": "그룹 순서 변경",
+    "group.type_move": "채널 유형 순서 변경",
     "group.update": "그룹 이름 변경",
     "group.archive": "그룹 보관",
     "group.unarchive": "그룹 보관 해제",
@@ -178,6 +181,7 @@ FIELDS: dict[str, tuple[str, str | None]] = {
     "auto_send": ("자동 발신", None),
     "pin_limit": ("고정 글 수", None),
     "sort_order": ("순서", None),
+    "direction": ("방향", None),
     "users": ("사용자 수", None),
     "read": ("읽기", None),
     "write": ("쓰기", None),
@@ -199,6 +203,8 @@ FIELDS: dict[str, tuple[str, str | None]] = {
 
 VALUE_LABELS = {
     "allow": "허용",
+    "up": "위로",
+    "down": "아래로",
     "deny": "거부",
     "active": "사용",
     "inactive": "비활성",

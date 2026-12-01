@@ -136,10 +136,10 @@ def test_database_resolution_walks_department_tree_and_group_scope() -> None:
     assert access_of(member, channel).read is True
 
 
-def test_system_admin_gets_no_implicit_read() -> None:
+def test_system_admin_reads_but_does_not_write() -> None:
     admin = add_user("admin")
     channel = add_channel(add_group(admin))
-    assert access_of(admin, channel) == ChannelAccess()
+    assert access_of(admin, channel) == ChannelAccess(read=True, reply_read=True, observer=True)
 
 
 def test_archived_group_closes_channels() -> None:

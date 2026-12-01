@@ -31,6 +31,7 @@ from app.services.bulk_import import (
     import_groups,
     run_import,
 )
+from app.services.ordering import Direction, move, next_group_order
 from app.services.spreadsheet import MAX_FILE_BYTES
 
 router = APIRouter(
@@ -55,7 +56,7 @@ async def groups_page(request: Request, session: SessionDep, user: AdminUser) ->
     groups = await session.scalars(
         select(WorkspaceGroup)
         .where(WorkspaceGroup.is_system.is_(False))
-        .order_by(WorkspaceGroup.name)
+        .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id)
     )
     return templates.TemplateResponse(
         request,
@@ -66,7 +67,9 @@ async def groups_page(request: Request, session: SessionDep, user: AdminUser) ->
 
 @router.post("/groups")
 async def create_group(session: SessionDep, user: AdminUser, name: NameField) -> Response:
-    group = WorkspaceGroup(name=name.strip(), created_by=user.id)
+    group = WorkspaceGroup(
+        name=name.strip(), created_by=user.id, sort_order=await next_group_order(session)
+    )
     session.add(group)
     await session.flush()
     record_audit(
@@ -79,6 +82,35 @@ async def create_group(session: SessionDep, user: AdminUser, name: NameField) ->
     )
     await session.commit()
     return Response(headers={"HX-Redirect": f"/admin/groups/{group.id}"})
+
+
+@router.post("/groups/{group_id}/move")
+async def move_group(
+    group_id: int,
+    session: SessionDep,
+    user: AdminUser,
+    direction: Annotated[Direction, Form()],
+) -> Response:
+    """그룹 순서는 모든 사람에게 같다. 보관한 그룹도 관리 목록에 보이므로 함께 센다."""
+    group = await get_group(session, group_id)
+    groups = await session.scalars(
+        select(WorkspaceGroup)
+        .where(WorkspaceGroup.is_system.is_(False))
+        .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id)
+        .with_for_update()
+    )
+    if move(list(groups), group.id, direction):
+        record_audit(
+            session,
+            actor_id=user.id,
+            action="group.move",
+            target_type="group",
+            target_id=group.id,
+            name=group.name,
+            direction=direction,
+        )
+    await session.commit()
+    return Response(headers=REFRESH)
 
 
 @router.get("/groups/export.xlsx")

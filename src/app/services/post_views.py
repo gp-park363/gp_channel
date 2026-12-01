@@ -157,7 +157,7 @@ async def build_views(
     )
 
     polls = (
-        await poll_views(session, ids, user.id, access.read)
+        await poll_views(session, ids, user.id, access.can_participate)
         if channel.type == "vote" and parent is None
         else {}
     )
@@ -217,7 +217,7 @@ async def build_views(
                 and can_change
                 and not deleted
                 and not (channel.type == "doc" and parent is None),
-                can_react=access.read and not deleted,
+                can_react=access.can_participate and not deleted,
                 can_open_thread=parent is None
                 and can_view_replies(access, post, user.id)
                 and not (channel.type == "flow" and post.is_draft),

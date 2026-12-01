@@ -14,9 +14,7 @@
       <input type="hidden" name="group_id" value="{{ channel.group_id }}">
     </form>
     {% if current_group %}
-    {% for type, label in CHANNEL_TYPES.items() %}
-      {% set rows = current_group.channels|selectattr("type", "equalto", type)|list %}
-      {% if rows %}
+    {% for type, label, rows in current_group.sections %}
       <section class="nav-category" aria-labelledby="nav-{{ type }}">
         <h3 id="nav-{{ type }}">{{ label }}</h3>
         <ul>
@@ -26,7 +24,6 @@
           {% endfor %}
         </ul>
       </section>
-      {% endif %}
     {% endfor %}
     {% endif %}
   </aside>

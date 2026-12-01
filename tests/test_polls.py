@@ -301,3 +301,29 @@ def test_post_page_shows_single_post_and_redirects_replies(board) -> None:
         moved.status_code == 303 and moved.headers["location"] == f"/posts/{post}#post-{reply_id}"
     )
     assert browser(voter).get(f"/posts/{post}").status_code == 404
+
+
+def test_system_admin_sees_poll_but_cannot_vote_or_react(board) -> None:
+    owner, channel, _ = board
+    create(browser(owner), channel)
+    post = poll_id(channel)
+    admin = browser(add_user("admin"))
+    page = card(admin, post)
+    assert "회식 요일" in page and 'name="option_ids"' not in page
+    assert f'hx-post="/posts/{post}/reactions"' not in page
+    vote = admin.post(f"/posts/{post}/vote", data={"option_ids": options(post)[:1]})
+    assert vote.status_code == 403
+    react = admin.post(f"/posts/{post}/reactions", data={"emoji": "👍"})
+    assert react.status_code == 403
+    reply = admin.post(f"/posts/{post}/replies", data={"body": "x"})
+    assert reply.status_code in (403, 404)
+
+
+def test_system_admin_with_own_grant_votes_normally(board) -> None:
+    owner, channel, _ = board
+    create(browser(owner), channel)
+    post = poll_id(channel)
+    admin_user = add_user("admin")
+    grant(channel, admin_user, read="allow")
+    vote = browser(admin_user).post(f"/posts/{post}/vote", data={"option_ids": options(post)[:1]})
+    assert vote.status_code == 200

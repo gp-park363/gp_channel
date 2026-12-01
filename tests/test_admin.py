@@ -141,12 +141,15 @@ def test_admin_can_assign_self_as_manager_to_step_in() -> None:
     assert signed_in.get(f"/groups/{group.id}/settings").status_code == 200
 
 
-def test_admin_mode_does_not_grant_reading() -> None:
+def test_admin_reads_posts_but_archived_group_stays_closed() -> None:
     owner = add_user("owner")
-    channel = add_channel(add_group(owner))
+    group = add_group(owner)
+    channel = add_channel(group)
     grant(channel, owner, **FULL)
     created = post_id(browser(owner).post(f"/channels/{channel.id}/posts", data={"body": "비밀"}))
     signed_in = admin_browser(add_user("admin"))
+    assert signed_in.get(f"/posts/{created}/card").status_code == 200
+    signed_in.post(f"/admin/groups/{group.id}/archive")
     assert signed_in.get(f"/channels/{channel.id}").status_code == 404
     assert signed_in.get(f"/posts/{created}/card").status_code == 404
 
@@ -296,4 +299,47 @@ def test_org_cannot_register_reserved_admin_email() -> None:
         in signed_in.post(
             "/admin/users", data={"name": "x", "email": "admin@test.local", "password": "12345678"}
         ).text
+    )
+
+
+def test_system_admin_reads_every_channel_without_writing() -> None:
+    owner = add_user("owner")
+    channel = add_channel(add_group(owner), name="비공개채널")
+    grant(channel, owner, **FULL)
+    assert (
+        browser(owner).post(f"/channels/{channel.id}/posts", data={"body": "비밀글"}).status_code
+        == 200
+    )
+    admin = admin_browser(add_user("admin"))
+    page = admin.get(f"/channels/{channel.id}")
+    assert page.status_code == 200 and "비밀글" in page.text and "비공개채널" in page.text
+    assert admin.post(f"/channels/{channel.id}/posts", data={"body": "x"}).status_code == 403
+    assert browser(add_user("plain")).get(f"/channels/{channel.id}").status_code == 404
+
+
+def test_system_admin_orders_groups_for_everyone() -> None:
+    owner = add_user("owner")
+    first = add_group(owner, name="가그룹")
+    second = add_group(owner, name="나그룹")
+    for group in (first, second):
+        grant(add_channel(group, name=f"{group.name}채널"), owner, **FULL)
+    admin = admin_browser(add_user("admin"))
+    created = admin.post("/admin/groups", data={"name": "다그룹"})
+    assert created.status_code == 200
+
+    page = browser(owner).get("/").text
+    assert page.index("가그룹") < page.index("나그룹")
+    assert (
+        admin.post(f"/admin/groups/{second.id}/move", data={"direction": "up"}).status_code == 200
+    )
+    page = browser(owner).get("/").text
+    assert page.index("나그룹") < page.index("가그룹")
+    listed = admin.get("/admin/groups").text
+    assert listed.index("나그룹") < listed.index("가그룹") < listed.index("다그룹")
+    assert "group.move" in audit_actions()
+    assert (
+        browser(owner)
+        .post(f"/admin/groups/{second.id}/move", data={"direction": "down"})
+        .status_code
+        == 403
     )

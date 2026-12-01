@@ -153,7 +153,7 @@ async def settings_page(
             select(Channel, WorkspaceGroup.name)
             .join(WorkspaceGroup, WorkspaceGroup.id == Channel.group_id)
             .where(Channel.type == "approval", WorkspaceGroup.archived_at.is_(None))
-            .order_by(WorkspaceGroup.name, Channel.name)
+            .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id, Channel.sort_order, Channel.id)
         )
     ).all()
     return templates.TemplateResponse(

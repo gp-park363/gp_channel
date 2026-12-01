@@ -4,6 +4,10 @@
 워크플로우 채널에 등록된 담당자도 승인자 자리에서 판정하되 쓰기는 주지 않는다.
 메일 채널은 이 순서를 쓰지 않는다. 채널 권한은 아무에게도 없고, 메일마다 참여자만 읽는다.
 건의 채널도 같다. 건의마다 참여자와 건의 관리자만 읽는다(suggest_channel.md).
+시스템 관리자는 이 판정 위에 모든 채널의 글과 답글 읽기를 더 받는다. 보기만 하는 읽기라서
+쓰기, 답글, 투표, 반응은 늘지 않는다(observer). 원래 받은 권한으로는 평소대로 한다.
+보관한 그룹, 사용을 중지한 채널, 메일, 남의 임시저장은 관리자에게도 열리지 않는다.
+알림 대상을 고르는 access_for_users에는 넣지 않는다. 관리자가 모든 채널의 알림을 받게 되기 때문이다.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -51,10 +55,17 @@ class ChannelAccess:
     write: bool = False
     reply_read: bool = False
     reply_write: bool = False
+    # 시스템 관리자가 권한 없이 보기만 하는 채널. 읽기로 열리는 투표와 반응을 막는다.
+    observer: bool = False
 
     @property
     def can_enter(self) -> bool:
         return self.read or self.write
+
+    @property
+    def can_participate(self) -> bool:
+        """투표와 반응처럼 읽기 권한으로 하는 참여."""
+        return self.read and not self.observer
 
 
 NO_ACCESS = ChannelAccess()
@@ -439,7 +450,7 @@ class Authorizer:
         if is_closed(channel) or is_system_channel(channel):
             return NO_ACCESS
         await self._load()
-        return decide_access(
+        access = decide_access(
             is_approver=self._is_approver(channel),
             is_assignee=channel.id in self._assignee_channels,
             user_layers=self._subject_layers(channel, "user", self.user.id),
@@ -452,6 +463,15 @@ class Authorizer:
                 for chain in self._chains
             ],
         )
+        if self.is_system_admin and not access.read:
+            return ChannelAccess(
+                True, access.write, True, access.reply_write and access.write, observer=True
+            )
+        return access
+
+    @property
+    def is_system_admin(self) -> bool:
+        return self.user.status == "active" and is_admin_email(self.user.email)
 
     async def post_access(self, channel: Channel, post: Post, parent: Post | None) -> ChannelAccess:
         """글 하나에 대한 권한. 맡은 결재 문서는 채널 권한이 없어도 읽고 답글을 쓴다.
@@ -491,9 +511,9 @@ class Authorizer:
     async def is_suggest_manager(self) -> bool:
         """건의 관리자. 시스템 관리자이거나 지정된 사람이다."""
         if self._suggest_manager is None:
-            self._suggest_manager = self.user.status == "active" and (
-                is_admin_email(self.user.email)
-                or await self.session.get(SuggestManager, self.user.id) is not None
+            self._suggest_manager = self.is_system_admin or (
+                self.user.status == "active"
+                and await self.session.get(SuggestManager, self.user.id) is not None
             )
         return self._suggest_manager
 

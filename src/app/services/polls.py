@@ -45,7 +45,7 @@ class PollView:
 
 
 async def poll_views(
-    session: AsyncSession, post_ids: Sequence[int], user_id: int, can_read: bool
+    session: AsyncSession, post_ids: Sequence[int], user_id: int, can_participate: bool
 ) -> dict[int, PollView]:
     polls = list(await session.scalars(select(Poll).where(Poll.post_id.in_(post_ids))))
     if not polls:
@@ -108,6 +108,6 @@ async def poll_views(
             voters=len(voters) if visible else 0,
             changed=changed.get(poll.post_id, 0) if visible and not poll.anonymous else None,
             voted=bool(mine),
-            can_vote=can_read and not closed,
+            can_vote=can_participate and not closed,
         )
     return views

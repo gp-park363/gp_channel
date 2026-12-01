@@ -12,11 +12,15 @@
     <input name="name" required maxlength="100" placeholder="그룹 이름" aria-label="새 그룹 이름">
     <button class="primary">그룹 만들기</button>
   </div>
-  <p class="muted">그룹을 만든 뒤 그룹 관리자를 지정하면, 그룹 관리자가 채널을 만듭니다.</p>
+  <p class="muted">그룹을 만든 뒤 그룹 관리자를 지정하면, 그룹 관리자가 채널을 만듭니다. 그룹 순서는 ▲▼로 바꾸며 모든 사람의 화면에 똑같이 보입니다.</p>
 </form>
 <section class="section menu">
   {% for group in groups %}
-  <a class="menu-row" href="/admin/groups/{{ group.id }}"><span class="menu-icon">{{ icon("groups") }}</span><span class="menu-text"><strong>{{ group.name }}</strong>{% if group.archived_at %}<small>보관됨</small>{% endif %}</span>{{ icon("chevron") }}</a>
+  <div class="menu-order">
+    <a class="menu-row" href="/admin/groups/{{ group.id }}"><span class="menu-icon">{{ icon("groups") }}</span><span class="menu-text"><strong>{{ group.name }}</strong>{% if group.archived_at %}<small>보관됨</small>{% endif %}</span>{{ icon("chevron") }}</a>
+    <button hx-post="/admin/groups/{{ group.id }}/move" hx-vals='{"direction": "up"}' aria-label="{{ group.name }} 위로">▲</button>
+    <button hx-post="/admin/groups/{{ group.id }}/move" hx-vals='{"direction": "down"}' aria-label="{{ group.name }} 아래로">▼</button>
+  </div>
   {% else %}
   <p class="muted menu-empty">아직 그룹이 없습니다.</p>
   {% endfor %}

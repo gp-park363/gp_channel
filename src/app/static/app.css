@@ -103,6 +103,8 @@ button.link:hover { color: var(--text); }
 .menu-head h2 { font-size: 15px; font-weight: 600; color: var(--text-3); letter-spacing: 0; }
 .menu-head a { font-size: 14px; font-weight: 600; }
 .menu-row { align-items: center; background: none; border-radius: 14px; color: var(--text); display: flex; font-weight: 400; gap: 14px; justify-content: flex-start; min-height: 60px; padding: 8px 12px; text-align: left; transition: background-color .15s, transform .1s; white-space: normal; width: 100%; }
+.menu-order { align-items: center; display: flex; gap: 4px; }
+.menu-order > .menu-row { flex: 1; min-width: 0; width: auto; }
 .menu-row:hover { background: var(--fill); }
 .menu-row:active { transform: scale(.985); }
 .menu-row > .icon { color: var(--text-3); height: 18px; width: 18px; }
@@ -129,6 +131,8 @@ button.link:hover { color: var(--text); }
 .list > li { padding: 10px 0; }
 .list > li + li { box-shadow: 0 -1px 0 var(--fill); }
 .list-link { color: var(--text); font-weight: 600; }
+.type-head h3 { margin: 18px 0 4px; padding: 0; }
+.type-block .list { padding-left: 12px; }
 .spacer { margin-left: auto; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }

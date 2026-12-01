@@ -20,6 +20,7 @@ from app.core.db import SessionDep
 from app.core.deps import CurrentUser, current_user
 from app.core.templating import fragment, templates
 from app.models import (
+    CHANNEL_TYPES,
     Channel,
     ChannelDispatchTarget,
     Department,
@@ -40,6 +41,7 @@ from app.services.channel_import import (
     managed_group_ids,
 )
 from app.services.flows import start_draft
+from app.services.ordering import Direction, channel_key, move, move_type, type_order
 from app.services.permissions import (
     PERMISSIONS,
     available_types,
@@ -94,7 +96,7 @@ async def dispatch_context(session: AsyncSession, channel: Channel) -> dict[str,
         select(Channel, WorkspaceGroup.name)
         .join(WorkspaceGroup, WorkspaceGroup.id == Channel.group_id)
         .where(Channel.type == "approval", WorkspaceGroup.archived_at.is_(None))
-        .order_by(WorkspaceGroup.name, Channel.name)
+        .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id, Channel.sort_order, Channel.id)
     )
     return {
         "dispatch_targets": current,
@@ -134,7 +136,7 @@ async def groups_page(request: Request, session: SessionDep, user: CurrentUser) 
         select(WorkspaceGroup)
         .join(GroupManager, GroupManager.group_id == WorkspaceGroup.id)
         .where(GroupManager.user_id == user.id, WorkspaceGroup.archived_at.is_(None))
-        .order_by(WorkspaceGroup.name, WorkspaceGroup.id)
+        .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id)
     )
     return templates.TemplateResponse(
         request, "groups.html", {"user": user, "groups": list(groups), "active_tab": "more"}
@@ -173,9 +175,8 @@ async def group_settings(
     request: Request, group_id: int, session: SessionDep, user: CurrentUser
 ) -> HTMLResponse:
     group = await managed_group(session, group_id, user)
-    channels = await session.scalars(
-        select(Channel).where(Channel.group_id == group.id).order_by(Channel.sort_order, Channel.id)
-    )
+    rows = await session.scalars(select(Channel).where(Channel.group_id == group.id))
+    channels = sorted((item for item in rows if not is_disabled(item)), key=channel_key(group))
     return templates.TemplateResponse(
         request,
         "group_settings.html",
@@ -183,7 +184,11 @@ async def group_settings(
             "user": user,
             "active_tab": "more",
             "group": group,
-            "channels": [channel for channel in channels if not is_disabled(channel)],
+            "sections": [
+                (key, CHANNEL_TYPES[key], rows)
+                for key in type_order(group)
+                if (rows := [channel for channel in channels if channel.type == key])
+            ],
             "channel_types": available_types(),
             **await grant_context(session, "group", group.id),
         },
@@ -231,23 +236,57 @@ async def move_channel(
     channel_id: int,
     session: SessionDep,
     user: CurrentUser,
-    direction: Annotated[Literal["up", "down"], Form()],
+    direction: Annotated[Direction, Form()],
 ) -> Response:
     channel = await managed_channel(session, channel_id, user)
-    ordered = list(
-        await session.scalars(
-            select(Channel)
-            .where(Channel.group_id == channel.group_id)
-            .order_by(Channel.sort_order, Channel.id)
-            .with_for_update(of=Channel)
-        )
+    rows = await session.scalars(
+        select(Channel)
+        .where(Channel.group_id == channel.group_id, Channel.type == channel.type)
+        .order_by(Channel.sort_order, Channel.id)
+        .with_for_update(of=Channel)
     )
-    index = next(i for i, item in enumerate(ordered) if item.id == channel.id)
-    other = index - 1 if direction == "up" else index + 1
-    if 0 <= other < len(ordered):
-        ordered[index], ordered[other] = ordered[other], ordered[index]
-        for position, item in enumerate(ordered, start=1):
-            item.sort_order = position
+    # 사이드바처럼 같은 유형의 보이는 채널끼리만 옮긴다. 다른 유형이나 숨은 채널과 자리를 바꾸면
+    # 눌러도 그대로로 보인다.
+    visible = [item for item in rows if not is_disabled(item)]
+    if move(visible, channel.id, direction):
+        record_audit(
+            session,
+            actor_id=user.id,
+            action="channel.move",
+            target_type="channel",
+            target_id=channel.id,
+            name=channel.name,
+            direction=direction,
+        )
+    await session.commit()
+    return Response(headers=REFRESH)
+
+
+@router.post("/groups/{group_id}/types/move")
+async def move_channel_type(
+    group_id: int,
+    session: SessionDep,
+    user: CurrentUser,
+    channel_type: Annotated[str, Form(alias="type")],
+    direction: Annotated[Direction, Form()],
+) -> Response:
+    """그룹 안의 유형 순서. 채널이 있는 유형끼리 자리를 바꾼다."""
+    group = await managed_group(session, group_id, user)
+    await session.refresh(group, with_for_update=True)
+    shown = (
+        set(await session.scalars(select(Channel.type).where(Channel.group_id == group.id)))
+        - get_settings().disabled_channel_types
+    )
+    if move_type(group, shown, channel_type, direction):
+        record_audit(
+            session,
+            actor_id=user.id,
+            action="group.type_move",
+            target_type="group",
+            target_id=group.id,
+            type=channel_type,
+            direction=direction,
+        )
     await session.commit()
     return Response(headers=REFRESH)
 

@@ -2,7 +2,8 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import select
 
-from app.models import Channel, WorkspaceGroup
+from app.models import CHANNEL_TYPES, Channel, WorkspaceGroup
+from app.services.ordering import channel_key, type_order
 from app.services.permissions import Authorizer
 from app.services.unread import COUNTED_TYPES, ensure_marks, unread_counts
 
@@ -20,6 +21,15 @@ class NavGroup:
         return sum(self.unread.values())
 
     @property
+    def sections(self) -> list[tuple[str, str, list[Channel]]]:
+        """(유형, 이름, 채널) 묶음. 그룹의 유형 순서를 따르고 채널이 없는 유형은 뺀다."""
+        return [
+            (key, CHANNEL_TYPES[key], rows)
+            for key in type_order(self.group)
+            if (rows := [channel for channel in self.channels if channel.type == key])
+        ]
+
+    @property
     def href(self) -> str:
         return (
             f"/channels/{self.channels[0].id}"
@@ -35,7 +45,7 @@ async def build_navigation(authz: Authorizer) -> list[NavGroup]:
         select(WorkspaceGroup, Channel)
         .outerjoin(Channel, Channel.group_id == WorkspaceGroup.id)
         .where(WorkspaceGroup.archived_at.is_(None), WorkspaceGroup.is_system.is_(False))
-        .order_by(WorkspaceGroup.name, WorkspaceGroup.id, Channel.sort_order, Channel.id)
+        .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id, Channel.sort_order, Channel.id)
     )
     groups: dict[int, NavGroup] = {}
     counted: dict[int, NavGroup] = {}
@@ -50,6 +60,8 @@ async def build_navigation(authz: Authorizer) -> list[NavGroup]:
             nav.channels.append(channel)
             if access.read and channel.type in COUNTED_TYPES:
                 counted[channel.id] = nav
+    for nav in groups.values():
+        nav.channels.sort(key=channel_key(nav.group))
     await ensure_marks(authz.user.id, counted)
     for channel_id, count in (await unread_counts(authz.session, authz.user.id, counted)).items():
         counted[channel_id].unread[channel_id] = count

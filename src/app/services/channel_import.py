@@ -33,6 +33,7 @@ from app.services.bulk_import import (
     format_path,
     parse_path,
 )
+from app.services.ordering import channel_key
 from app.services.permissions import PERMISSIONS, available_types, normalize_grant
 from app.services.spreadsheet import Choice, Row, SheetSpec, build_workbook
 
@@ -434,6 +435,7 @@ CHANNEL_GUIDE = [
     "채널·권한 일괄 등록 안내",
     "· 관리하는 그룹에만 쓸 수 있습니다. 그룹은 이름으로, 채널은 그룹과 채널 이름으로 찾습니다.",
     "· '채널' 시트: 없는 채널은 새로 만들고, 있는 채널은 적은 칸(순서, 고정 글 수)만 바꿉니다. "
+    "순서는 같은 유형의 채널끼리 비교합니다. "
     "유형은 새 채널에만 필요하며 만든 뒤에는 바꿀 수 없습니다.",
     "· 채널 이름 변경과 결재 채널의 승인선·발신 설정은 채널 설정 화면에서 합니다.",
     "· '권한' 시트: 채널 칸을 비우면 그룹 전체 권한입니다. "
@@ -473,7 +475,14 @@ async def export_channels(session: AsyncSession, group_ids: set[int]) -> bytes:
             channel.sort_order,
             channel.pin_limit,
         ]
-        for channel in sorted(channels, key=lambda item: groups[item.group_id].name)
+        for channel in sorted(
+            channels,
+            key=lambda item: (
+                groups[item.group_id].sort_order,
+                item.group_id,
+                *channel_key(groups[item.group_id])(item),
+            ),
+        )
     ]
     by_id = {channel.id: channel for channel in channels}
     paths = department_paths(await session.scalars(select(Department)))

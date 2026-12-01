@@ -127,7 +127,7 @@ async def vote(
     )
     if poll is None or parent is not None:
         raise not_found()
-    if not access.read:
+    if not access.can_participate:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "읽기 권한자만 투표할 수 있습니다.")
     if post.deleted_at is not None or is_closed(poll):
         raise HTTPException(status.HTTP_409_CONFLICT, "마감된 투표입니다.")

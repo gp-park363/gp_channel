@@ -657,7 +657,7 @@ async def toggle_reaction(
     reject_mail(channel)
     if emoji not in EMOJIS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "지원하지 않는 반응입니다.")
-    if not access.read or post.deleted_at is not None:
+    if not access.can_participate or post.deleted_at is not None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "읽기 권한자만 반응할 수 있습니다.")
     removed = await session.execute(
         delete(Reaction).where(

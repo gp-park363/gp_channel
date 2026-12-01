@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    ARRAY,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -35,6 +36,10 @@ class WorkspaceGroup(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
+    # 사이드바, 홈, 그룹 목록에서 보이는 순서. 시스템 관리자가 정한다.
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # 그룹 안에서 채널 유형을 보여 줄 순서. 비어 있거나 빠진 유형은 CHANNEL_TYPES 순서를 따른다.
+    type_order: Mapped[list[str] | None] = mapped_column(ARRAY(String(20)))
     created_by: Mapped[int] = mapped_column(ForeignKey("user.id"))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # 메일, 건의처럼 시스템이 만든 그룹. 그룹 관리, 가져오기, 채널 목록에 나오지 않는다.

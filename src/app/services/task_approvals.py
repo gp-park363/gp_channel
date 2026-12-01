@@ -316,7 +316,7 @@ async def target_settings(session: AsyncSession, channel: Channel) -> dict:
             select(Channel, WorkspaceGroup.name)
             .join(WorkspaceGroup, WorkspaceGroup.id == Channel.group_id)
             .where(Channel.type == "approval", WorkspaceGroup.archived_at.is_(None))
-            .order_by(WorkspaceGroup.name, Channel.name)
+            .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id, Channel.sort_order, Channel.id)
         )
     ).all()
     # task_inbox는 tasks·notify를 부른다. 채널 설정 화면만 쓰므로 여기서 부른다.

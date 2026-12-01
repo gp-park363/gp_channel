@@ -19,6 +19,7 @@ from app.core.security import hash_password
 from app.models import Department, GroupManager, User, UserDepartment, WorkspaceGroup
 from app.services.admin import is_admin_email
 from app.services.audit import record_audit
+from app.services.ordering import next_group_order
 from app.services.spreadsheet import (
     XLSX_MEDIA_TYPE,
     Choice,
@@ -488,7 +489,9 @@ async def import_groups(
     for plan in plans:
         group = plan.existing
         if group is None:
-            group = WorkspaceGroup(name=plan.name, created_by=admin.id)
+            group = WorkspaceGroup(
+                name=plan.name, created_by=admin.id, sort_order=await next_group_order(session)
+            )
             session.add(group)
             await session.flush()
             record_audit(
@@ -632,7 +635,7 @@ async def export_groups(session: AsyncSession) -> bytes:
         for group in await session.scalars(
             select(WorkspaceGroup)
             .where(WorkspaceGroup.is_system.is_(False))
-            .order_by(WorkspaceGroup.name)
+            .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id)
         )
     ]
     emails = await session.scalars(

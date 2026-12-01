@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.models import AuditLog, Post, PostRevision
 from tests.conftest import (
@@ -302,7 +303,10 @@ def test_group_manager_adds_and_orders_channels() -> None:
         assert response.status_code == 200
     bad = signed_in.post(f"/groups/{group.id}/channels", data={"name": "x", "type": "bad"})
     assert bad.status_code == 400
-    assert signed_in.post("/channels/2/move", data={"direction": "up"}).status_code == 200
+    moved = signed_in.post(
+        f"/groups/{group.id}/types/move", data={"type": "approval", "direction": "up"}
+    )
+    assert moved.status_code == 200
     page = signed_in.get(f"/groups/{group.id}/settings").text
     assert page.index("지출") < page.index("공지")
 
@@ -353,3 +357,54 @@ def test_authoring_pages_have_write_and_preview_tabs(kind: str, path: str) -> No
     assert page.count('data-editor-tab="write"') == 1
     assert page.count('data-editor-tab="preview"') == 1
     assert 'id="editor-body" name="body"' in page
+
+
+def test_channel_move_stays_within_visible_channels_of_same_type(monkeypatch) -> None:
+    manager = add_user("manager")
+    group = add_group(manager)
+    add_channel(group, name="공지", sort_order=1)
+    add_channel(group, name="숨은업무", type="work", sort_order=2)
+    add_channel(group, name="지출", type="approval", sort_order=3)
+    last = add_channel(group, name="잡담", sort_order=4)
+    monkeypatch.setattr(get_settings(), "disabled_channel_types", frozenset({"work"}))
+    signed_in = browser(manager)
+    assert signed_in.post(f"/channels/{last.id}/move", data={"direction": "up"}).status_code == 200
+    page = signed_in.get(f"/groups/{group.id}/settings").text
+    assert page.index("잡담") < page.index("공지") < page.index("지출")
+    assert "숨은업무" not in page
+
+
+def sidebar_of(signed_in, channel) -> str:
+    page = signed_in.get(f"/channels/{channel.id}").text
+    return page[page.index('<aside class="sidebar">') : page.index("</aside>")]
+
+
+def test_type_order_is_per_group_and_shapes_sidebar() -> None:
+    manager = add_user("manager")
+    group = add_group(manager)
+    other = add_group(manager, name="다른그룹")
+    talk = add_channel(group, name="공지")
+    add_channel(group, name="모음", type="doc")
+    add_channel(group, name="숨김없는투표", type="vote")
+    other_talk = add_channel(other, name="다른공지")
+    add_channel(other, name="다른문서", type="doc")
+    grant(group, manager, **FULL)
+    grant(other, manager, **FULL)
+    signed_in = browser(manager)
+    sidebar = sidebar_of(signed_in, talk)
+    assert sidebar.index("# 공지") < sidebar.index("# 숨김없는투표") < sidebar.index("# 모음")
+
+    url = f"/groups/{group.id}/types/move"
+    assert signed_in.post(url, data={"type": "doc", "direction": "up"}).status_code == 200
+    assert signed_in.post(url, data={"type": "doc", "direction": "up"}).status_code == 200
+    sidebar = sidebar_of(signed_in, talk)
+    assert sidebar.index("# 모음") < sidebar.index("# 공지") < sidebar.index("# 숨김없는투표")
+    home = signed_in.get("/").text
+    assert home.index("모음") < home.index("공지")
+    other_sidebar = sidebar_of(signed_in, other_talk)
+    assert other_sidebar.index("# 다른공지") < other_sidebar.index("# 다른문서")
+
+    bad = signed_in.post(url, data={"type": "nope", "direction": "up"})
+    assert bad.status_code == 200
+    outsider = browser(add_user("outsider"))
+    assert outsider.post(url, data={"type": "doc", "direction": "down"}).status_code == 403
