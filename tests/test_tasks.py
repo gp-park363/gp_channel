@@ -1188,3 +1188,20 @@ def test_detail_is_grouped_into_tabs():
     )
     invited = browser(kim).get(f"/tasks/{event_id}").text
     assert tabs(invited) == ["content", "people", "status", "log"] and "tab-dot" in invited
+
+
+def test_people_tab_explains_why_it_cannot_change():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(create(page, channel, title="끝낼 일", owner=lead, assignees=[kim]))
+    shown = page.get(f"/tasks/{post_id}").text
+    assert "담당자 저장" in shown and "책임자 저장" in shown
+    # 담당자는 이름만 보고, 누가 바꾸는지 안내를 받는다.
+    seen = browser(kim).get(f"/tasks/{post_id}").text
+    assert "팀장" in seen and "담당자 저장" not in seen and "담당자는 책임자가" in seen
+    assert act(page, post_id, "complete", "todo").status_code == 200
+    # 끝난 할 일은 책임자도 바꾸지 못한다. 이름은 그대로 보이고 까닭을 알린다.
+    done = page.get(f"/tasks/{post_id}").text
+    assert "담당자 저장" not in done and "책임자 저장" not in done
+    assert "완료한 할 일은 담당자와 책임자를 바꿀 수 없습니다" in done and "다시 열어" in done
+    assert "김담당" in done.split('id="task-people"')[1].split("</dl>")[0]

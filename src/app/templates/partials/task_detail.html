@@ -38,7 +38,11 @@
     <div class="row"><button>책임자 저장</button></div>
   </form>
   {% endif %}
-  {% if not (can_change_assignees or can_change_owner) %}<p class="muted">담당자는 책임자가, 책임자는 지금 책임자·상위 할 일의 책임자·그룹 관리자가 바꿉니다.</p>{% endif %}
+  {% if not (can_change_assignees or can_change_owner) %}
+  {# 바꾸기 칸이 없는 까닭을 알린다. 끝난 할 일은 책임자도 바꾸지 못한다. #}
+  {% if task.status in ("done", "canceled") %}<p class="muted">{{ "완료한" if task.status == "done" else "취소한" }} 할 일은 담당자와 책임자를 바꿀 수 없습니다.{% if is_owner and task.status == "done" %} 바꾸려면 먼저 상태 탭에서 다시 열어 주세요.{% endif %}</p>
+  {% else %}<p class="muted">담당자는 책임자가, 책임자는 지금 책임자·상위 할 일의 책임자·그룹 관리자가 바꿉니다.</p>{% endif %}
+  {% endif %}
 </section>
   </div>
   <div class="tab-panel stack" role="tabpanel" data-panel="status" hidden>
