@@ -30,6 +30,15 @@
   <a class="menu-row" href="/suggest"><span class="menu-icon">{{ icon("suggest") }}</span><span class="menu-text"><strong>시스템 건의</strong><small>불편한 점, 바라는 점 남기기</small></span><b class="menu-count js-suggest-count" hidden></b>{{ icon("chevron") }}</a>
 </section>
 <section class="section menu">
+  <header class="menu-head"><h2>화면</h2></header>
+  {# 고른 값은 theme.js가 이 기기의 브라우저에 기억한다. #}
+  <div class="theme-choice" role="group" aria-label="화면 테마">
+    <button type="button" class="chip" data-theme-choice="system" aria-pressed="true">기기 설정 따르기</button>
+    <button type="button" class="chip" data-theme-choice="light" aria-pressed="false">밝게</button>
+    <button type="button" class="chip" data-theme-choice="dark" aria-pressed="false">어둡게</button>
+  </div>
+</section>
+<section class="section menu">
   <header class="menu-head"><h2>내 계정</h2></header>
   {% if not is_system_admin(user) %}
   <a class="menu-row" href="/account/password"><span class="menu-icon">{{ icon("lock") }}</span><span class="menu-text"><strong>비밀번호 변경</strong></span>{{ icon("chevron") }}</a>

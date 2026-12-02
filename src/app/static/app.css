@@ -11,14 +11,15 @@
   --accent: #3182f6; --accent-press: #1b64da; --accent-soft: #e8f3ff; --accent-soft-text: #1b64da;
   --on-accent: #ffffff; --danger: #f04452; --shadow: 0 1px 3px rgba(0, 27, 55, .05);
   --radius: 16px; --radius-sm: 12px;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #101013; --surface: #1c1c21; --fill: #2c2c35; --fill-strong: #3c3c47;
-    --text: #f9fafb; --text-2: #c3c8d0; --text-3: #8b95a1;
-    --accent: #4593fc; --accent-press: #2272eb; --accent-soft: #1f3250; --accent-soft-text: #9ec5fb;
-    --on-accent: #ffffff; --danger: #fb7b87; --shadow: none;
-  }
+/* 어두운 화면. theme.js가 고른 값(또는 기기 설정)에 따라 <html data-theme="dark">를 붙인다. */
+:root[data-theme=dark] {
+  --page: #101013; --surface: #1c1c21; --fill: #2c2c35; --fill-strong: #3c3c47;
+  --text: #f9fafb; --text-2: #c3c8d0; --text-3: #8b95a1;
+  --accent: #4593fc; --accent-press: #2272eb; --accent-soft: #1f3250; --accent-soft-text: #9ec5fb;
+  --on-accent: #ffffff; --danger: #fb7b87; --shadow: none;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -115,6 +116,7 @@ button.link:hover { color: var(--text); }
 .menu-icon .icon { height: 22px; width: 22px; }
 .menu-icon.talk { background: var(--accent-soft); color: var(--accent-soft-text); }
 .menu-empty { padding: 6px 12px 12px; }
+.theme-choice { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 10px; }
 .section.profile { align-items: center; flex-direction: row; gap: 14px; }
 .profile strong { display: block; font-size: 18px; }
 .profile small { color: var(--text-3); font-size: 14px; }
@@ -670,11 +672,9 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .calendar-item.phase-due { background: #fff4e0; border-left-color: #f59f00; color: #8a5a00; }
 .calendar-item.phase-overdue { background: #ffe8ea; border-left-color: var(--danger); color: var(--danger); font-weight: 700; }
 .calendar-item.phase-done { background: var(--fill); border-left-color: var(--text-3); color: var(--text-3); text-decoration: line-through; }
-@media (prefers-color-scheme: dark) {
-  .calendar-item.phase-start { background: #12352a; color: #7fd8a8; }
-  .calendar-item.phase-due { background: #3a2c10; color: #f5c46b; }
-  .calendar-item.phase-overdue { background: #3d1a1e; }
-}
+:root[data-theme=dark] .calendar-item.phase-start { background: #12352a; color: #7fd8a8; }
+:root[data-theme=dark] .calendar-item.phase-due { background: #3a2c10; color: #f5c46b; }
+:root[data-theme=dark] .calendar-item.phase-overdue { background: #3d1a1e; }
 .calendar-phase.phase-overdue { color: var(--danger); font-weight: 700; }
 .calendar-phase.phase-start { color: #1aa260; }
 .calendar-phase.phase-due { color: #c07a00; }
