@@ -6,6 +6,7 @@
 건의 채널도 같다. 건의마다 참여자와 건의 관리자만 읽는다(suggest_channel.md).
 시스템 관리자는 이 판정 위에 모든 채널의 글과 답글 읽기를 더 받는다. 보기만 하는 읽기라서
 쓰기, 답글, 투표, 반응은 늘지 않는다(observer). 원래 받은 권한으로는 평소대로 한다.
+개인·소속 권한에서 읽기나 답글 읽기를 거부해도 관리자의 읽기가 앞선다.
 보관한 그룹, 사용을 중지한 채널, 메일, 남의 임시저장은 관리자에게도 열리지 않는다.
 알림 대상을 고르는 access_for_users에는 넣지 않는다. 관리자가 모든 채널의 알림을 받게 되기 때문이다.
 """
@@ -463,9 +464,14 @@ class Authorizer:
                 for chain in self._chains
             ],
         )
-        if self.is_system_admin and not access.read:
+        if self.is_system_admin and not (access.read and access.reply_read):
+            # 개인 권한이 읽기나 답글 읽기를 막아도 관리자는 읽는다. 받은 읽기가 없으면 보기만 한다.
             return ChannelAccess(
-                True, access.write, True, access.reply_write and access.write, observer=True
+                True,
+                access.write,
+                True,
+                access.reply_write and (access.read or access.write),
+                observer=not access.read,
             )
         return access
 

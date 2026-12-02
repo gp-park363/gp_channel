@@ -199,3 +199,16 @@ def test_group_manager_cannot_control_other_group() -> None:
         f"/permissions/group/{other.id}", data={"subject": f"user:{manager.id}", **FULL}
     )
     assert response.status_code == 403
+
+
+def test_system_admin_reads_threads_even_when_own_grant_denies() -> None:
+    admin = add_user("admin")
+    group = add_group(admin)
+    channel = add_channel(group)
+    grant(channel, admin, read="allow", reply_read="deny")
+    assert access_of(admin, channel) == ChannelAccess(read=True, reply_read=True)
+    other = add_channel(group, name="막힌채널")
+    grant(other, admin, read="deny", write="allow", reply_read="deny")
+    assert access_of(admin, other) == ChannelAccess(
+        read=True, write=True, reply_read=True, observer=True
+    )
