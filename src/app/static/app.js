@@ -1420,6 +1420,33 @@
     });
   }
 
+  // 할 일 쓰레드의 새 답글 표시. 쓰레드를 열면 서버가 읽은 위치를 적고, 열려 있는 동안 새 답글이 오면
+  // 그때도 적는다. 지금 열린 쓰레드의 행에는 새 답글 표시를 두지 않는다.
+  function openThreadId() {
+    const list = document.getElementById("thread-list");
+    const name = list ? list.getAttribute("sse-swap") || "" : "";
+    return name.startsWith("thread-") ? name.slice(7) : "";
+  }
+
+  function clearOpenThreadMark() {
+    const id = openThreadId();
+    if (!id) return;
+    const badge = document.querySelector(`#task-row-${id} .reply-new`);
+    if (badge) badge.remove();
+  }
+
+  document.body.addEventListener("htmx:load", (event) => {
+    const element = event.target;
+    if (!element || !element.matches) return;
+    if (element.parentElement && element.parentElement.id === "thread-list") {
+      const id = openThreadId();
+      if (id && document.getElementById(`task-row-${id}`)) {
+        fetch(`/posts/${id}/read`, { method: "POST", headers: csrfHeaders() });
+      }
+    }
+    clearOpenThreadMark();
+  });
+
   // 할 일 목록의 하위 접기. 하위는 트리 순서로 부모 바로 아래에 이어 나오므로 단계(data-level)만 보고 숨긴다.
   // 접어 둔 할 일은 브라우저에 기억한다. 처음에는 모두 펼친다.
   const COLLAPSED_KEY = "baro.taskCollapsed";

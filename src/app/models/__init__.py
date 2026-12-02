@@ -10,12 +10,14 @@ from app.models.approval import (
 )
 from app.models.audit import AuditLog
 from app.models.content import (
+    AppState,
     Attachment,
     ChannelRead,
     MentionAck,
     Post,
     PostRevision,
     Reaction,
+    ThreadRead,
 )
 from app.models.flow import (
     FlowApproval,
@@ -75,6 +77,7 @@ __all__ = [
     "Attachment",
     "AuditLog",
     "Channel",
+    "AppState",
     "ChannelRead",
     "Department",
     "FlowApproval",
@@ -118,6 +121,7 @@ __all__ = [
     "TaskApproval",
     "TaskApprovalTarget",
     "TaskAssignee",
+    "ThreadRead",
     "TaskChange",
     "TaskDigestRun",
     "User",

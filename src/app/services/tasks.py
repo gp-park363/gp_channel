@@ -26,6 +26,7 @@ from app.models import (
 from app.services import notify
 from app.services.audit import record_audit
 from app.services.permissions import ChannelAccess, access_for_users
+from app.services.thread_reads import new_reply_counts
 
 MAX_TITLE = 200
 MAX_ASSIGNEES = 20
@@ -867,6 +868,8 @@ class TaskRow:
     path: list[str] = field(default_factory=list)
     # 채널 기준 단계(1~3). 목록에서 들여쓰기에 쓴다.
     level: int = 1
+    # 보는 사람이 쓰레드를 마지막으로 본 뒤 남이 단 답글 수(thread_reads).
+    new_replies: int = 0
 
     @property
     def status_label(self) -> str:
@@ -966,6 +969,7 @@ async def build_rows(
         progress[parent_id][1] += 1
         progress[parent_id][0] += child_status == "done"
     paths = await title_paths(session, [task for task, _ in pairs if task.parent_id is not None])
+    fresh = await new_reply_counts(session, ids, user_id)
     at = now()
     return [
         TaskRow(
@@ -983,6 +987,7 @@ async def build_rows(
             total_children=progress[task.post_id][1] if task.post_id in progress else 0,
             path=paths.get(task.post_id, []),
             level=task.depth,
+            new_replies=fresh.get(task.post_id, 0),
         )
         for task, post in pairs
     ]

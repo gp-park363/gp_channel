@@ -504,6 +504,11 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .flow-row .muted { font-size: 13px; }
 .flow-row-main { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
 .task-row-meta { font-size: 13px; margin-left: auto; text-align: right; }
+/* 완료한 할 일은 제목에 가운데 줄을 그어 끝났음을 또렷하게 보인다. */
+.task-row.is-done .list-link { color: var(--text-3); text-decoration: line-through; }
+.task-row-foot { align-items: center; display: flex; gap: 8px; margin-top: -4px; }
+.task-row-foot button.link { font-size: 13px; min-height: 22px; }
+.task-tree-list .task-row-foot { padding-left: 26px; }
 .flow-empty { padding: 24px 0; text-align: center; }
 .flow-pager { justify-content: center; margin-top: 12px; }
 .flow-section { border-top: 1px solid var(--fill); margin-top: 14px; padding-top: 12px; }

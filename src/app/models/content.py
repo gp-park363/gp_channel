@@ -127,3 +127,26 @@ class ChannelRead(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True)
     channel_id: Mapped[int] = mapped_column(ForeignKey("channel.id"), primary_key=True)
     last_post_id: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ThreadRead(Base):
+    """사람마다 할 일 쓰레드를 어디까지 봤는지. 이 번호보다 큰 남의 답글이 새 답글이다.
+
+    쓰레드를 처음 열 때 생긴다. 행이 없으면 app_state의 thread_read_baseline까지 본 것으로 친다.
+    그래야 기능을 넣기 전 답글이 한꺼번에 새 답글로 뜨지 않는다.
+    """
+
+    __tablename__ = "thread_read"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("post.id"), primary_key=True)
+    last_reply_id: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AppState(Base):
+    """시스템이 한 번 정해 두는 값. 키마다 숫자 하나다."""
+
+    __tablename__ = "app_state"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[int] = mapped_column(BigInteger, default=0)

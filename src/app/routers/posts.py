@@ -60,6 +60,7 @@ from app.services.post_views import (
 from app.services.realtime import Event, publish, publish_counts
 from app.services.storage import mime_for, put_file
 from app.services.tasks import children as task_children
+from app.services.thread_reads import mark_read
 
 router = APIRouter(tags=["posts"], include_in_schema=False, dependencies=[Depends(current_user)])
 
@@ -256,8 +257,13 @@ async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResp
         .where(Post.parent_post_id == post.id, Post.deleted_at.is_(None))
         .order_by(Post.id)
     )
+    replies = list(replies)
+    if channel.type == "task":
+        # 할 일 목록의 새 답글 수는 쓰레드를 연 때까지 본 것으로 친다.
+        await mark_read(session, authz.user.id, post.id)
+        await session.commit()
     (root,) = await build_views(session, [post], authz, channel, access)
-    views = await build_views(session, list(replies), authz, channel, access, post)
+    views = await build_views(session, replies, authz, channel, access, post)
     # 할 일·일정의 변경 기록은 쓰레드가 아니라 상세의 기록 탭에 둔다(partials/change_log.html).
     return fragment(
         "partials/thread.html",
@@ -307,9 +313,22 @@ async def create_reply(
     await store_attachments(session, reply, files)
     if flow_note:
         add_note(session, flow, reply, authz.user)
+    if channel.type == "task":
+        # 답글을 단 사람은 그 앞의 답글도 본 것이다.
+        await mark_read(session, authz.user.id, post.id)
     await publish(session, Event("created", channel.id, reply.id, authz.user.id))
     await session.commit()
     return await card(session, authz, reply, post, channel, access)
+
+
+@router.post("/posts/{post_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+async def read_thread(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    """쓰레드 창을 연 채로 새 답글을 받으면 브라우저가 부른다. 할 일 쓰레드만 적는다."""
+    post, parent, channel, access = await post_context(session, authz, post_id)
+    if parent is None and channel.type == "task" and can_view_replies(access, post, authz.user.id):
+        await mark_read(session, authz.user.id, post.id)
+        await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/posts/{post_id}", response_class=HTMLResponse)

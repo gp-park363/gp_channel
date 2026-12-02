@@ -4,10 +4,10 @@ import json
 from datetime import UTC, date, datetime, time
 from types import SimpleNamespace
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.db import SessionLocal
-from app.models import AuditLog, Task, TaskAssignee, TaskChange
+from app.models import AppState, AuditLog, Post, Task, TaskAssignee, TaskChange
 from app.services.delivery import messages_for
 from app.services.realtime import Event
 from app.services.tasks import is_overdue
@@ -1205,3 +1205,67 @@ def test_people_tab_explains_why_it_cannot_change():
     assert "담당자 저장" not in done and "책임자 저장" not in done
     assert "완료한 할 일은 담당자와 책임자를 바꿀 수 없습니다" in done and "다시 열어" in done
     assert "김담당" in done.split('id="task-people"')[1].split("</dl>")[0]
+
+
+def test_list_row_strikes_done_and_shows_replies_below():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(create(page, channel, title="줄 그을 일", owner=lead, assignees=[kim]))
+    assert page.post(f"/posts/{post_id}/replies", data={"body": "확인"}).status_code == 200
+    row = page.get(f"/channels/{channel.id}/tasks").text.split(f'id="task-row-{post_id}"')[1]
+    row = row.split("</li>")[0]
+    # 답글은 소통 채널처럼 아래 줄에 두고 쓰레드를 연다.
+    assert "💬 답글 1" in row and f'hx-get="/posts/{post_id}/thread"' in row
+    assert act(page, post_id, "complete", "todo").status_code == 200
+    done = page.get(f"/channels/{channel.id}/tasks?tab=done").text
+    assert f'id="task-row-{post_id}" class="flow-row task-row level-1 is-done"' in done
+
+
+def test_new_reply_count_until_thread_is_opened():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(create(page, channel, title="답글 셀 일", owner=lead, assignees=[kim]))
+    worker = browser(kim)
+
+    def row(who):
+        text = who.get(f"/channels/{channel.id}/tasks").text
+        return text.split(f'id="task-row-{post_id}"')[1].split("</li>")[0]
+
+    for body in ("첫째", "둘째"):
+        assert worker.post(f"/posts/{post_id}/replies", data={"body": body}).status_code == 200
+    # 남이 단 답글만 센다. 쓴 사람에게는 새 답글이 없다.
+    assert "새 2" in row(page) and "reply-new" not in row(worker)
+    # 쓰레드를 열면 본 것으로 친다.
+    assert page.get(f"/posts/{post_id}/thread").status_code == 200
+    assert "reply-new" not in row(page)
+    assert worker.post(f"/posts/{post_id}/replies", data={"body": "셋째"}).status_code == 200
+    assert "새 1" in row(page)
+    # 쓰레드를 연 채 받은 답글은 브라우저가 읽음을 알린다.
+    assert page.post(f"/posts/{post_id}/read").status_code == 204
+    assert "reply-new" not in row(page)
+    # 답글을 달면 그 앞의 답글도 본 것이다.
+    assert worker.post(f"/posts/{post_id}/replies", data={"body": "넷째"}).status_code == 200
+    assert page.post(f"/posts/{post_id}/replies", data={"body": "확인"}).status_code == 200
+    assert "reply-new" not in row(page) and "새 1" in row(worker)
+
+
+def test_replies_before_the_feature_are_not_new():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(create(page, channel, title="예전 일", owner=lead, assignees=[kim]))
+    assert (
+        browser(kim).post(f"/posts/{post_id}/replies", data={"body": "예전 답글"}).status_code
+        == 200
+    )
+    assert "새 1" in page.get(f"/channels/{channel.id}/tasks").text
+
+    async def move_baseline():
+        async with SessionLocal() as session:
+            last = await session.scalar(select(func.max(Post.id)))
+            # 마이그레이션이 넣는 기준 번호. 시험 DB는 시험마다 비우므로 여기서 넣는다.
+            session.add(AppState(key="thread_read_baseline", value=last))
+            await session.commit()
+
+    run(move_baseline())
+    # 기능을 넣기 전 답글은 본 것으로 친다.
+    assert "reply-new" not in page.get(f"/channels/{channel.id}/tasks").text

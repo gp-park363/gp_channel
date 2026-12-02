@@ -1,6 +1,6 @@
 {# 한 줄: 제목·상태·하위 진행은 왼쪽, 책임자·담당자·날짜는 오른쪽 끝. 하위 할 일은 할 일 화면에서 더한다.
    들여쓴 목록에서는 하위가 있는 행의 화살표로 하위를 접고 편다(app.js). #}
-<li id="task-row-{{ row.post_id }}" class="flow-row task-row level-{{ row.level }}" data-level="{{ row.level }}" sse-swap="row-{{ row.post_id }}" hx-swap="outerHTML" hx-target="this">
+<li id="task-row-{{ row.post_id }}" class="flow-row task-row level-{{ row.level }}{% if row.status == 'done' %} is-done{% endif %}" data-level="{{ row.level }}" sse-swap="row-{{ row.post_id }}" hx-swap="outerHTML" hx-target="this">
   {% if row.path %}<p class="muted task-path">{{ row.path|join(" › ") }}</p>{% endif %}
   <div class="flow-row-main task-row-line">
     <button type="button" class="tree-toggle" data-tree-toggle aria-expanded="true" aria-label="하위 할 일 접기"></button>
@@ -8,10 +8,11 @@
     <span class="tag{% if row.status in ('doing', 'review') %} blue{% endif %}">{{ row.status_label }}</span>
     {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
     {% if row.overdue %}<span class="tag danger">기한 지남</span>{% endif %}
-    {% if row.reply_count %}<span class="tag">답글 {{ row.reply_count }}</span>{% endif %}
     <span class="muted task-row-meta">책임 {{ row.owner_name }} · 담당 <span title="{{ row.assignee_names|join(', ') }}">{{ row.assignee_text }}</span>
       {%- if row.start and row.due %} · {{ row.start }} ~ <span class="{% if row.overdue %}task-overdue{% endif %}">{{ row.due }}</span>
       {%- elif row.due %} · 기한 <span class="{% if row.overdue %}task-overdue{% endif %}">{{ row.due }}</span>
       {%- elif row.start %} · 시작 {{ row.start }}{% endif %}</span>
   </div>
+  {# 답글은 소통 채널 목록처럼 💬 답글 N으로 아래 줄에 두고, 누르면 오른쪽에 쓰레드를 연다. #}
+  {% if row.reply_count %}<div class="task-row-foot"><button type="button" class="link" hx-get="/posts/{{ row.post_id }}/thread" hx-target="#thread" hx-swap="innerHTML">💬 답글 {{ row.reply_count }}</button>{% if row.new_replies %}<span class="tag blue reply-new" title="마지막으로 본 뒤 올라온 답글">새 {{ row.new_replies }}</span>{% endif %}</div>{% endif %}
 </li>
