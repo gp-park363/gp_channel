@@ -16,6 +16,7 @@ from app.models import (
     Approval,
     ApprovalLineTemplate,
     ApprovalStep,
+    AppState,
     Attachment,
     Channel,
     Department,
@@ -47,6 +48,7 @@ from app.services.flows import FlowDoc, complete, rebuild_body, save_picks, subm
 from app.services.spreadsheet import read_workbook
 from app.services.storage import ensure_bucket, mime_for, put_file
 from app.services.tasks import STATUS_LABELS, day_text
+from app.services.thread_reads import BASELINE_KEY
 
 # seed_data/sample_org.xlsx의 초기 비밀번호와 같다.
 SAMPLE_PASSWORD = "qlalfqjsgh-1"  # 한글 자판으로 '비밀번호-1'
@@ -520,6 +522,11 @@ async def seed(session: AsyncSession) -> None:
     if "flow" not in get_settings().disabled_channel_types:
         await seed_flows(db, u, channels["영업 일반"].group_id, expense)
     await seed_tasks(db, u, channels["영업 일반"].group_id, expense)
+    # 샘플 답글은 모두 본 것으로 시작한다. 운영 DB는 마이그레이션이 같은 기준을 남긴다.
+    await session.flush()
+    await session.merge(
+        AppState(key=BASELINE_KEY, value=await session.scalar(select(func.max(Post.id))) or 0)
+    )
 
     record_audit(
         session,

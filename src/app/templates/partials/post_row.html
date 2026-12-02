@@ -20,7 +20,7 @@
       {% if text %}<span class="post-row-text">{{ text|truncate(200) }}</span>{% endif %}
       {% if v.reply_count or v.attachments or v.reactions or v.ack_total %}
       <span class="post-row-meta">
-        {% if v.reply_count %}<span>💬 답글 {{ v.reply_count }}</span>{% endif %}
+        {% if v.reply_count %}<span>💬 답글 {{ v.reply_count }}{% if v.new_replies %} <span class="tag blue reply-new" title="마지막으로 본 뒤 올라온 답글">새 {{ v.new_replies }}</span>{% endif %}</span>{% endif %}
         {% if v.attachments %}<span>📎 {{ v.attachments|length }}</span>{% endif %}
         {% for r in v.reactions[:3] %}<span{% if r.mine %} class="mine"{% endif %}>{{ r.emoji }} {{ r.names|length }}</span>{% endfor %}
         {% if v.ack_total %}<span>{{ v.ack_done }}/{{ v.ack_total }} 확인</span>{% endif %}

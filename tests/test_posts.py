@@ -457,3 +457,29 @@ def test_reader_without_reply_read_keeps_full_card_in_list(space) -> None:
     grant(channel, reader, read="allow", reply_read="deny")
     page = browser(reader).get(f"/channels/{channel.id}").text
     assert "카드로 남는 글" in page and 'class="post-row' not in page and 'class="card' in page
+
+
+def test_talk_list_shows_new_replies_until_thread_is_opened(space) -> None:
+    owner, channel = space
+    other = add_user("other")
+    grant(channel, other, **FULL)
+    mine = browser(owner)
+    root = write(mine, channel)
+    reply(browser(other), root, "첫째")
+    reply(browser(other), root, "둘째")
+
+    def row() -> str:
+        return (
+            mine.get(f"/channels/{channel.id}")
+            .text.split(f'id="post-{root}"')[1]
+            .split("</article>")[0]
+        )
+
+    assert "💬 답글 2" in row() and "새 2" in row()
+    # 쓰레드를 열면 본 것으로 친다.
+    assert mine.get(f"/posts/{root}/thread").status_code == 200
+    assert "reply-new" not in row()
+    reply(browser(other), root, "셋째")
+    assert "새 1" in row()
+    assert mine.post(f"/posts/{root}/read").status_code == 204
+    assert "reply-new" not in row()

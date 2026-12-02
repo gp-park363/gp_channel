@@ -19,6 +19,7 @@ from app.services.permissions import (
     can_write_reply,
 )
 from app.services.polls import PollView, poll_views
+from app.services.thread_reads import new_reply_counts
 from app.services.work import WorkView, work_views
 
 EMOJIS = ("👍", "❤️", "😄", "🎉", "👀", "✅")
@@ -65,6 +66,8 @@ class PostView:
     is_doc: bool = False
     # 소통 채널의 원글. 목록에는 요약 행으로 두고, 누르면 쓰레드 창 맨 위에 전체를 보여 준다.
     compact: bool = False
+    # 소통 채널 원글: 보는 사람이 쓰레드를 마지막으로 본 뒤 남이 단 답글 수(thread_reads).
+    new_replies: int = 0
 
     @property
     def is_reply(self) -> bool:
@@ -145,6 +148,12 @@ async def build_views(
                 .group_by(Post.parent_post_id)
             )
         ).all()
+    )
+
+    fresh = (
+        await new_reply_counts(session, ids, user.id)
+        if channel.type == "talk" and parent is None
+        else {}
     )
 
     acks: dict[int, list[tuple[int, str, bool]]] = defaultdict(list)
@@ -247,6 +256,7 @@ async def build_views(
                 is_task=is_task,
                 is_doc=is_doc,
                 compact=channel.type == "talk" and parent is None,
+                new_replies=fresh.get(post.id, 0),
             )
         )
     return views

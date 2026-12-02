@@ -1,4 +1,4 @@
-"""할 일 쓰레드의 새 답글 수. 사람마다 쓰레드를 어디까지 봤는지(thread_read)로 센다.
+"""할 일·소통 채널 쓰레드의 새 답글 수. 사람마다 쓰레드를 어디까지 봤는지(thread_read)로 센다.
 
 쓰레드를 열거나 답글을 달면 그때의 마지막 답글까지 본 것으로 적는다. 적은 적이 없으면
 기능을 넣을 때 남긴 기준 번호(app_state.thread_read_baseline)까지 본 것으로 친다.
@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import AppState, Post, ThreadRead
 
 BASELINE_KEY = "thread_read_baseline"
+# 새 답글 수를 보여 주는 채널. 이 채널의 쓰레드만 읽은 위치를 적는다.
+TRACKED_TYPES = ("task", "talk")
 
 
 async def baseline(session: AsyncSession) -> int:

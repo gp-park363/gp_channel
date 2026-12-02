@@ -1420,7 +1420,7 @@
     });
   }
 
-  // 할 일 쓰레드의 새 답글 표시. 쓰레드를 열면 서버가 읽은 위치를 적고, 열려 있는 동안 새 답글이 오면
+  // 할 일·소통 쓰레드의 새 답글 표시. 쓰레드를 열면 서버가 읽은 위치를 적고, 열려 있는 동안 새 답글이 오면
   // 그때도 적는다. 지금 열린 쓰레드의 행에는 새 답글 표시를 두지 않는다.
   function openThreadId() {
     const list = document.getElementById("thread-list");
@@ -1431,8 +1431,9 @@
   function clearOpenThreadMark() {
     const id = openThreadId();
     if (!id) return;
-    const badge = document.querySelector(`#task-row-${id} .reply-new`);
-    if (badge) badge.remove();
+    document
+      .querySelectorAll(`#task-row-${id} .reply-new, #post-${id} .reply-new`)
+      .forEach((badge) => badge.remove());
   }
 
   document.body.addEventListener("htmx:load", (event) => {
@@ -1440,7 +1441,7 @@
     if (!element || !element.matches) return;
     if (element.parentElement && element.parentElement.id === "thread-list") {
       const id = openThreadId();
-      if (id && document.getElementById(`task-row-${id}`)) {
+      if (id && document.querySelector(`#task-row-${id}, #post-${id}.post-row`)) {
         fetch(`/posts/${id}/read`, { method: "POST", headers: csrfHeaders() });
       }
     }
