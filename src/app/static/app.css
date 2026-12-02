@@ -806,6 +806,8 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .suggest-complete[open] > summary { margin-bottom: 10px; }
 .suggest-reply-edit > summary { color: var(--text-3); cursor: pointer; font-size: 13px; list-style: none; }
 .suggest-reply-edit > summary::-webkit-details-marker { display: none; }
+/* 건의 목록은 메일 보관함처럼 화면을 꽉 채운다. 건의 한 건과 올리기 화면은 읽기 좋은 폭을 둔다. */
+.page:has(#suggest-list) { max-width: none; }
 .suggest-list-head, .suggest-link { grid-template-columns: 96px minmax(0, 1fr) minmax(70px, 120px) 84px; }
 .suggest-link .tag { font-size: 11px; padding: 1px 6px; }
 .tag.suggest-registered { background: var(--fill-strong); color: var(--text); }

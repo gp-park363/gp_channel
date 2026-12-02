@@ -50,7 +50,8 @@
   function threadDraft() {
     const pane = document.getElementById("thread");
     if (!pane) return false;
-    return [...pane.querySelectorAll("textarea")].some((box) => box.value.trim())
+    // 고치기 칸처럼 원래 내용이 채워진 칸은 바꾼 경우만 쓰던 글로 본다.
+    return [...pane.querySelectorAll("textarea")].some((box) => box.value.trim() && box.value !== box.defaultValue)
       || [...pane.querySelectorAll(".file-names")].some((names) => names.textContent.trim());
   }
 
@@ -118,9 +119,8 @@
       htmx.ajax("GET", `/channels/${channelId}/pins`, { target: "#pinned", swap: "innerHTML" });
     }
     const list = document.getElementById("thread-list");
-    const draft = document.querySelector("#thread textarea");
     // 쓰레드 맨 위 원글(소통 채널)이나 답글을 고치는 중이면 다시 불러오지 않는다.
-    if (list && !document.querySelector("#thread form.card") && !(draft && draft.value)) {
+    if (list && !document.querySelector("#thread form.card") && !threadDraft()) {
       const postId = list.getAttribute("sse-swap").split("-")[1];
       htmx.ajax("GET", `/posts/${postId}/thread`, { target: "#thread", swap: "innerHTML" });
     }
@@ -726,6 +726,19 @@
       if (event.target === field) close();
     });
   }
+
+  // 글·답글 입력칸에서 Shift+Enter는 [보내기]를 누른 것과 같다. 그냥 Enter는 줄바꿈이다.
+  // 한글 조합 중인 Enter와 멘션 후보가 떠 있을 때는 건너뛰고, 보내는 중이면 다시 보내지 않는다.
+  document.body.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !event.shiftKey || event.isComposing) return;
+    const box = event.target;
+    const form = box.matches && box.matches("form.composer textarea") ? box.form : null;
+    // 멘션 후보가 떠 있으면 그 목록이 Enter를 받는다.
+    if (!form || form.querySelector(".mention-menu")) return;
+    event.preventDefault();
+    if (event.repeat || form.classList.contains("htmx-request")) return;
+    form.requestSubmit(form.querySelector("button.primary:not([type=button])") || undefined);
+  });
 
   // 승인선과 검토자가 함께 쓰는 사람 검색. 후보 문구는 textContent로만 넣는다.
   function personText(row) {
