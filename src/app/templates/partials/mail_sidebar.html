@@ -1,0 +1,15 @@
+{# 메일 보관함 목록. 받은 메일함과 보낸 메일함은 안 읽은 수, 임시 보관함은 전체 수를 보여 준다.
+   좁은 화면에서는 사이드바가 숨으므로 mail_tabs.html의 탭으로 옮겨 다닌다. #}
+<aside class="sidebar mail-sidebar">
+  <div class="sidebar-head"><h2>메일</h2></div>
+  <p class="mail-sidebar-note">사내 직원끼리만 주고받는 메일입니다. 외부 메일 주소로는 보내거나 받을 수 없습니다.</p>
+  <nav aria-label="보관함">
+    <ul class="mail-boxes">
+      {% for key, label in boxes.items() %}
+      {% set href = "/mail" if key == "inbox" else "/mail/" ~ key %}
+      <li><a href="{{ href }}" class="{% if key != 'drafts' and box_counts[key] %}has-unread{% endif %}"{% if box == key %} aria-current="page"{% endif %}><span class="channel-name">{{ label }}</span>{% if box_counts[key] %}<span class="{{ 'unread-badge' if key != 'drafts' else 'muted' }}">{{ box_counts[key] }}</span>{% endif %}</a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+  <a class="button primary mail-compose" href="/mail/new">메일 쓰기</a>
+</aside>

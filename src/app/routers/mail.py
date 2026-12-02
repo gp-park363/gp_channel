@@ -37,8 +37,8 @@ def redirect(url: str) -> Response:
     return Response(headers={"HX-Redirect": url})
 
 
-# 보관함 목록에서 펼친 메일의 버튼은 compact를 함께 보낸다. 그러면 화면을 옮기지 않고
-# 펼친 내용만 새로 그리거나(읽음 확인, 회신, 발송 취소) 그 줄을 목록에서 지운다(휴지통).
+# 보관함 목록 오른쪽 쓰레드 창에 연 메일의 버튼은 compact를 함께 보낸다. 그러면 화면을 옮기지 않고
+# 창만 새로 그리거나(읽음 확인, 회신, 발송 취소) 그 줄을 목록에서 지우고 창을 닫는다(휴지통).
 Compact = Annotated[bool, Form()]
 
 
@@ -50,7 +50,7 @@ async def detail_response(session, authz, post: Post, answer: str = "") -> HTMLR
 
 
 def leave_list(post_id: int, message: str) -> HTMLResponse:
-    """지금 보관함에서 빠진 메일. 펼친 칸은 비우고(outerHTML) 그 줄은 지운다."""
+    """지금 보관함에서 빠진 메일. 쓰레드 창은 비워서 닫고 그 줄은 지운다."""
     return HTMLResponse(
         f'<li id="mail-row-{post_id}" hx-swap-oob="delete"></li>',
         headers={"HX-Trigger": json.dumps({"baro-toast": message})},
@@ -340,7 +340,7 @@ async def detail(
     authz: AuthzDep,
     answer: Annotated[str, Query(max_length=20)] = "",
 ) -> HTMLResponse:
-    """보관함 목록에서 고른 메일을 그 행 아래에 펼친다. answer는 전체 화면과 같다."""
+    """보관함 목록에서 고른 메일을 오른쪽 쓰레드 창에 연다. answer는 전체 화면과 같다."""
     post, mail = await visible_mail(session, authz, post_id)
     if mail.sent_at is None:
         raise not_found()

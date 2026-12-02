@@ -780,9 +780,19 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .mail-file { align-items: center; color: var(--text-3); display: inline-flex; }
 .mail-file .icon { height: 16px; width: 16px; }
 .mail-row.is-open .mail-link { background: var(--accent-soft); }
-.mail-list > li.mail-detail-slot { background: var(--fill); padding: 12px 16px 16px; }
-.mail-detail-slot .section { box-shadow: none; border: 1px solid var(--fill-strong); padding: 16px; }
-.mail-detail-bar { font-size: 14px; }
+/* 넓은 화면은 보관함을 왼쪽 사이드바에 두고, 고른 메일은 오른쪽 쓰레드 창에 연다. */
+.mail-compose { justify-content: center; margin: 12px 12px 4px; text-align: center; }
+.mail-sidebar-note { color: var(--text-3); font-size: 12px; line-height: 1.5; margin: 2px 0 6px; padding: 0 12px; }
+/* 보관함 목록은 가운데 칸을 꽉 채운다. 메일 한 통과 쓰기 화면은 읽기 좋은 폭(1040px)을 둔다. */
+.mail-page:has(#mail-list) { max-width: none; }
+.mail-sidebar nav { margin-top: 10px; }
+.mail-sidebar li a .muted { font-size: 12px; }
+@media (min-width: 801px) {
+  .mail-tabs, .mail-head .mail-head-compose { display: none; }
+  .thread-open .thread-pane:has(.mail-detail) { width: var(--thread-width, 560px); }
+}
+.mail-pane-head .row { font-size: 14px; gap: 14px; }
+.thread-pane .mail-detail .section { border: 1px solid var(--fill-strong); box-shadow: none; padding: 16px; }
 .mail-flags { display: inline-flex; gap: 6px; }
 .mail-flags:empty { display: none; }
 /* 시스템 건의(suggest_channel.md). 메일 목록과 화면의 모양을 함께 쓴다. */

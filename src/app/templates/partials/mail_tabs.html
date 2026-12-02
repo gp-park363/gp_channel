@@ -1,7 +1,7 @@
-{# 메일 보관함 탭. 받은 메일함과 보낸 메일함은 안 읽은 수, 임시 보관함은 전체 수를 보여 준다. #}
+{# 메일 화면의 제목. 넓은 화면은 보관함을 사이드바(mail_sidebar.html)에 두고, 좁은 화면만 이 탭과 쓰기 단추를 보여 준다. #}
 <div class="mail-head">
-  <h1>메일</h1>
-  <a class="button primary" href="/mail/new">메일 쓰기</a>
+  <h1>{{ boxes[box] if box in boxes else "메일 쓰기" }}</h1>
+  <a class="button primary mail-head-compose" href="/mail/new">메일 쓰기</a>
 </div>
 <nav class="tab-bar mail-tabs" aria-label="보관함">
   {% for key, label in boxes.items() %}

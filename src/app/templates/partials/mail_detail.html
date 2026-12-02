@@ -1,17 +1,16 @@
-{# 메일 한 통. 전체 화면(mail.html)과 보관함 목록의 펼침이 함께 쓴다. compact면 펼침이다. #}
+{# 메일 한 통. 전체 화면(mail.html)과 보관함 목록 오른쪽의 쓰레드 창(#thread)이 함께 쓴다. compact면 쓰레드 창이다. #}
 {% from "partials/editor.html" import editor %}
 {% from "partials/flow_fields.html" import people_picker %}
-{# 펼친 칸 안의 버튼은 그 칸만 새로 그린다. 휴지통처럼 목록에서 빠지는 동작은 칸을 통째로 바꾼다. #}
-{% set here = ' hx-target="closest .mail-detail-slot" hx-swap="innerHTML" hx-vals=\'{"compact": "true"}\'' if compact else '' %}
-{% set leave = ' hx-target="closest .mail-detail-slot" hx-swap="outerHTML" hx-vals=\'{"compact": "true"}\'' if compact else '' %}
-<div class="mail-detail stack">
+{# 쓰레드 창 안의 버튼은 창만 새로 그린다. 휴지통처럼 목록에서 빠지는 동작은 빈 응답으로 창을 닫는다. #}
+{% set here = ' hx-target="#thread" hx-swap="innerHTML" hx-vals=\'{"compact": "true"}\'' if compact else '' %}
 {% if compact %}
-<div class="row mail-detail-bar">
-  <a class="link" href="/mail/{{ post.id }}">전체 화면으로 보기</a>
-  <span class="spacer"></span>
-  <button type="button" class="link js-close-mail">닫기</button>
-</div>
+<header class="thread-head mail-pane-head">
+  <h2>메일</h2>
+  <span class="row"><a class="link" href="/mail/{{ post.id }}">전체 화면으로 보기</a><button type="button" class="link js-close-thread">닫기</button></span>
+</header>
+<div class="scroll">
 {% endif %}
+<div class="mail-detail stack"{% if compact %} data-mail-open="{{ post.id }}"{% endif %}>
 <article class="section mail-view">
   <header class="stack mail-header">
     <h2 class="mail-view-title">{% if mail.recalled_at %}<span class="tag danger">발송 취소</span> {% endif %}{{ post.title }}</h2>
@@ -40,15 +39,15 @@
   <div class="body markdown">{{ body_html|safe }}</div>
   {% with v = view %}{% include "partials/attachment_list.html" %}{% endwith %}
   <div class="row mail-actions">
-    {% if can_reply and post.author_id != user.id %}<a class="button" href="/mail/{{ post.id }}?answer=sender#reply"{% if compact %} hx-get="/mail/{{ post.id }}/detail?answer=sender" hx-target="closest .mail-detail-slot" hx-swap="innerHTML show:#reply-{{ post.id }}:top"{% endif %}>보낸 사람에게 회신</a>{% endif %}
+    {% if can_reply and post.author_id != user.id %}<a class="button" href="/mail/{{ post.id }}?answer=sender#reply"{% if compact %} hx-get="/mail/{{ post.id }}/detail?answer=sender" hx-target="#thread" hx-swap="innerHTML show:#reply-{{ post.id }}:top"{% endif %}>보낸 사람에게 회신</a>{% endif %}
     {% if not mail.recalled_at %}<a class="button" href="/mail/new?forward={{ post.id }}">전달</a>{% endif %}
     {% if mail.recalled_at and is_sender %}<a class="button" href="/mail/new?rewrite={{ post.id }}">다시 쓰기</a>{% endif %}
     {% if can_recall %}<button class="danger" hx-post="/mail/{{ post.id }}/recall"{{ here|safe }} hx-confirm="발송을 취소할까요? 받는 사람에게서 이 메일이 사라집니다.">발송 취소</button>{% endif %}
     <span class="spacer"></span>
     {% if my.trashed_at %}
-    <button hx-post="/mail/{{ post.id }}/restore"{{ leave|safe }}>휴지통에서 되돌리기</button>
+    <button hx-post="/mail/{{ post.id }}/restore"{{ here|safe }}>휴지통에서 되돌리기</button>
     {% else %}
-    <button hx-post="/mail/{{ post.id }}/trash"{{ leave|safe }}>휴지통으로</button>
+    <button hx-post="/mail/{{ post.id }}/trash"{{ here|safe }}>휴지통으로</button>
     {% endif %}
   </div>
 </article>
@@ -57,7 +56,7 @@
   {% include "partials/mail_replies_list.html" %}
   </div>
   {% if can_reply %}
-  <form id="reply{% if compact %}-{{ post.id }}{% endif %}" class="stack mail-reply-form" hx-post="/mail/{{ post.id }}/replies" hx-encoding="multipart/form-data"{% if compact %} hx-target="closest .mail-detail-slot" hx-swap="innerHTML"{% endif %}>
+  <form id="reply{% if compact %}-{{ post.id }}{% endif %}" class="stack mail-reply-form" hx-post="/mail/{{ post.id }}/replies" hx-encoding="multipart/form-data"{% if compact %} hx-target="#thread" hx-swap="innerHTML"{% endif %}>
     {% if compact %}<input type="hidden" name="compact" value="true">{% endif %}
     <div class="stack-field">
       <span class="field-label">받는 사람 <small class="muted">비우면 참여자 모두에게 보이는 전체 회신, 고르면 쓴 사람과 고른 사람만 보는 특정인 회신</small></span>
@@ -73,6 +72,7 @@
 </section>
 </div>
 {% if compact %}
+</div>
 {# 목록 줄의 표시도 함께 맞춘다(확인 요청, 발송 취소, 회신 수). #}
 <span id="mail-flags-{{ post.id }}" class="mail-flags" hx-swap-oob="true">{% if mail.recalled_at %}<span class="tag danger">발송 취소</span>{% endif %}{% if can_ack %}<span class="tag blue">확인 요청</span>{% endif %}</span>
 <span id="mail-replies-{{ post.id }}" class="muted" hx-swap-oob="true">{% if replies %}회신 {{ replies|length }}{% endif %}</span>

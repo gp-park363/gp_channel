@@ -46,6 +46,40 @@
     });
   }
 
+  // 쓰레드 창(채널 쓰레드, 메일 창)에 쓰던 답글·회신이나 고른 첨부가 있는지
+  function threadDraft() {
+    const pane = document.getElementById("thread");
+    if (!pane) return false;
+    return [...pane.querySelectorAll("textarea")].some((box) => box.value.trim())
+      || [...pane.querySelectorAll(".file-names")].some((names) => names.textContent.trim());
+  }
+
+  // 쓰던 글이 있으면 창을 닫거나 바꾸기 전에 묻는다. 넘어가도 되면 true다.
+  function leaveThreadDraft() {
+    if (!threadDraft()) return Promise.resolve(true);
+    return askConfirm("쓰레드 창에 쓰던 글이 있습니다. 닫으면 쓰던 글이 사라집니다. 그래도 넘어갈까요?");
+  }
+
+  // 쓰레드 창을 다른 내용으로 바꾸는 요청(다른 글·메일 열기 등)은 쓰던 글이 있으면 먼저 묻는다.
+  document.body.addEventListener("htmx:confirm", (event) => {
+    const { verb, target, question } = event.detail;
+    if (question || verb !== "get" || !target || target.id !== "thread" || !threadDraft()) return;
+    event.preventDefault();
+    leaveThreadDraft().then((ok) => {
+      if (ok) event.detail.issueRequest(true);
+    });
+  });
+
+  // 쓰던 글이 있는 채로 다른 화면으로 옮기거나 창을 닫으면 브라우저가 묻는다.
+  // 서버가 저장 뒤 다른 화면으로 보내는 응답(HX-Redirect)은 묻지 않는다.
+  let redirecting = false;
+  document.body.addEventListener("htmx:beforeOnLoad", (event) => {
+    if (event.detail.xhr.getResponseHeader("HX-Redirect")) redirecting = true;
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (!redirecting && threadDraft()) event.preventDefault();
+  });
+
   // hx-confirm 문구가 있는 요청은 팝업에서 확인한 뒤에 보낸다.
   document.body.addEventListener("htmx:confirm", (event) => {
     if (!event.detail.question) return;
@@ -161,6 +195,24 @@
   function closeThread() {
     document.getElementById("thread").replaceChildren();
     document.body.classList.remove("thread-open");
+    markOpenMail();
+  }
+
+  // 메일 보관함: 쓰레드 창에 연 메일의 줄을 눈에 띄게 한다.
+  function markOpenMail() {
+    const open = document.querySelector("#thread [data-mail-open]");
+    const id = open ? open.dataset.mailOpen : null;
+    document.querySelectorAll("#mail-list .mail-row").forEach((row) => {
+      const on = row.id === `mail-row-${id}`;
+      row.classList.toggle("is-open", on);
+      const link = row.querySelector("[data-mail-detail]");
+      if (link) link.setAttribute("aria-expanded", on ? "true" : "false");
+      if (on) {
+        // 열면 읽은 것이 된다. 굵은 표시는 바로 지우고, 메뉴의 개수는 서버가 다시 보내 준다.
+        row.classList.remove("unread");
+        row.querySelectorAll(".mail-dot").forEach((dot) => dot.remove());
+      }
+    });
   }
 
   // 열어 둔 쓰레드의 원글이 지워지면 패널을 닫는다.
@@ -211,7 +263,10 @@
 
   document.body.addEventListener("htmx:afterSwap", (event) => {
     if (!event.detail.target || event.detail.target.id !== "thread") return;
+    // 빈 응답(예: 메일을 휴지통으로 옮김)은 창을 닫는다.
+    if (!event.detail.target.childElementCount) { closeThread(); return; }
     document.body.classList.add("thread-open");
+    markOpenMail();
     // 답글 주소(#post-번호)로 들어오면 쓰레드에서 그 답글을 보여 준다.
     const reply = location.hash.startsWith("#post-") && document.querySelector(`#thread ${location.hash}`);
     if (reply) reply.scrollIntoView({ block: "center" });
@@ -293,7 +348,8 @@
   });
 
   document.body.addEventListener("click", (event) => {
-    if (event.target.matches(".js-close-thread")) closeThread();
+    if (!event.target.matches(".js-close-thread")) return;
+    leaveThreadDraft().then((ok) => { if (ok) closeThread(); });
   });
 
   // 첨부: 파일 고르기, 끌어 놓기, 캡처 붙여넣기, 사진 찍기를 모두 name=files 입력 하나에 모은다.
@@ -516,7 +572,14 @@
     const source = new VisibleEventSource("/events/me");
     source.addEventListener("counts", (event) => showCount(badges, Number(event.data)));
     // 안 읽은 메일 수(mail_channel.md 9절)
-    source.addEventListener("mail", (event) => showCount(document.querySelectorAll(".js-mail-count"), Number(event.data)));
+    // 바뀌면(메일을 열어 읽음 등) 메일 화면의 보관함별 숫자도 맞춘다. 처음 값은 기준으로 둔다.
+    let mailCount = null;
+    source.addEventListener("mail", (event) => {
+      showCount(document.querySelectorAll(".js-mail-count"), Number(event.data));
+      const changed = mailCount !== null && mailCount !== event.data;
+      mailCount = event.data;
+      if (changed) refreshMailBoxes();
+    });
     // 메일 활동 번호가 바뀌면(새 메일, 새 회신, 발송 취소) 열린 메일 화면만 새로 그린다. 처음 값은 기준으로 둔다.
     let mailActivity = null;
     source.addEventListener("mail-activity", (event) => {
@@ -1556,27 +1619,17 @@
 
   document.addEventListener("click", (event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
-    if (event.target.closest(".js-close-doc")) { closeDocDetails(); closeThread(); return; }
+    if (event.target.closest(".js-close-doc")) {
+      leaveThreadDraft().then((ok) => { if (ok) { closeDocDetails(); closeThread(); } });
+      return;
+    }
     const item = event.target.closest("#documents a[data-doc-detail]");
     if (!item) return;
     event.preventDefault();
     toggleDocDetail(item.dataset.docDetail);
   });
 
-  // 메일 보관함. 고른 메일은 그 행 아래에 내용을 펼친다(문서 채널과 같은 방식). 한 번에 하나만 연다.
-  function closeMailDetails() {
-    document.querySelectorAll(".mail-detail-slot").forEach((slot) => {
-      const row = document.getElementById(`mail-row-${slot.dataset.post}`);
-      if (row) {
-        row.classList.remove("is-open");
-        const link = row.querySelector("[data-mail-detail]");
-        if (link) link.setAttribute("aria-expanded", "false");
-      }
-      slot.remove();
-    });
-  }
-
-  // 열린 메일의 회신 목록과 보관함 목록을 다시 불러온다. 회신 입력란과 펼쳐 둔 칸은 그대로 둔다.
+  // 열린 메일의 회신 목록과 보관함 목록을 다시 불러온다. 회신 입력란과 쓰레드 창은 그대로 둔다.
   async function refreshMail() {
     document.querySelectorAll(".mail-replies-list[data-mail]").forEach((box) => {
       const compact = box.dataset.compact ? "?compact=true" : "";
@@ -1588,25 +1641,26 @@
     if (!response.ok) return;
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     const fresh = page.getElementById("mail-list");
-    const tabs = page.querySelector(".mail-tabs");
     if (!fresh || !document.body.contains(list)) return;
-    const slot = list.querySelector(".mail-detail-slot");
-    if (slot) {
-      const row = fresh.querySelector(`#mail-row-${slot.dataset.post}`);
-      if (row) {
-        // 펼친 칸은 새로 받은 목록의 같은 줄 아래로 옮겨 쓰던 회신을 지킨다.
-        row.classList.add("is-open");
-        row.classList.remove("unread");
-        row.querySelectorAll(".mail-dot").forEach((dot) => dot.remove());
-        const link = row.querySelector("[data-mail-detail]");
-        if (link) link.setAttribute("aria-expanded", "true");
-        row.after(slot);
-      }
-    }
     list.replaceWith(fresh);
     htmx.process(fresh);
-    const oldTabs = document.querySelector(".mail-tabs");
-    if (tabs && oldTabs) oldTabs.replaceWith(tabs);
+    markOpenMail();
+    swapMailBoxes(page);
+  }
+
+  // 보관함별 개수: 넓은 화면의 사이드바와 좁은 화면의 탭
+  function swapMailBoxes(page) {
+    [".mail-tabs", ".mail-boxes"].forEach((selector) => {
+      const old = document.querySelector(selector);
+      const next = page.querySelector(selector);
+      if (old && next) old.replaceWith(next);
+    });
+  }
+
+  async function refreshMailBoxes() {
+    if (!document.querySelector(".mail-boxes")) return;
+    const response = await fetch(location.href, { headers: { "HX-Request": "true" } });
+    if (response.ok) swapMailBoxes(new DOMParser().parseFromString(await response.text(), "text/html"));
   }
 
   // 건의: 열린 대화 창, 건의 화면, 목록을 다시 불러온다. 쓰던 글과 펼쳐 둔 칸은 그대로 둔다.
@@ -1661,33 +1715,18 @@
     }
   }
 
-  function toggleMailDetail(id) {
-    const row = document.getElementById(`mail-row-${id}`);
-    if (!row) return;
-    const opened = document.getElementById(`mail-detail-${id}`);
-    closeMailDetails();
-    if (opened) return;
-    const slot = document.createElement("li");
-    slot.id = `mail-detail-${id}`;
-    slot.className = "mail-detail-slot";
-    slot.dataset.post = id;
-    slot.innerHTML = '<p class="muted">불러오는 중…</p>';
-    row.after(slot);
-    row.classList.add("is-open");
-    // 열면 읽은 것이 된다. 굵은 표시는 바로 지우고, 메뉴의 개수는 서버가 다시 보내 준다.
-    row.classList.remove("unread");
-    row.querySelectorAll(".mail-dot").forEach((dot) => dot.remove());
-    row.querySelector("[data-mail-detail]").setAttribute("aria-expanded", "true");
-    htmx.ajax("GET", `/mail/${id}/detail`, { target: `#mail-detail-${id}`, swap: "innerHTML" });
-  }
-
+  // 메일 보관함. 고른 메일은 채널의 쓰레드처럼 오른쪽 창에 연다. 연 메일을 다시 누르면 닫는다.
   document.addEventListener("click", (event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
-    if (event.target.closest(".js-close-mail")) { closeMailDetails(); return; }
     const item = event.target.closest("#mail-list a[data-mail-detail]");
     if (!item) return;
     event.preventDefault();
-    toggleMailDetail(item.dataset.mailDetail);
+    const open = document.querySelector("#thread [data-mail-open]");
+    if (open && open.dataset.mailOpen === item.dataset.mailDetail) {
+      leaveThreadDraft().then((ok) => { if (ok) closeThread(); });
+      return;
+    }
+    htmx.ajax("GET", `/mail/${item.dataset.mailDetail}/detail`, { target: "#thread", swap: "innerHTML" });
   });
 
   document.addEventListener("DOMContentLoaded", () => {

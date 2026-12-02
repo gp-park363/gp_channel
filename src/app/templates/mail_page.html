@@ -1,0 +1,7 @@
+{# 메일 화면의 틀. 채널 화면처럼 왼쪽에 보관함, 가운데에 목록·본문, 오른쪽에 고른 메일을 여는 창을 둔다. #}
+{% extends "layout.html" %}
+{% block main %}
+{% include "partials/mail_sidebar.html" %}
+<main class="page-scroll"><div class="page mail-page">{% block content %}{% endblock %}</div></main>
+{% include "partials/thread_pane.html" %}
+{% endblock %}

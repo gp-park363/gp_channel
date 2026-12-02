@@ -587,9 +587,14 @@ def test_mailbox_row_expands_detail() -> None:
     kim_browser = browser(kim)
     inbox = kim_browser.get("/mail").text
     assert f'data-mail-detail="{post_id}"' in inbox and 'class="mail-file"' in inbox
+    # 채널 화면처럼 왼쪽에 보관함, 오른쪽에 메일을 열 쓰레드 창이 있다.
+    assert 'class="sidebar mail-sidebar"' in inbox and 'id="thread"' in inbox
+    assert "사내 직원끼리만 주고받는 메일입니다." in inbox
+    assert '<a href="/mail" class="has-unread" aria-current="page">' in inbox
     detail = kim_browser.get(f"/mail/{post_id}/detail")
     assert detail.status_code == 200
     assert "펼친 본문" in detail.text and "전체 화면으로 보기" in detail.text
+    assert f'data-mail-open="{post_id}"' in detail.text and 'hx-target="#thread"' in detail.text
     assert "<html" not in detail.text
     # 펼쳐도 연 것으로 친다.
     assert boxes(post_id)[kim.id].opened_at is not None
