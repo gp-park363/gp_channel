@@ -36,7 +36,7 @@
       </nav>
       <div id="task-box">{% if task_view == "board" %}{% include "partials/task_board.html" %}{% elif task_view == "calendar" %}{% include "partials/task_calendar.html" %}{% else %}{% include "partials/task_list.html" %}{% endif %}</div>
       {% else %}
-      <div id="timeline" sse-swap="ch-{{ channel.id }}" hx-swap="beforeend">
+      <div id="timeline" sse-swap="ch-{{ channel.id }}" hx-swap="beforeend"{% if channel.type == "talk" %} class="compact-timeline"{% endif %}>
         {% include "partials/post_page.html" %}
       </div>
       {% endif %}
@@ -73,4 +73,5 @@
     {% endif %}
   </main>
   {% include "partials/thread_pane.html" %}
+  {% if open_thread %}<div hidden data-auto-thread="/posts/{{ open_thread }}/thread" data-auto-thread-always></div>{% endif %}
 {% endblock %}

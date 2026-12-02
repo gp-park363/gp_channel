@@ -2,8 +2,12 @@
   <h2>쓰레드</h2>
   <button class="link js-close-thread">닫기</button>
 </header>
-{% include "partials/thread_root.html" %}
+{% if not root.compact %}{% include "partials/thread_root.html" %}{% endif %}
 <div class="scroll">
+  {% if root.compact %}
+  {% include "partials/thread_root.html" %}
+  <h3 class="thread-replies-head">답글</h3>
+  {% endif %}
   <div id="thread-list" sse-swap="thread-{{ root.post.id }}" hx-swap="beforeend">
     {% for v in replies %}{% include "partials/post_card.html" %}{% endfor %}
   </div>

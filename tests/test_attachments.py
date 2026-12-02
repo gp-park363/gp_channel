@@ -42,7 +42,9 @@ def test_upload_and_signed_download_round_trip(space) -> None:
     owner, channel = space
     signed_in = browser(owner)
     response = upload(signed_in, f"/channels/{channel.id}/posts", ("견적서.txt", "내용".encode()))
-    assert response.status_code == 200 and "견적서.txt" in response.text
+    # 목록에는 첨부 개수만, 파일은 쓰레드 창의 글 카드에 보인다.
+    assert response.status_code == 200 and "📎 1" in response.text
+    assert "견적서.txt" in signed_in.get("/posts/1/card").text
     file = signed_in.get("/attachments/1?download=true")
     assert file.status_code == 200
     assert "no-store" in file.headers["cache-control"]
@@ -53,8 +55,8 @@ def test_upload_and_signed_download_round_trip(space) -> None:
 def test_image_preview_is_inline_and_mime_comes_from_extension(space) -> None:
     owner, channel = space
     signed_in = browser(owner)
-    response = upload(signed_in, f"/channels/{channel.id}/posts", ("a.png", PNG))
-    assert '<img src="/attachments/1"' in response.text
+    upload(signed_in, f"/channels/{channel.id}/posts", ("a.png", PNG))
+    assert '<img src="/attachments/1"' in signed_in.get("/posts/1/card").text
     file = signed_in.get("/attachments/1")
     assert file.headers["Content-Type"] == "image/png"
     assert "inline" in file.headers["Content-Disposition"]
@@ -132,8 +134,8 @@ def audit_actions() -> list[str]:
 def test_author_deletes_attachment_and_row_is_kept(space) -> None:
     owner, channel = space
     author = browser(owner)
-    created = upload(author, f"/channels/{channel.id}/posts", ("a.txt", b"x"), ("b.txt", b"y"))
-    assert 'hx-post="/attachments/1/delete"' in created.text
+    upload(author, f"/channels/{channel.id}/posts", ("a.txt", b"x"), ("b.txt", b"y"))
+    assert 'hx-post="/attachments/1/delete"' in author.get("/posts/1/card").text
 
     response = author.post("/attachments/1/delete")
     assert response.status_code == 200

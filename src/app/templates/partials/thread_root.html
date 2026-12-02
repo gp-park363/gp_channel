@@ -1,6 +1,9 @@
-<div class="thread-root" sse-swap="root-{{ root.post.id }}" hx-swap="outerHTML">
+<div class="thread-root{% if root.compact %} full{% endif %}" sse-swap="root-{{ root.post.id }}" hx-swap="outerHTML" data-thread-root="{{ root.post.id }}">
   {% if root.is_deleted %}<strong>{{ root.author_name }}</strong><p class="muted">삭제된 글</p>
   {% elif root.flow or root.is_task %}<strong>{{ root.author_name }}</strong><p class="work-text">{{ root.post.title }}</p>
+  {% elif root.compact %}
+  {# 소통 채널은 목록에 요약만 두므로 여기서 글 전체와 반응·읽음 확인·수정을 보여 준다. #}
+  {% with v = root, in_thread = true %}{% include "partials/post_card.html" %}{% endwith %}
   {% elif root.work %}<strong>{{ root.author_name }}</strong><p class="work-text">{{ root.work.message.text }}</p>
   {% else %}
   {# 원글이 길면 쓰레드를 가리므로 한 줄로 접어 두고, 누르면 아래로 펼친다. #}

@@ -55,6 +55,7 @@ from app.services.post_views import (
     can_view_any,
     pinned_views,
     timeline_posts,
+    timeline_template,
 )
 from app.services.realtime import Event, publish, publish_counts
 from app.services.storage import mime_for, put_file
@@ -181,7 +182,15 @@ async def card(
     channel: Channel,
     access: ChannelAccess,
 ) -> HTMLResponse:
+    """글에서 무언가 누른 뒤 그 자리를 바꿀 조각.
+
+    소통 채널 원글의 카드는 쓰레드 창 맨 위에만 있고, 목록에는 요약 행이 있다.
+    """
     (view,) = await build_views(session, [post], authz, channel, access, parent)
+    if view.compact:
+        if view.can_open_thread and not view.is_deleted:
+            return fragment("partials/post_card.html", v=view, in_thread=True)
+        return fragment("partials/post_row.html", v=view)
     return fragment("partials/post_card.html", v=view)
 
 
@@ -227,7 +236,8 @@ async def create_post(
     await store_attachments(session, post, files)
     await publish(session, Event("created", channel.id, post.id, authz.user.id))
     await session.commit()
-    return await card(session, authz, post, None, channel, access)
+    (view,) = await build_views(session, [post], authz, channel, access)
+    return fragment(timeline_template(view), v=view)
 
 
 @router.get("/posts/{post_id}/thread", response_class=HTMLResponse)
@@ -323,6 +333,11 @@ async def post_page(
     if channel.type == "suggest":
         return RedirectResponse(f"/suggest/{post.id}", status.HTTP_303_SEE_OTHER)
     (view,) = await build_views(session, [post], authz, channel, access)
+    if view.compact and view.can_open_thread:
+        # 소통 채널의 글은 채널 화면에서 쓰레드 창을 열어 보여 준다.
+        return RedirectResponse(
+            f"/channels/{channel.id}?thread={post.id}", status.HTTP_303_SEE_OTHER
+        )
     return templates.TemplateResponse(
         request,
         "post.html",

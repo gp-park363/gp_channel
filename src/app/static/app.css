@@ -814,3 +814,20 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 @media (max-width: 640px) {
   .suggest-link { grid-template-columns: auto minmax(0, 1fr) auto; }
 }
+/* 소통 채널: 목록은 한 줄 요약, 누르면 쓰레드 창 맨 위에 글 전체가 열린다(partials/post_row.html). */
+.post-row { margin-bottom: 6px; scroll-margin-top: 12px; }
+.post-row-open { align-items: flex-start; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); color: var(--text); display: flex; gap: 12px; padding: 12px 16px; transition: background-color .15s; }
+.post-row-open:hover { background: color-mix(in srgb, var(--surface), var(--text) 4%); }
+.post-row.is-open .post-row-open { background: var(--accent-soft); }
+.post-row.needs-ack .post-row-open { box-shadow: inset 3px 0 0 var(--danger), var(--shadow); }
+.post-row-main { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.post-row-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.post-row-head strong { font-size: 15px; font-weight: 700; }
+.post-row-head time { color: var(--text-3); font-size: 13px; }
+.post-row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-row-text { -webkit-box-orient: vertical; color: var(--text-2); display: -webkit-box; font-size: 15px; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.post-row-meta { color: var(--text-3); display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 12px; margin-top: 4px; }
+.post-row-meta .mine { color: var(--accent-soft-text); font-weight: 600; }
+.thread-root.full { background: none; margin: 0; max-height: none; overflow: visible; padding: 0; }
+.thread-root.full .card { margin-bottom: 4px; }
+.thread-replies-head { margin: 14px 0 6px; padding: 0 4px; }

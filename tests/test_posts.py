@@ -408,3 +408,52 @@ def test_type_order_is_per_group_and_shapes_sidebar() -> None:
     assert bad.status_code == 200
     outsider = browser(add_user("outsider"))
     assert outsider.post(url, data={"type": "doc", "direction": "down"}).status_code == 403
+
+
+# 소통 채널: 목록은 요약 행, 글 전체는 쓰레드 창 맨 위
+
+
+def test_talk_list_shows_rows_and_thread_shows_full_post(space) -> None:
+    owner, channel = space
+    signed_in = browser(owner)
+    post = write(signed_in, channel, "**첫 줄** 요약\n\n둘째 문단")
+    reply(signed_in, post)
+    page = signed_in.get(f"/channels/{channel.id}").text
+    assert 'class="post-row' in page and "답글 1" in page
+    assert f'hx-post="/posts/{post}/delete"' not in page and "<strong>첫 줄</strong>" not in page
+
+    thread = signed_in.get(f"/posts/{post}/thread").text
+    # 목록의 행과 겹치지 않게 쓰레드 카드에는 글 id와 실시간 이름이 없다.
+    assert "<strong>첫 줄</strong>" in thread and "thread-card" in thread
+    assert f'id="post-{post}"' not in thread and f'sse-swap="post-{post}"' not in thread
+    assert f'hx-post="/posts/{post}/pin"' in thread
+
+
+def test_talk_root_actions_return_thread_card(space) -> None:
+    owner, channel = space
+    signed_in = browser(owner)
+    post = write(signed_in, channel)
+    reacted = signed_in.post(f"/posts/{post}/reactions", data={"emoji": "👍"}).text
+    assert "thread-card" in reacted and f'id="post-{post}"' not in reacted
+    edited = signed_in.post(f"/posts/{post}/edit", data={"body": "고친 본문"}).text
+    assert "thread-card" in edited and "고친 본문" in edited
+
+
+def test_talk_root_event_sends_row_to_list_and_card_to_thread(space) -> None:
+    from app.services.delivery import messages_for
+    from app.services.realtime import Event
+
+    owner, channel = space
+    post = write(browser(owner), channel)
+    messages = dict(run(messages_for(Event("updated", channel.id, post, owner.id), owner.id)))
+    assert 'class="post-row' in messages[f"post-{post}"]
+    assert "thread-card" in messages[f"root-{post}"]
+
+
+def test_reader_without_reply_read_keeps_full_card_in_list(space) -> None:
+    owner, channel = space
+    write(browser(owner), channel, "카드로 남는 글")
+    reader = add_user("reader")
+    grant(channel, reader, read="allow", reply_read="deny")
+    page = browser(reader).get(f"/channels/{channel.id}").text
+    assert "카드로 남는 글" in page and 'class="post-row' not in page and 'class="card' in page

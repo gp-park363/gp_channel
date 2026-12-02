@@ -1,0 +1,32 @@
+{#- 소통 채널 목록의 글 한 줄. 누르면 쓰레드 창 맨 위에 글 전체(첨부·반응·읽음 확인)와 답글이 열린다.
+    쓰레드를 볼 수 없는 글이나 지운 글은 지금처럼 카드를 그대로 둔다. -#}
+{% if v.is_deleted or not v.can_open_thread %}
+{% include "partials/post_card.html" %}
+{% else %}
+<article id="post-{{ v.post.id }}" class="post-row{% if v.can_ack %} needs-ack{% endif %}" sse-swap="post-{{ v.post.id }}" hx-swap="outerHTML" hx-target="this">
+  <a class="post-row-open" href="/posts/{{ v.post.id }}" hx-get="/posts/{{ v.post.id }}/thread" hx-target="#thread" hx-swap="innerHTML" data-post-open="{{ v.post.id }}">
+    <span class="avatar" aria-hidden="true">{{ v.author_name[:1] }}</span>
+    <span class="post-row-main">
+      <span class="post-row-head">
+        <strong>{{ v.author_name }}</strong>
+        <time>{{ v.post.created_at|time }}</time>
+        {% if v.post.pinned_at %}<span class="tag blue">고정</span>{% endif %}
+        {% if v.approval %}<span class="tag blue">{{ v.approval.status_label }}</span>{% endif %}
+        {% if v.can_ack %}<span class="tag danger">확인 필요</span>{% endif %}
+      </span>
+      {% set title = v.approval.approval.title if v.approval else v.post.title %}
+      {% if title %}<span class="post-row-title">{{ title }}</span>{% endif %}
+      {% set text = v.body_html|striptags|trim %}
+      {% if text %}<span class="post-row-text">{{ text|truncate(200) }}</span>{% endif %}
+      {% if v.reply_count or v.attachments or v.reactions or v.ack_total %}
+      <span class="post-row-meta">
+        {% if v.reply_count %}<span>💬 답글 {{ v.reply_count }}</span>{% endif %}
+        {% if v.attachments %}<span>📎 {{ v.attachments|length }}</span>{% endif %}
+        {% for r in v.reactions[:3] %}<span{% if r.mine %} class="mine"{% endif %}>{{ r.emoji }} {{ r.names|length }}</span>{% endfor %}
+        {% if v.ack_total %}<span>{{ v.ack_done }}/{{ v.ack_total }} 확인</span>{% endif %}
+      </span>
+      {% endif %}
+    </span>
+  </a>
+</article>
+{% endif %}

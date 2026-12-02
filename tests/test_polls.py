@@ -295,7 +295,13 @@ def test_post_page_shows_single_post_and_redirects_replies(board) -> None:
     post = int(created.text.split('id="post-')[1].split('"')[0])
     reply = signed_in.post(f"/posts/{post}/replies", data={"body": "답글"})
     reply_id = int(reply.text.split('id="post-')[1].split('"')[0])
-    assert "단독 글" in signed_in.get(f"/posts/{post}").text
+    # 소통 채널의 글은 채널 화면에서 쓰레드 창을 열어 보여 준다.
+    opened = signed_in.get(f"/posts/{post}")
+    assert opened.status_code == 303
+    assert opened.headers["location"] == f"/channels/{talk.id}?thread={post}"
+    page = signed_in.get(opened.headers["location"]).text
+    assert f'data-auto-thread="/posts/{post}/thread"' in page
+    assert "단독 글" in signed_in.get(f"/posts/{post}/thread").text
     moved = signed_in.get(f"/posts/{reply_id}")
     assert (
         moved.status_code == 303 and moved.headers["location"] == f"/posts/{post}#post-{reply_id}"

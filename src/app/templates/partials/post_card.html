@@ -1,4 +1,7 @@
-<article id="post-{{ v.post.id }}" class="card{% if v.is_deleted %} deleted{% endif %}" sse-swap="post-{{ v.post.id }}" hx-swap="outerHTML" hx-target="this">
+{#- in_thread: 소통 채널 원글을 쓰레드 창 맨 위에 그릴 때. 목록의 행과 겹치지 않게 id와 실시간 이름을 빼고,
+    쓰레드 원글 자리(root-번호)가 통째로 바뀐다. -#}
+{% set in_thread = in_thread|default(false) %}
+<article {% if not in_thread %}id="post-{{ v.post.id }}" sse-swap="post-{{ v.post.id }}" {% endif %}class="card{% if v.is_deleted %} deleted{% endif %}{% if in_thread %} thread-card{% endif %}" hx-swap="outerHTML" hx-target="this">
   {% if v.is_deleted %}
   <p class="muted">삭제된 글</p>
   {% else %}
@@ -41,7 +44,7 @@
   </div>
   {% endif %}
   <footer>
-    {% if v.can_open_thread %}
+    {% if v.can_open_thread and not in_thread %}
     <button class="link" hx-get="/posts/{{ v.post.id }}/thread" hx-target="#thread" hx-swap="innerHTML">답글 {{ v.reply_count }}개</button>
     {% endif %}
     {% if v.can_edit %}<button class="link" hx-get="/posts/{{ v.post.id }}/edit">수정</button>{% endif %}

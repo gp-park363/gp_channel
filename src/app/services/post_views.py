@@ -63,6 +63,8 @@ class PostView:
     is_task: bool = False
     # 문서 채널의 문서. 본문 수정은 관리자만 하고 다른 사람은 쓰레드에 남긴다.
     is_doc: bool = False
+    # 소통 채널의 원글. 목록에는 요약 행으로 두고, 누르면 쓰레드 창 맨 위에 전체를 보여 준다.
+    compact: bool = False
 
     @property
     def is_reply(self) -> bool:
@@ -78,6 +80,11 @@ class PinnedItem:
     post_id: int
     author_name: str
     summary: str
+
+
+def timeline_template(view: PostView) -> str:
+    """채널 목록에 넣을 조각. 소통 채널의 원글은 요약 행, 나머지는 글 카드다."""
+    return "partials/post_row.html" if view.compact else "partials/post_card.html"
 
 
 def can_view_any(access: ChannelAccess, post: Post, parent: Post | None, user_id: int) -> bool:
@@ -239,6 +246,7 @@ async def build_views(
                 note=notes.get(post.id, ""),
                 is_task=is_task,
                 is_doc=is_doc,
+                compact=channel.type == "talk" and parent is None,
             )
         )
     return views

@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
@@ -113,7 +115,11 @@ async def more(request: Request, session: SessionDep, authz: AuthzDep) -> HTMLRe
 
 @router.get("/channels/{channel_id}", response_class=HTMLResponse)
 async def channel_page(
-    request: Request, channel_id: int, session: SessionDep, authz: AuthzDep
+    request: Request,
+    channel_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    thread: Annotated[int | None, Query()] = None,
 ) -> HTMLResponse:
     channel = await session.get(Channel, channel_id)
     access = await authz.access(channel) if channel else None
@@ -147,6 +153,9 @@ async def channel_page(
             "has_more": has_more,
             "is_manager": await authz.is_manager(channel),
             "can_post": access.write and channel.type == "talk",
+            # 글 주소(/posts/번호)로 들어오면 그 글의 쓰레드를 열어 둔다.
+            # 볼 수 없는 글이면 쓰레드 요청이 404로 끝난다.
+            "open_thread": thread if channel.type == "talk" else None,
             "documents": await document_rows(session, channel, access, authz.user.id)
             if channel.type == "doc"
             else [],

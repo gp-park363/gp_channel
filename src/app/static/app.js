@@ -119,7 +119,8 @@
     }
     const list = document.getElementById("thread-list");
     const draft = document.querySelector("#thread textarea");
-    if (list && !list.querySelector("form.card") && !(draft && draft.value)) {
+    // 쓰레드 맨 위 원글(소통 채널)이나 답글을 고치는 중이면 다시 불러오지 않는다.
+    if (list && !document.querySelector("#thread form.card") && !(draft && draft.value)) {
       const postId = list.getAttribute("sse-swap").split("-")[1];
       htmx.ajax("GET", `/posts/${postId}/thread`, { target: "#thread", swap: "innerHTML" });
     }
@@ -196,7 +197,25 @@
     document.getElementById("thread").replaceChildren();
     document.body.classList.remove("thread-open");
     markOpenMail();
+    markOpenPost();
   }
+
+  // 소통 채널: 쓰레드 창에 연 글의 줄을 눈에 띄게 한다.
+  function markOpenPost() {
+    const open = document.querySelector("#thread [data-thread-root]");
+    const id = open ? open.dataset.threadRoot : null;
+    document.querySelectorAll("#timeline .post-row").forEach((row) => {
+      const on = row.id === `post-${id}`;
+      row.classList.toggle("is-open", on);
+      const link = row.querySelector("[data-post-open]");
+      if (link) link.setAttribute("aria-expanded", on ? "true" : "false");
+    });
+  }
+
+  // 실시간으로 줄이 새로 그려져도 열린 표시를 유지한다.
+  document.body.addEventListener("htmx:load", (event) => {
+    if (event.target.classList && event.target.classList.contains("post-row")) markOpenPost();
+  });
 
   // 메일 보관함: 쓰레드 창에 연 메일의 줄을 눈에 띄게 한다.
   function markOpenMail() {
@@ -267,6 +286,7 @@
     if (!event.detail.target.childElementCount) { closeThread(); return; }
     document.body.classList.add("thread-open");
     markOpenMail();
+    markOpenPost();
     // 답글 주소(#post-번호)로 들어오면 쓰레드에서 그 답글을 보여 준다.
     const reply = location.hash.startsWith("#post-") && document.querySelector(`#thread ${location.hash}`);
     if (reply) reply.scrollIntoView({ block: "center" });
@@ -275,7 +295,9 @@
   // 문서·결재 보기 화면은 넓은 화면에서 쓰레드를 바로 연다. 좁은 화면은 쓰레드가 본문을 덮으므로
   // 답글 주소로 들어왔을 때만 연다.
   const autoThread = document.querySelector("[data-auto-thread]");
-  if (autoThread && (window.matchMedia("(min-width: 801px)").matches || location.hash.startsWith("#post-"))) {
+  // 소통 채널의 글 주소로 들어오면(data-auto-thread-always) 좁은 화면에서도 연다.
+  if (autoThread && (autoThread.hasAttribute("data-auto-thread-always")
+    || window.matchMedia("(min-width: 801px)").matches || location.hash.startsWith("#post-"))) {
     htmx.ajax("GET", autoThread.dataset.autoThread, { target: "#thread", swap: "innerHTML" });
   }
 
@@ -345,6 +367,19 @@
   window.addEventListener("resize", () => {
     const value = getComputedStyle(document.documentElement).getPropertyValue("--thread-width");
     if (value) setThreadWidth(Number.parseInt(value, 10), false);
+  });
+
+  // 소통 채널의 고정 글: 목록의 줄로 옮겨 가는 대신 쓰레드 창에 글 전체를 연다.
+  document.body.addEventListener("click", (event) => {
+    const link = event.target.closest && event.target.closest('#pinned a[href^="#post-"]');
+    if (!link || !document.querySelector("#timeline.compact-timeline")) return;
+    event.preventDefault();
+    const id = link.getAttribute("href").slice("#post-".length);
+    const row = document.getElementById(`post-${id}`);
+    if (row) row.scrollIntoView({ block: "center" });
+    leaveThreadDraft().then((ok) => {
+      if (ok) htmx.ajax("GET", `/posts/${id}/thread`, { target: "#thread", swap: "innerHTML" });
+    });
   });
 
   document.body.addEventListener("click", (event) => {

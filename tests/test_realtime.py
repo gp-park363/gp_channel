@@ -111,7 +111,8 @@ def test_reply_event_requires_reply_read(space) -> None:
     grant(channel, full, **FULL)
     messages = dict(deliver("created", channel, child, owner, full))
     assert "답글비밀" in messages[f"thread-{parent}"]
-    assert "답글 1개" in messages[f"post-{parent}"]
+    # 소통 채널의 원글은 목록에 요약 행으로 있으므로 행을 받는다.
+    assert "답글 1" in messages[f"post-{parent}"] and "post-row" in messages[f"post-{parent}"]
 
 
 def test_update_refreshes_open_thread_root_only_for_reply_readers(space) -> None:
@@ -263,3 +264,17 @@ def test_slow_consumer_is_dropped_without_blocking_others() -> None:
     while not slow.empty():
         items.append(slow.get_nowait())
     assert items[-1] is None
+
+
+def test_unpinning_last_post_sends_non_empty_pins_event(space) -> None:
+    # 내용이 빈 SSE 이벤트는 브라우저가 버린다. 마지막 고정을 풀어도 무언가 보내야 목록이 지워진다.
+    from app.routers.events import format_event
+
+    owner, channel = space
+    author = browser(owner)
+    post = created(author, channel)
+    author.post(f"/posts/{post}/pin")
+    author.post(f"/posts/{post}/pin")
+    ((name, html),) = deliver("pins", channel, post, owner, owner)
+    assert name == f"pins-{channel.id}" and "<details" not in html
+    assert "\ndata: " in format_event(name, html) and html.strip()

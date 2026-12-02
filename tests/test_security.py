@@ -166,6 +166,10 @@ def test_markdown_does_not_emit_script(payload: str) -> None:
     signed_in = browser(owner)
     response = signed_in.post(f"/channels/{channel.id}/posts", data={"body": payload})
     assert response.status_code == 200
+    # 목록의 요약 행은 글자만 남기고, 쓰레드 창의 카드가 본문을 그린다.
+    assert "<script" not in response.text and "<img" not in response.text
+    post = re.search(r'id="post-(\d+)"', response.text).group(1)
+    response = signed_in.get(f"/posts/{post}/card")
     body = re.search(r'<div class="body">(.*?)</div>', response.text, re.S).group(1)
     assert "<script" not in body
     assert "<img src=" not in body or "onerror" not in body

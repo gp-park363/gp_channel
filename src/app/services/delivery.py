@@ -23,7 +23,13 @@ from app.services.mail import unread_count as mail_unread_count
 from app.services.mentions import pending_acks
 from app.services.navigation import build_navigation, unread_payload
 from app.services.permissions import Authorizer, can_view_replies
-from app.services.post_views import REMOVED_HTML, build_views, can_view_any, pinned_views
+from app.services.post_views import (
+    REMOVED_HTML,
+    build_views,
+    can_view_any,
+    pinned_views,
+    timeline_template,
+)
 from app.services.realtime import Event
 from app.services.suggest import activity_marker as suggest_activity_marker
 from app.services.suggest import unread_count as suggest_unread_count
@@ -141,7 +147,9 @@ async def messages_for(event: Event, user_id: int) -> list[Message] | None:
             return []
 
         (view,) = await build_views(session, [post], authz, channel, access, parent)
-        card = render_text("partials/post_card.html", v=view)
+        # 소통 채널의 원글은 목록에 요약 행으로 있다.
+        # 전체 카드는 쓰레드 원글 자리(root-번호)가 받는다.
+        card = render_text(timeline_template(view), v=view)
         messages: list[Message] = []
         if channel.type == "flow":
             messages += await flow_row_messages(session, event, channel, parent or post)
@@ -166,7 +174,7 @@ async def messages_for(event: Event, user_id: int) -> list[Message] | None:
         if parent is not None:
             (parent_view,) = await build_views(session, [parent], authz, channel, access)
             messages.append(
-                (f"post-{parent.id}", render_text("partials/post_card.html", v=parent_view))
+                (f"post-{parent.id}", render_text(timeline_template(parent_view), v=parent_view))
             )
         return messages
 
