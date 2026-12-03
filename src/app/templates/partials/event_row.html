@@ -3,7 +3,7 @@
     <span class="event-period">{{ row.period }}</span>
     <a class="list-link" href="/tasks/{{ row.post_id }}" data-task-detail="{{ row.post_id }}">{{ row.title }}</a>
     {% if row.canceled %}<span class="tag danger">취소</span>{% elif row.invited and row.mine is none and not row.over %}<span class="tag blue">응답 전</span>{% endif %}
-    {% if row.reply_count %}<span class="tag">답글 {{ row.reply_count }}</span>{% endif %}
+    {% if row.reply_count %}<span class="tag">💬 답글 {{ row.reply_count }}</span>{% endif %}
   </div>
   <p class="muted">{% if row.location %}{{ row.location }} · {% endif %}{{ row.summary or "참석자 없음" }}</p>
 </li>

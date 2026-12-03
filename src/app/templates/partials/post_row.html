@@ -1,5 +1,6 @@
 {#- 소통 채널 목록의 글 한 줄. 누르면 쓰레드 창 맨 위에 글 전체(첨부·반응·읽음 확인)와 답글이 열린다.
     쓰레드를 볼 수 없는 글이나 지운 글은 지금처럼 카드를 그대로 둔다. -#}
+{% from "partials/icons.html" import icon %}
 {% if v.is_deleted or not v.can_open_thread %}
 {% include "partials/post_card.html" %}
 {% else %}
@@ -21,7 +22,7 @@
       {% if v.reply_count or v.attachments or v.reactions or v.ack_total %}
       <span class="post-row-meta">
         {% if v.reply_count %}<span>💬 답글 {{ v.reply_count }}{% if v.new_replies %} <span class="tag blue reply-new" title="마지막으로 본 뒤 올라온 답글">새 {{ v.new_replies }}</span>{% endif %}</span>{% endif %}
-        {% if v.attachments %}<span>📎 {{ v.attachments|length }}</span>{% endif %}
+        {% if v.attachments %}<span class="post-row-files" title="첨부 {{ v.attachments|length }}개">{{ icon("file") }} {{ v.attachments|length }}</span>{% endif %}
         {% for r in v.reactions[:3] %}<span{% if r.mine %} class="mine"{% endif %}>{{ r.emoji }} {{ r.names|length }}</span>{% endfor %}
         {% if v.ack_total %}<span>{{ v.ack_done }}/{{ v.ack_total }} 확인</span>{% endif %}
       </span>

@@ -835,6 +835,8 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .post-row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post-row-text { -webkit-box-orient: vertical; color: var(--text-2); display: -webkit-box; font-size: 15px; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .post-row-meta { color: var(--text-3); display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 12px; margin-top: 4px; }
+.post-row-files { align-items: center; display: inline-flex; gap: 3px; }
+.post-row-files .icon { height: 14px; width: 14px; }
 .post-row-meta .mine { color: var(--accent-soft-text); font-weight: 600; }
 .thread-root.full { background: none; margin: 0; max-height: none; overflow: visible; padding: 0; }
 .thread-root.full .card { margin-bottom: 4px; }

@@ -75,5 +75,5 @@
 </div>
 {# 목록 줄의 표시도 함께 맞춘다(확인 요청, 발송 취소, 회신 수). #}
 <span id="mail-flags-{{ post.id }}" class="mail-flags" hx-swap-oob="true">{% if mail.recalled_at %}<span class="tag danger">발송 취소</span>{% endif %}{% if can_ack %}<span class="tag blue">확인 요청</span>{% endif %}</span>
-<span id="mail-replies-{{ post.id }}" class="muted" hx-swap-oob="true">{% if replies %}회신 {{ replies|length }}{% endif %}</span>
+<span id="mail-replies-{{ post.id }}" class="muted" hx-swap-oob="true">{% if replies %}💬 회신 {{ replies|length }}{% endif %}</span>
 {% endif %}

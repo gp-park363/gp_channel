@@ -773,7 +773,7 @@ def test_publish_attachments_are_optional(office: Office) -> None:
     )
     page = author.get(f"/channels/{talk.id}").text
     published = int(page.split('class="post-row')[0].rsplit('id="post-', 1)[1].split('"')[0])
-    assert "📎 1" in page
+    assert 'title="첨부 1개"' in page
     assert "a.txt" in author.get(f"/posts/{published}/thread").text
 
 

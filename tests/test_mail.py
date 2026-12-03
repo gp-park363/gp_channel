@@ -673,7 +673,7 @@ def test_replies_list_refresh() -> None:
     part = lee_browser.get(f"/mail/{post_id}/replies?compact=true")
     assert part.status_code == 200 and "<html" not in part.text
     assert "새로 온 회신" in part.text and "이씨 모르게" not in part.text
-    assert f'id="mail-replies-{post_id}" class="muted" hx-swap-oob="true">회신 1<' in part.text
+    assert f'id="mail-replies-{post_id}" class="muted" hx-swap-oob="true">💬 회신 1<' in part.text
     # 화면에 보인 회신까지 읽은 것이 된다.
     assert run(count_state(lee.id)).mail == 0
     assert browser(add_user("남")).get(f"/mail/{post_id}/replies").status_code == 404

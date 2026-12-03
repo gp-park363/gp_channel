@@ -21,7 +21,7 @@
           <span id="mail-flags-{{ row.post.id }}" class="mail-flags">{% if row.recalled %}<span class="tag danger">발송 취소</span>{% endif %}{% if row.ack_pending %}<span class="tag blue">확인 요청</span>{% endif %}</span>
           <span class="mail-subject">{{ row.post.title }}</span>
           {% if row.has_files %}<span class="mail-file" title="첨부 있음">{{ icon("file") }}<span class="sr-only">첨부 있음</span></span>{% endif %}
-          <span id="mail-replies-{{ row.post.id }}" class="muted">{% if row.reply_count %}회신 {{ row.reply_count }}{% endif %}</span>
+          <span id="mail-replies-{{ row.post.id }}" class="muted">{% if row.reply_count %}💬 회신 {{ row.reply_count }}{% endif %}</span>
         </span>
         <time class="muted">{% if box == "trash" %}{{ row.box.trashed_at|time }}{% elif box == "drafts" %}{{ (row.post.edited_at or row.post.created_at)|time }}{% else %}{{ (row.mail.sent_at or row.post.created_at)|time }}{% endif %}</time>
       </a>

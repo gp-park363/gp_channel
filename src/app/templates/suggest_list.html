@@ -24,7 +24,7 @@
           {% if row.unread %}<i class="mail-dot" aria-hidden="true"></i><span class="sr-only">안 읽음</span>{% endif %}
           <span class="mail-subject">{{ row.post.title }}</span>
           {% if row.has_files %}<span class="mail-file" title="첨부 있음">{{ icon("file") }}<span class="sr-only">첨부 있음</span></span>{% endif %}
-          <span class="muted">{% if row.reply_count %}답글 {{ row.reply_count }}{% endif %}</span>
+          <span class="muted">{% if row.reply_count %}💬 답글 {{ row.reply_count }}{% endif %}</span>
         </span>
         <span class="mail-who">{{ row.author_name }}</span>
         <time class="muted">{{ row.last_activity_at|time }}</time>

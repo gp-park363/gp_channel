@@ -45,7 +45,7 @@
   {% endif %}
   <footer>
     {% if v.can_open_thread and not in_thread %}
-    <button class="link" hx-get="/posts/{{ v.post.id }}/thread" hx-target="#thread" hx-swap="innerHTML">답글 {{ v.reply_count }}개</button>
+    <button class="link" hx-get="/posts/{{ v.post.id }}/thread" hx-target="#thread" hx-swap="innerHTML">💬 답글 {{ v.reply_count }}</button>
     {% endif %}
     {% if v.can_edit %}<button class="link" hx-get="/posts/{{ v.post.id }}/edit">수정</button>{% endif %}
     {% if v.can_delete %}<button class="link" hx-post="/posts/{{ v.post.id }}/delete" hx-confirm="이 글을 삭제할까요?">삭제</button>{% endif %}

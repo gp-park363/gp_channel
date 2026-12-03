@@ -43,7 +43,7 @@ def test_upload_and_signed_download_round_trip(space) -> None:
     signed_in = browser(owner)
     response = upload(signed_in, f"/channels/{channel.id}/posts", ("견적서.txt", "내용".encode()))
     # 목록에는 첨부 개수만, 파일은 쓰레드 창의 글 카드에 보인다.
-    assert response.status_code == 200 and "📎 1" in response.text
+    assert response.status_code == 200 and 'title="첨부 1개"' in response.text
     assert "견적서.txt" in signed_in.get("/posts/1/card").text
     file = signed_in.get("/attachments/1?download=true")
     assert file.status_code == 200

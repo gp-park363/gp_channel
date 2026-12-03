@@ -376,7 +376,7 @@ async def replies_list(
         can_reply=mail.recalled_at is None,
         compact=compact,
     )
-    count = f"회신 {len(replies)}" if replies else ""
+    count = f"💬 회신 {len(replies)}" if replies else ""
     oob = f'<span id="mail-replies-{post.id}" class="muted" hx-swap-oob="true">{count}</span>'
     return HTMLResponse(html + oob)
 
