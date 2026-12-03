@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.db import SessionDep
 from app.core.deps import AuthzDep, CurrentUser, current_user
 from app.core.templating import fragment, templates
@@ -18,6 +19,7 @@ from app.routers.posts import (
     apply_mentions,
     channel_access,
     check_upload_size,
+    current_files,
     not_found,
     post_context,
     store_attachments,
@@ -489,11 +491,12 @@ async def edit_page(
             "channel": doc.channel,
             "doc": doc,
             "can_change_due": doc.is_owner(authz.user.id),
+            "files": await current_files(session, doc.post.id),
         },
     )
 
 
-@router.post("/tasks/{post_id}/edit")
+@router.post("/tasks/{post_id}/edit", dependencies=[Depends(check_upload_size)])
 async def edit_task(
     request: Request,
     post_id: int,
@@ -504,6 +507,7 @@ async def edit_task(
     due_date: DueDate = "",
     due_time: DueTime = "",
     start_date: DueDate = "",
+    files: Files = None,
 ) -> Response:
     doc, _ = await open_doc(session, authz, post_id, lock=True)
     if not doc.is_owner(authz.user.id):
@@ -526,6 +530,12 @@ async def edit_task(
         raise failed(error) from error
     if body_changed:
         await apply_mentions(session, doc.post, None, doc.channel)
+    # 고치면서 파일을 더 붙인다. 붙은 파일을 빼는 것은 내용 탭의 삭제 단추로 한다.
+    uploads = [file for file in files or [] if file.filename]
+    limit = get_settings().max_files_per_post
+    if uploads and len(await current_files(session, doc.post.id)) + len(uploads) > limit:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"첨부는 {limit}개까지 가능합니다.")
+    await store_attachments(session, doc.post, uploads)
     return await respond(request, session, doc, authz.user.id, set())
 
 

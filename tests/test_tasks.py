@@ -1,5 +1,6 @@
 """할 일·일정 채널 1단계: 할 일 올리기, 책임자·담당자, 상태, 변경 기록, 목록."""
 
+import io
 import json
 from datetime import UTC, date, datetime, time
 from types import SimpleNamespace
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 from sqlalchemy import func, select
 
 from app.core.db import SessionLocal
-from app.models import AppState, AuditLog, Post, Task, TaskAssignee, TaskChange
+from app.models import AppState, Attachment, AuditLog, Post, Task, TaskAssignee, TaskChange
 from app.services.delivery import messages_for
 from app.services.realtime import Event
 from app.services.tasks import is_overdue
@@ -238,6 +239,24 @@ def test_edit_title_body_and_due():
     assert "제목을 보도자료 초안에서 새 제목(으)로" in thread
     assert "기한을 12-01(화)에서 12-03(목) 15:00(으)로" in thread
     assert browser(add_user("남")).get(url).status_code == 404
+
+
+def test_edit_adds_attachments():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    post_id = created_id(create(browser(kim), channel, owner=lead, assignees=[kim]))
+    url = f"/tasks/{post_id}/edit"
+    author = browser(kim)
+    form = author.get(url).text
+    assert 'hx-encoding="multipart/form-data"' in form and 'name="files"' in form
+    response = author.post(
+        url,
+        data={"title": "보도자료 초안", "body": ""},
+        files=[("files", ("메모.txt", io.BytesIO(b"x")))],
+    )
+    assert response.status_code == 200
+    names = fetch(select(Attachment.file_name).where(Attachment.post_id == post_id))
+    assert names == ["메모.txt"]
+    assert "붙은 파일: 메모.txt" in author.get(url).text
 
 
 def test_tabs_filter_mine_and_owned():

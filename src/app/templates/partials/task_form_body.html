@@ -2,9 +2,11 @@
 {% from "partials/editor.html" import editor %}
 {% from "partials/flow_fields.html" import people_picker %}
 {% if doc %}
-<form class="section stack" hx-post="/tasks/{{ doc.post.id }}/edit" hx-swap="none">
+<form class="section stack" hx-post="/tasks/{{ doc.post.id }}/edit" hx-encoding="multipart/form-data" hx-swap="none">
   <label><span>제목 <b class="required">필수</b></span> <input name="title" required maxlength="200" value="{{ doc.post.title }}"></label>
   {{ editor("본문", value=doc.post.body_md, rows=8, mentions="/channels/%d/mention-candidates" % channel.id) }}
+  {% if files %}<p class="muted">붙은 파일: {% for file in files %}{{ file.file_name }}{{ ", " if not loop.last }}{% endfor %} · 빼려면 내용 탭에서 삭제합니다.</p>{% endif %}
+  {% include "partials/file_picker.html" %}
   {% if can_change_due %}
   <label><span>시작일 <small class="muted">선택 · 비워 두면 시작할 때 그날로 채웁니다</small></span> <input type="date" name="start_date" value="{{ doc.task.start_date or '' }}"></label>
   <fieldset class="planner-group">
