@@ -1396,6 +1396,14 @@
     });
   }
 
+  // 내용 탭의 완료 요청·되돌리기처럼 의견을 적는 단추는 상태 탭을 연다.
+  document.addEventListener("click", (event) => {
+    const go = event.target.closest("[data-goto-tab]");
+    if (!go) return;
+    const box = go.closest("[data-tabs]");
+    if (box) sessionStorage.setItem(TAB_KEY + box.dataset.tabs, selectTab(box, go.dataset.gotoTab));
+  });
+
   document.addEventListener("click", (event) => {
     const tab = event.target.closest("[data-tabs] > .tab-bar [data-tab]");
     if (!tab) return;
@@ -1483,20 +1491,41 @@
     }
   }
 
+  // 프로젝트(최상위)는 처음에 접혀 있고 📁를 눌러 편다. 편 프로젝트를 따로 기억한다.
+  const OPENED_KEY = "baro.taskOpened";
+
+  function openedIds() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(OPENED_KEY) || "[]").map(String));
+    } catch {
+      return new Set();
+    }
+  }
+
   function applyTree() {
     const list = document.querySelector("#task-list.task-tree-list");
     if (!list) return;
     const collapsed = collapsedIds();
+    const opened = openedIds();
     const rows = [...list.children];
     let hideBelow = Infinity;
     let previousHidden = false;
+    // 펼친 프로젝트의 첫 행과 마지막으로 보이는 행에 표시를 달아 위아래를 띄운다.
+    let openGroupLast = null;
+    rows.forEach((item) => item.classList.remove("project-first", "project-last"));
+    const closeGroup = () => {
+      if (openGroupLast) openGroupLast.classList.add("project-last");
+      openGroupLast = null;
+    };
     rows.forEach((item, index) => {
       if (!item.matches(".task-row")) {
         // 펼친 상세 칸은 바로 위 행을 따른다.
         item.hidden = previousHidden;
+        if (openGroupLast && !item.hidden) openGroupLast = item;
         return;
       }
       const level = Number(item.dataset.level || 1);
+      if (level === 1) closeGroup();
       if (level <= hideBelow) hideBelow = Infinity;
       item.hidden = level > hideBelow;
       previousHidden = item.hidden;
@@ -1504,22 +1533,42 @@
       const hasChildren = Boolean(next && Number(next.dataset.level || 1) > level);
       item.classList.toggle("has-children", hasChildren);
       const id = item.id.replace("task-row-", "");
-      const open = !(hasChildren && collapsed.has(id));
+      const open = level === 1 ? hasChildren && opened.has(id) : !(hasChildren && collapsed.has(id));
       const toggle = item.querySelector("[data-tree-toggle]");
       if (toggle) {
         toggle.setAttribute("aria-expanded", String(open));
-        toggle.setAttribute("aria-label", open ? "하위 할 일 접기" : "하위 할 일 펴기");
+        if (level === 1) toggle.setAttribute("aria-label", hasChildren ? (open ? "프로젝트 하위 접기" : "프로젝트 하위 펴기") : "프로젝트");
+        else toggle.setAttribute("aria-label", open ? "하위 할 일 접기" : "하위 할 일 펴기");
       }
       if (!item.hidden && !open) hideBelow = level;
+      if (level === 1 && open) {
+        item.classList.add("project-first");
+        openGroupLast = item;
+      } else if (openGroupLast && !item.hidden) {
+        openGroupLast = item;
+      }
     });
+    closeGroup();
   }
 
   function toggleTree(row) {
     const id = row.id.replace("task-row-", "");
-    const ids = collapsedIds();
-    if (ids.has(id)) ids.delete(id);
-    else ids.add(id);
-    saveCollapsed(ids);
+    if (Number(row.dataset.level || 1) === 1) {
+      if (!row.classList.contains("has-children")) return;
+      const ids = openedIds();
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      try {
+        localStorage.setItem(OPENED_KEY, JSON.stringify([...ids].slice(-500)));
+      } catch {
+        // 저장하지 못하면 이번 화면에서만 펼친다.
+      }
+    } else {
+      const ids = collapsedIds();
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      saveCollapsed(ids);
+    }
     applyTree();
   }
 
@@ -1670,6 +1719,17 @@
       // 일정은 목록에 없고 달력에만 보인다.
       showToast("저장했습니다.");
       return;
+    }
+    if (row.hidden) {
+      // 접힌 프로젝트 아래의 새 할 일이면 그 프로젝트를 펼친다.
+      let top = row.previousElementSibling;
+      while (top && !(top.matches(".task-row") && top.dataset.level === "1")) top = top.previousElementSibling;
+      if (top) {
+        const ids = openedIds();
+        ids.add(top.id.replace("task-row-", ""));
+        try { localStorage.setItem(OPENED_KEY, JSON.stringify([...ids].slice(-500))); } catch { /* 이번 화면만 */ }
+      }
+      applyTree();
     }
     toggleDetail(wanted);
     row.scrollIntoView({ block: "center" });

@@ -1,10 +1,13 @@
 {# 할 일 화면(task.html)과 채널 목록에서 펼친 상세(task_inline.html)가 함께 쓴다. 탭은 app.js가 바꾼다.
    탭 순서는 내용, 담당, 상태, 기록. 하위 할 일 탭은 전체 화면(full_page)에만 둔다. #}
 {% from "partials/flow_fields.html" import people_picker %}
+{% from "partials/task_icon.html" import task_icon %}
 {% set top = tree|selectattr("level", "equalto", 1)|list %}
 {% set has_tree = full_page|default(false) and (tree or can_add_child) %}
 {% set waiting = task.status == "review" and is_owner %}
 {% set approval_live = approvals|selectattr("live")|list if approval_linked else [] %}
+{% set simple = (actions or [])|rejectattr("1.takes_note")|list %}
+{% set noted = (actions or [])|selectattr("1.takes_note")|list %}
 <div class="detail-tabs" data-tabs="task-{{ v.post.id }}">
   <div class="tab-bar" role="tablist" aria-label="할 일 상세">
     <button type="button" role="tab" data-tab="content" aria-selected="true">내용</button>
@@ -16,7 +19,19 @@
   </div>
   <div class="tab-panel stack" role="tabpanel" data-panel="content">
 {% include "partials/post_card.html" %}
-{% if can_edit %}<p class="detail-edit"><a class="button soft" href="/tasks/{{ v.post.id }}/edit" data-task-modal>고치기</a></p>{% endif %}
+{# 상태 단추를 내용 아래 왼쪽에도 둔다. 고치기는 오른쪽 끝. 의견·사유를 적는 단추는 상태 탭으로 보낸다. #}
+{% if simple or noted or can_edit %}
+<div class="detail-edit">
+  {% if simple %}
+  <form class="row" hx-post="/tasks/{{ v.post.id }}/status" hx-swap="none">
+    <input type="hidden" name="from" value="{{ task.status }}">
+    {% for key, action in simple %}<button name="action" value="{{ key }}"{% if key == "complete" %} class="primary"{% elif key == "cancel" %} class="danger" data-confirm="이 할 일을 취소할까요?{% if cancel_below %} 끝나지 않은 하위 할 일 {{ cancel_below }}개도 함께 취소됩니다.{% endif %}"{% endif %}>{{ action.label }}</button>{% endfor %}
+  </form>
+  {% endif %}
+  {% for key, action in noted %}<button type="button"{% if key == "request" %} class="primary"{% endif %} data-goto-tab="status">{{ action.label }}</button>{% endfor %}
+  {% if can_edit %}<a class="button soft detail-edit-button" href="/tasks/{{ v.post.id }}/edit" data-task-modal>고치기</a>{% endif %}
+</div>
+{% endif %}
   </div>
   <div class="tab-panel stack" role="tabpanel" data-panel="people" hidden>
 <section class="section task-facts task-people" id="task-people">
@@ -60,7 +75,6 @@
   {% if task.status == "review" and is_owner %}<p class="muted">{{ requested_name }}님이 완료를 요청했습니다. 확인하고 완료하거나, 사유를 적어 되돌립니다.</p>{% endif %}
   {% if is_assignee and not is_owner and task.status in ("todo", "doing") %}<p class="muted">일을 마치면 완료 요청을 합니다. 완료는 책임자가 합니다.</p>{% endif %}
   {% if open_children and task.status in ("todo", "doing", "review") %}<p class="muted">끝나지 않은 하위 할 일이 {{ open_children }}개 있습니다. 하위를 모두 완료하거나 취소해야 {{ "완료" if is_owner else "완료 요청" }}할 수 있습니다.</p>{% elif tree and task.status in ("todo", "doing") %}<p class="muted">하위 할 일을 모두 마쳤습니다.</p>{% endif %}
-  {% set simple = actions|rejectattr("1.takes_note")|list %}
   {% if simple %}
   <form class="row" hx-post="/tasks/{{ v.post.id }}/status" hx-swap="none">
     <input type="hidden" name="from" value="{{ task.status }}">
@@ -96,7 +110,7 @@
     {% set row = item.row %}
     <li class="task-node level-{{ item.level }}{% if row.status == 'canceled' %} is-canceled{% endif %}">
       <div class="flow-row-main">
-        <a class="list-link" href="/tasks/{{ row.post_id }}">{{ row.title }}</a>
+        <a class="list-link" href="/tasks/{{ row.post_id }}">{{ task_icon(row.level) }}{{ row.title }}</a>
         <span class="tag{% if row.status in ('doing', 'review') %} blue{% endif %}">{{ row.status_label }}</span>
         {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
         {% if row.overdue %}<span class="tag danger">기한 지남</span>{% endif %}

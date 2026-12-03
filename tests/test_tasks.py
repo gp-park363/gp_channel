@@ -1269,3 +1269,31 @@ def test_replies_before_the_feature_are_not_new():
     run(move_baseline())
     # 기능을 넣기 전 답글은 본 것으로 친다.
     assert "reply-new" not in page.get(f"/channels/{channel.id}/tasks").text
+
+
+def test_content_tab_repeats_status_buttons_left_of_edit():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    page = browser(lead)
+    post_id = created_id(create(page, channel, title="단추 볼 일", owner=lead, assignees=[kim]))
+    content = page.get(f"/tasks/{post_id}").text.split('data-panel="content"')[1]
+    content = content.split('data-panel="people"')[0]
+    # 상태 단추가 내용 아래에도 있고, 고치기는 그 뒤(오른쪽)에 온다.
+    assert 'name="action" value="complete"' in content
+    assert content.index('value="complete"') < content.index("고치기")
+    # 담당자의 완료 요청은 의견 칸이 있는 상태 탭으로 보낸다.
+    worker = browser(kim).get(f"/tasks/{post_id}").text.split('data-panel="content"')[1]
+    assert 'data-goto-tab="status">완료 요청' in worker.split('data-panel="people"')[0]
+
+
+def test_only_top_tasks_get_project_icon():
+    channel, _, lead, kim, _, _, _ = setup_channel()
+    top, middle, leaf = tree(lead, kim, channel)
+    text = browser(lead).get(f"/channels/{channel.id}/tasks").text
+
+    def row(post_id):
+        return text.split(f'id="task-row-{post_id}"')[1].split("</li>")[0]
+
+    # 최상위(프로젝트)에만 아이콘을 붙인다.
+    assert 'aria-label="프로젝트"' in row(top)
+    assert "task-icon" not in row(middle) and "task-icon" not in row(leaf)
+    assert "📁" in browser(lead).get(f"/tasks/{top}").text.split('class="task-title"')[1][:200]

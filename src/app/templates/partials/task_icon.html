@@ -1,0 +1,4 @@
+{#- 최상위 할 일(프로젝트)에만 붙이는 아이콘. 하위 할 일에는 붙이지 않는다. -#}
+{% macro task_icon(level) -%}
+{%- if level == 1 %}<span class="task-icon" role="img" aria-label="프로젝트" title="프로젝트">📁</span>{% endif -%}
+{%- endmacro %}
