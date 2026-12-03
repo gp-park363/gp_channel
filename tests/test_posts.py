@@ -349,13 +349,15 @@ def test_markdown_cache_keeps_sanitizing_long_and_repeated_text() -> None:
     ("kind", "path"),
     [("approval", "approvals/new"), ("doc", "docs/new"), ("vote", "polls/new")],
 )
-def test_authoring_pages_have_write_and_preview_tabs(kind: str, path: str) -> None:
+def test_authoring_pages_have_preview_toggle(kind: str, path: str) -> None:
     owner = add_user("owner")
     channel = add_channel(add_group(owner), type=kind)
     grant(channel, owner, **FULL)
     page = browser(owner).get(f"/channels/{channel.id}/{path}").text
-    assert page.count('data-editor-tab="write"') == 1
-    assert page.count('data-editor-tab="preview"') == 1
+    # 미리보기는 처음에는 닫혀 있고 단추로 열고 닫는다.
+    assert page.count("data-preview-toggle") == 1
+    assert 'id="editor-body-preview" class="editor-preview"' in page
+    assert 'data-preview-pane hidden' in page
     assert 'id="editor-body" name="body"' in page
     assert page.count('class="md-toolbar"') == 1
 
@@ -363,11 +365,12 @@ def test_authoring_pages_have_write_and_preview_tabs(kind: str, path: str) -> No
 def test_composer_and_post_edit_have_format_toolbar(space) -> None:
     owner, channel = space
     signed_in = browser(owner)
-    assert 'class="md-toolbar"' in signed_in.get(f"/channels/{channel.id}").text
+    page = signed_in.get(f"/channels/{channel.id}").text
+    assert 'class="md-toolbar"' in page and "data-preview-toggle" in page
     created = write(signed_in, channel, "처음")
     form = signed_in.get(f"/posts/{created}/edit").text
     # 글 고치기도 작성 화면과 같은 편집기를 쓴다. 한 화면에 여럿 열려도 id가 겹치지 않는다.
-    assert 'class="md-toolbar"' in form and 'data-editor-tab="preview"' in form
+    assert 'class="md-toolbar"' in form and "data-preview-toggle" in form
     assert f'id="editor-body-{created}" name="body"' in form
     assert "처음</textarea>" in form
 

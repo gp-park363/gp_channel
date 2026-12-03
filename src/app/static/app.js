@@ -273,8 +273,8 @@
     if (event.detail.successful && form.matches && form.matches("form.js-reset")) {
       form.reset();
       form.querySelectorAll("textarea").forEach(fitComposer);
-      const preview = form.querySelector(".preview");
-      if (preview) { preview.hidden = true; preview.textContent = ""; }
+      // 보낸 뒤에는 미리보기를 닫는다.
+      if (form.classList.contains("previewing")) setPreview(form, false);
       const names = form.querySelector(".file-names");
       if (names) names.textContent = "";
       scrollTimeline();
@@ -1142,60 +1142,86 @@
   document.addEventListener("DOMContentLoaded", setupMentions);
   document.addEventListener("DOMContentLoaded", setupLinePicker);
 
-  // 작성 화면의 작성·미리보기 탭. 미리보기는 저장할 때와 같은 서버 정제를 거친다.
-  function showEditorTab(editor, name) {
-    const field = editor.querySelector("textarea");
-    const pane = editor.querySelector(".editor-preview");
-    if (name === "preview") pane.style.minHeight = `${field.offsetHeight}px`;
-    editor.querySelectorAll("[data-editor-tab]").forEach((tab) => {
-      const on = tab.dataset.editorTab === name;
-      tab.classList.toggle("on", on);
-      tab.setAttribute("aria-selected", String(on));
+  // [미리보기] 단추(data-preview-toggle). 누르면 미리보기가 열리고 다시 누르면 닫힌다. 열려 있는 동안
+  // 고치는 대로 다시 그린다. 작성 화면 편집기는 입력칸 옆(좁으면 아래)에, 채팅 입력칸은 아래에 연다.
+  // 미리보기는 저장할 때와 같은 서버 정제를 거친다.
+  function previewScope(element) {
+    return element.closest(".editor, form.composer");
+  }
+
+  // 편집기의 미리보기 칸은 입력칸과 같은 높이로 두고, 넘치는 내용은 칸 안에서 스크롤한다.
+  const previewSize = new ResizeObserver((entries) => {
+    entries.forEach(({ target }) => {
+      const pane = target.closest(".editor").querySelector("[data-preview-pane]");
+      pane.style.height = `${target.offsetHeight}px`;
     });
-    field.hidden = name !== "write";
-    pane.hidden = name !== "preview";
-    const toolbar = editor.querySelector(".md-toolbar");
-    if (toolbar) toolbar.hidden = name !== "write";
-    if (name === "write") field.focus();
+  });
+
+  function setPreview(scope, open) {
+    const field = scope.querySelector("textarea");
+    const pane = scope.querySelector("[data-preview-pane]");
+    const toggle = scope.querySelector("[data-preview-toggle]");
+    scope.classList.toggle("previewing", open);
+    pane.hidden = !open;
+    toggle.setAttribute("aria-pressed", String(open));
+    if (scope.matches(".editor")) {
+      if (open) previewSize.observe(field);
+      else previewSize.unobserve(field);
+    }
+    if (open) renderPreview(scope);
+    else { clearTimeout(livePreview.get(scope)); pane.replaceChildren(); }
   }
 
   document.body.addEventListener("click", (event) => {
-    const tab = event.target.closest("[data-editor-tab]");
-    if (!tab) return;
-    const editor = tab.closest(".editor");
-    const name = tab.dataset.editorTab;
-    showEditorTab(editor, name);
-    if (name === "preview") renderPreview(editor);
+    const toggle = event.target.closest && event.target.closest("[data-preview-toggle]");
+    if (!toggle) return;
+    const scope = previewScope(toggle);
+    if (!scope) return;
+    setPreview(scope, !scope.classList.contains("previewing"));
+    scope.querySelector("textarea").focus();
+  });
+
+  // 입력이 잠깐 멈출 때 다시 그린다. 서식 버튼도 input 이벤트를 낸다.
+  const livePreview = new WeakMap();
+  document.body.addEventListener("input", (event) => {
+    if (!event.target.matches || !event.target.matches("textarea")) return;
+    const scope = previewScope(event.target);
+    if (!scope || !scope.classList.contains("previewing")) return;
+    clearTimeout(livePreview.get(scope));
+    livePreview.set(scope, setTimeout(() => renderPreview(scope, true), 300));
   });
 
   // 폼 안에서 htmx로 보내면 폼의 다른 칸까지 섞여 가므로 본문만 따로 보낸다.
-  let previewSerial = 0;
+  const previewSerial = new WeakMap();
 
-  async function renderPreview(editor) {
-    const pane = editor.querySelector(".editor-preview");
-    // 이전 미리보기가 남아 보이거나 늦게 온 응답이 최신 내용을 덮지 않게 한다.
-    const current = ++previewSerial;
-    pane.replaceChildren();
-    pane.setAttribute("aria-busy", "true");
+  async function renderPreview(scope, live = false) {
+    const pane = scope.querySelector("[data-preview-pane]");
+    // 늦게 온 응답이 최신 내용을 덮지 않게 한다. 고치는 중에는 이전 결과를 둔 채 바꿔 끼워 깜박이지 않게 한다.
+    const current = (previewSerial.get(scope) || 0) + 1;
+    previewSerial.set(scope, current);
+    if (!live) {
+      pane.replaceChildren();
+      pane.setAttribute("aria-busy", "true");
+    }
     const headers = JSON.parse(document.body.getAttribute("hx-headers") || "{}");
-    const response = await fetch("/preview", {
-      method: "POST",
-      headers: { ...headers, "HX-Request": "true" },
-      body: new URLSearchParams({ body: editor.querySelector("textarea").value }),
-    });
+    let response;
+    try {
+      response = await fetch("/preview", {
+        method: "POST",
+        headers: { ...headers, "HX-Request": "true" },
+        body: new URLSearchParams({ body: scope.querySelector("textarea").value }),
+      });
+    } catch {
+      if (previewSerial.get(scope) === current && !live) showToast("서버에 연결하지 못했습니다.");
+      return;
+    }
     const html = await response.text();
-    if (current !== previewSerial) return;
+    if (previewSerial.get(scope) !== current || pane.hidden) return;
     pane.removeAttribute("aria-busy");
-    if (!response.ok) { showToast(errorText({ responseText: html })); return; }
+    if (!response.ok) { if (!live) showToast(errorText({ responseText: html })); return; }
     // 서버가 마크다운을 정제한 조각이다. 저장할 때와 같은 규칙을 쓴다.
     pane.innerHTML = html;
   }
-
-  // 미리보기 중에 제출하면 숨은 필수 칸을 브라우저가 알려주지 못한다. 작성 탭으로 돌려 보여준다.
-  document.addEventListener("invalid", (event) => {
-    const editor = event.target.closest && event.target.closest(".editor");
-    if (editor && event.target.hidden) showEditorTab(editor, "write");
-  }, true);
 
   // 마크다운 서식 버튼(partials/md_toolbar.html)과 단축키. 입력칸은 그대로 두고 기호만 넣으므로
   // 서버 정제·멘션·붙여넣기는 영향을 받지 않는다. execCommand로 넣어 Ctrl+Z 되돌리기가 이어지게 한다.

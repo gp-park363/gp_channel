@@ -233,7 +233,9 @@ td select { min-height: 40px; padding: 6px 10px; }
 .file-chip .file-remove:hover { background: var(--fill-strong); }
 form.dragging-files { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .composer-actions button { font-size: 15px; min-height: 40px; }
-.preview { background: var(--fill); border-radius: var(--radius-sm); margin-top: 6px; max-height: 180px; overflow-y: auto; padding: 8px 12px; }
+/* 채팅 입력칸의 미리보기. [미리보기]를 누르면 입력칸 아래에 열린다. */
+.composer-preview { background: var(--fill); border-radius: var(--radius-sm); margin-top: 6px; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; padding: 8px 12px; }
+.composer-preview[hidden] { display: none; }
 form.card textarea { min-height: 96px; }
 .thread-pane { background: var(--page); box-shadow: inset 1px 0 0 var(--fill-strong); display: flex; flex: none; flex-direction: column; min-height: 0; width: 0; }
 .thread-open .thread-pane { width: var(--thread-width, 380px); }
@@ -346,31 +348,23 @@ button.danger { background: var(--danger); color: #fff; }
 .search-results p { margin: 2px 0; }
 .row.wrap { flex-wrap: wrap; }
 
-/* 작성 화면 편집기 */
-.editor { display: flex; flex-direction: column; gap: 6px; }
+/* 작성 화면 편집기. 미리보기를 열면(.previewing) 입력칸과 미리보기를 나란히 두고, 좁으면 줄을 바꿔 아래에 둔다. */
+.editor { display: flex; flex-wrap: wrap; gap: 6px; }
+.editor > * { flex: 1 1 100%; min-width: 0; }
+.editor.previewing > textarea, .editor.previewing > .editor-preview { flex: 1 1 300px; }
 .editor-head { align-items: flex-end; display: flex; gap: 8px; justify-content: space-between; }
 .editor-label { color: var(--text-2); font-size: 14px; font-weight: 500; }
-.editor-tabs { background: var(--fill); border-radius: 10px; display: inline-flex; gap: 2px; padding: 3px; }
-.editor-tabs button { background: none; border-radius: 8px; color: var(--text-3); font-size: 13px; font-weight: 600; min-height: 30px; padding: 0 12px; }
-.editor-tabs button.on { background: var(--surface); box-shadow: var(--shadow), 0 1px 2px rgba(0, 27, 55, .08); color: var(--text); }
-.editor textarea { width: 100%; }
-.editor-preview { background: var(--surface); border: 1.5px solid var(--fill-strong); border-radius: var(--radius-sm); overflow-wrap: anywhere; padding: 11px 14px; }
-.editor-preview .preview { background: none; margin: 0; max-height: none; overflow: visible; padding: 0; }
-.editor-preview .preview:empty::before { color: var(--text-3); content: "미리 볼 내용이 없습니다."; }
+/* 미리보기 단추. 열려 있으면 눌린 모양으로 둔다. */
+.preview-toggle[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-soft-text); }
+.editor-head .preview-toggle { background: var(--fill); border-radius: 8px; color: var(--text-2); font-size: 13px; font-weight: 600; min-height: 30px; padding: 0 12px; }
+.editor-head .preview-toggle[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-soft-text); }
+.editor textarea { align-self: flex-start; width: 100%; }
+.editor-preview { background: var(--fill); border: 1.5px solid transparent; border-radius: var(--radius-sm); overflow: auto; overflow-wrap: anywhere; padding: 11px 14px; }
+[data-preview-pane] .preview { margin: 0; }
+[data-preview-pane] .preview:empty::before { color: var(--text-3); content: "미리 볼 내용이 없습니다."; }
 
-.editor textarea[hidden], .editor-preview[hidden] { display: none; }
-
-/* 마크다운 서식 버튼 줄. 좁은 화면에서는 줄바꿈하지 않고 옆으로 넘겨 본다. */
-.md-toolbar { align-items: center; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
-.md-toolbar::-webkit-scrollbar { display: none; }
-.md-toolbar[hidden] { display: none; }
-.md-toolbar button { align-items: center; background: none; border-radius: 8px; color: var(--text-3); display: inline-flex; flex: none; font-size: 15px; height: 32px; justify-content: center; min-height: 32px; padding: 0; width: 34px; }
-.md-toolbar button:hover { background: var(--fill); color: var(--text); }
-.md-toolbar .icon { height: 18px; width: 18px; }
-.md-toolbar i, .md-toolbar b, .md-toolbar s { font-family: Georgia, "Times New Roman", serif; font-size: 16px; }
-.md-sep { background: var(--fill-strong); flex: none; height: 18px; margin: 0 4px; width: 1px; }
-.composer .md-toolbar { border-bottom: 1px solid var(--fill); margin: -2px 0 4px; padding-bottom: 4px; }
-.editor-preview[aria-busy=true]::before { color: var(--text-3); content: "불러오는 중…"; }
+.editor-preview[hidden] { display: none; }
+[data-preview-pane][aria-busy=true]::before { color: var(--text-3); content: "불러오는 중…"; }
 
 /* 엑셀 일괄 등록 결과 */
 .import-report { margin-top: 12px; }

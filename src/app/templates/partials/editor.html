@@ -1,17 +1,14 @@
-{# 작성 화면의 본문 편집기. 작성과 미리보기를 쓰기 영역 바로 위의 탭으로 바꾸고, 작성 탭에서는 서식 버튼 줄을 보인다.
+{# 작성 화면의 본문 편집기. [미리보기]를 누르면 입력칸 옆(좁으면 아래)에 결과가 열리고 고치는 대로 바뀐다. 다시 누르면 닫힌다.
    한 화면에 편집기가 여럿 뜰 수 있으면(글 고치기) id를 따로 준다. #}
 {% macro editor(label, name="body", value="", rows=10, required=false, mentions=none, maxlength=50000, badge="", id=none) %}
 {% set field_id = id or "editor-" ~ name %}
 <div class="editor">
   <div class="editor-head">
     <label class="editor-label" for="{{ field_id }}"><span>{{ label }}{{ badge }}</span></label>
-    <div class="editor-tabs" role="tablist" aria-label="{{ label }} 보기 방식">
-      <button type="button" role="tab" class="on" aria-selected="true" data-editor-tab="write">작성</button>
-      <button type="button" role="tab" aria-selected="false" data-editor-tab="preview">미리보기</button>
-    </div>
+    <button type="button" class="preview-toggle" aria-pressed="false" aria-controls="{{ field_id }}-preview" data-preview-toggle>미리보기</button>
   </div>
   {% include "partials/md_toolbar.html" %}
   <textarea id="{{ field_id }}" name="{{ name }}" rows="{{ rows }}" maxlength="{{ maxlength }}"{% if required %} required{% endif %}{% if mentions %} data-mentions="{{ mentions }}"{% endif %}>{{ value }}</textarea>
-  <div class="editor-preview" role="tabpanel" aria-label="{{ label }} 미리보기" hidden></div>
+  <div id="{{ field_id }}-preview" class="editor-preview" aria-label="{{ label }} 미리보기" data-preview-pane hidden></div>
 </div>
 {% endmacro %}
