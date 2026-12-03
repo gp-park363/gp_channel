@@ -272,6 +272,7 @@
     const form = event.detail.elt;
     if (event.detail.successful && form.matches && form.matches("form.js-reset")) {
       form.reset();
+      form.querySelectorAll("textarea").forEach(fitComposer);
       const preview = form.querySelector(".preview");
       if (preview) { preview.hidden = true; preview.textContent = ""; }
       const names = form.querySelector(".file-names");
@@ -654,6 +655,7 @@
       const caret = field.selectionStart;
       const text = `${button.dataset.insert} `;
       field.setRangeText(text, start, caret, "end");
+      fitComposer(field);
       field.focus();
       close();
     }
@@ -726,6 +728,18 @@
       if (event.target === field) close();
     });
   }
+
+  // 글·답글 입력칸은 쓰는 만큼 늘어나 내용이 가리지 않게 한다. 최대 높이는 CSS(max-height)가 정한다.
+  function fitComposer(box) {
+    if (!box.matches("form.composer textarea")) return;
+    box.style.height = "auto";
+    if (box.value) box.style.height = `${box.scrollHeight}px`;
+    else box.style.removeProperty("height");
+  }
+
+  document.body.addEventListener("input", (event) => {
+    if (event.target.matches && event.target.matches("form.composer textarea")) fitComposer(event.target);
+  });
 
   // 글·답글 입력칸에서 Shift+Enter는 [보내기]를 누른 것과 같다. 그냥 Enter는 줄바꿈이다.
   // 한글 조합 중인 Enter와 멘션 후보가 떠 있을 때는 건너뛰고, 보내는 중이면 다시 보내지 않는다.
