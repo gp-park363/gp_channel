@@ -109,6 +109,9 @@ class Settings(BaseSettings):
     def parse_extensions(cls, value: object) -> object:
         if not isinstance(value, str):
             return value
+        # compose는 .env에 줄이 없으면 빈 값을 넘긴다. 이때는 설정하지 않은 것으로 본다.
+        if value == "":
+            return DEFAULT_EXTENSIONS
         items = {item.strip().lower().removeprefix(".") for item in value.split(",")} - {""}
         if not items or not all(item.isalnum() for item in items):
             raise ValueError("BARO_ALLOWED_EXTENSIONS는 쉼표로 구분한 확장자여야 합니다.")

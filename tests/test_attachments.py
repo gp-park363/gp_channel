@@ -63,7 +63,9 @@ def test_image_preview_is_inline_and_mime_comes_from_extension(space) -> None:
 
 
 @pytest.mark.parametrize("name", ["run.exe", "page.html", "image.svg", "noextension"])
-def test_disallowed_types_are_rejected(space, name: str) -> None:
+def test_disallowed_types_are_rejected(space, monkeypatch, name: str) -> None:
+    # 로컬 .env에서 허용 확장자를 넓혀 두어도 기본 목록 기준으로 본다.
+    monkeypatch.setattr(get_settings(), "allowed_extensions", DEFAULT_EXTENSIONS)
     owner, channel = space
     signed_in = browser(owner)
     response = upload(signed_in, f"/channels/{channel.id}/posts", (name, b"x"))
@@ -229,7 +231,12 @@ def test_extensions_are_parsed_from_environment(monkeypatch) -> None:
     assert Settings(_env_file=None).allowed_extensions == {"pdf", "dwg", "7z"}
 
 
-@pytest.mark.parametrize("value", ["", " , ", "pdf,../x", "tar.gz"])
+def test_empty_extensions_fall_back_to_defaults(monkeypatch) -> None:
+    monkeypatch.setenv("BARO_ALLOWED_EXTENSIONS", "")
+    assert Settings(_env_file=None).allowed_extensions == DEFAULT_EXTENSIONS
+
+
+@pytest.mark.parametrize("value", [" , ", "pdf,../x", "tar.gz"])
 def test_invalid_extensions_stop_startup(monkeypatch, value: str) -> None:
     monkeypatch.setenv("BARO_ALLOWED_EXTENSIONS", value)
     with pytest.raises(ValidationError):
