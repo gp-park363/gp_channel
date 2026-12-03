@@ -1154,6 +1154,8 @@
     });
     field.hidden = name !== "write";
     pane.hidden = name !== "preview";
+    const toolbar = editor.querySelector(".md-toolbar");
+    if (toolbar) toolbar.hidden = name !== "write";
     if (name === "write") field.focus();
   }
 
@@ -1194,6 +1196,170 @@
     const editor = event.target.closest && event.target.closest(".editor");
     if (editor && event.target.hidden) showEditorTab(editor, "write");
   }, true);
+
+  // 마크다운 서식 버튼(partials/md_toolbar.html)과 단축키. 입력칸은 그대로 두고 기호만 넣으므로
+  // 서버 정제·멘션·붙여넣기는 영향을 받지 않는다. execCommand로 넣어 Ctrl+Z 되돌리기가 이어지게 한다.
+  function replaceText(field, start, end, text, selStart, selEnd) {
+    field.focus();
+    field.setSelectionRange(start, end);
+    if (!document.execCommand("insertText", false, text)) {
+      field.setRangeText(text, start, end, "end");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    field.setSelectionRange(selStart, selEnd);
+  }
+
+  function markerRun(text, from, step, char) {
+    let count = 0;
+    for (let i = from; i >= 0 && i < text.length && text[i] === char; i += step) count++;
+    return count;
+  }
+
+  // 기호가 정확히 감싸고 있는지 본다. 기울임(*)은 굵게(**)와 기호가 같아서 홀수 개일 때만 기울임이다.
+  function wrapped(before, after, marker) {
+    if (before < marker.length || after < marker.length) return false;
+    return marker.length > 1 || (before % 2 === 1 && after % 2 === 1);
+  }
+
+  function toggleWrap(field, marker, placeholder) {
+    const value = field.value;
+    let start = field.selectionStart;
+    let end = field.selectionEnd;
+    // 앞뒤 공백까지 감싸면 마크다운이 강조로 읽지 않는다.
+    while (start < end && /\s/.test(value[start])) start++;
+    while (end > start && /\s/.test(value[end - 1])) end--;
+    const char = marker[0];
+    const len = marker.length;
+    const inner = value.slice(start, end);
+    if (inner.length > 2 * len) {
+      const lead = markerRun(inner, 0, 1, char);
+      const tail = markerRun(inner, inner.length - 1, -1, char);
+      if (lead < inner.length && wrapped(lead, tail, marker)) {
+        const text = inner.slice(len, inner.length - len);
+        replaceText(field, start, end, text, start, start + text.length);
+        return;
+      }
+    }
+    if (wrapped(markerRun(value, start - 1, -1, char), markerRun(value, end, 1, char), marker)) {
+      replaceText(field, start - len, end + len, inner, start - len, end - len);
+      return;
+    }
+    const text = inner || placeholder;
+    replaceText(field, start, end, marker + text + marker, start + len, start + len + text.length);
+  }
+
+  function lineRange(field) {
+    const value = field.value;
+    const start = value.lastIndexOf("\n", field.selectionStart - 1) + 1;
+    let end = field.selectionEnd;
+    // 다음 줄 맨 앞까지 고른 경우 그 줄은 빼고 본다.
+    if (end > field.selectionStart && value[end - 1] === "\n") end--;
+    const next = value.indexOf("\n", end);
+    return [start, next === -1 ? value.length : next];
+  }
+
+  const LINE_FORMATS = {
+    ul: { pattern: /^(\s*)[-*+] /, other: /^(\s*)\d+[.)] /, prefix: () => "- " },
+    ol: { pattern: /^(\s*)\d+[.)] /, other: /^(\s*)[-*+] /, prefix: (i) => `${i + 1}. ` },
+    quote: { pattern: /^()> ?/, prefix: () => "> " },
+    heading: { pattern: /^()#{1,6} /, prefix: () => "## " },
+  };
+
+  function toggleLines(field, kind) {
+    const format = LINE_FORMATS[kind];
+    const [start, end] = lineRange(field);
+    const lines = field.value.slice(start, end).split("\n");
+    const filled = lines.filter((line) => line.trim());
+    const remove = filled.length > 0 && filled.every((line) => format.pattern.test(line));
+    let count = 0;
+    const text = lines.map((line) => {
+      if (remove) return line.replace(format.pattern, "$1");
+      if (!line.trim() && lines.length > 1) return line;
+      const bare = format.other ? line.replace(format.other, "$1") : line;
+      const indent = bare.match(/^\s*/)[0];
+      return indent + format.prefix(count++) + bare.slice(indent.length);
+    }).join("\n");
+    const caret = field.selectionStart === field.selectionEnd;
+    replaceText(field, start, end, text, caret ? start + text.length : start, start + text.length);
+  }
+
+  // 표·구분선처럼 따로 서야 하는 블록은 앞에 빈 줄을 둔다. 빈 줄 없이 글 밑에 ---를 두면 제목이 된다.
+  function insertBlock(field, block, selectFrom, selectLength) {
+    const value = field.value;
+    const start = field.selectionStart;
+    const end = field.selectionEnd;
+    const before = value.slice(0, start);
+    const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    const trail = value.slice(end).startsWith("\n") ? "" : "\n";
+    const text = lead + block + trail;
+    const from = start + lead.length + (selectFrom ?? block.length);
+    replaceText(field, start, end, text, from, from + (selectLength || 0));
+  }
+
+  function toggleCode(field) {
+    const selected = field.value.slice(field.selectionStart, field.selectionEnd);
+    if (!selected.includes("\n")) { toggleWrap(field, "`", "코드"); return; }
+    const [start, end] = lineRange(field);
+    const block = field.value.slice(start, end);
+    const fenced = block.match(/^```[^\n]*\n([\s\S]*)\n```$/);
+    const text = fenced ? fenced[1] : "```\n" + block + "\n```";
+    replaceText(field, start, end, text, start, start + text.length);
+  }
+
+  function insertLink(field) {
+    const start = field.selectionStart;
+    const end = field.selectionEnd;
+    const selected = field.value.slice(start, end).trim();
+    if (/^https?:\/\/\S+$/.test(selected)) {
+      // 주소를 고르고 눌렀으면 보일 글만 적으면 된다.
+      replaceText(field, start, end, `[링크](${selected})`, start + 1, start + 3);
+      return;
+    }
+    const label = selected || "링크";
+    const text = `[${label}](https://)`;
+    const url = start + label.length + 3;
+    replaceText(field, start, end, text, url, url + "https://".length);
+  }
+
+  function applyFormat(field, kind) {
+    if (kind === "bold") toggleWrap(field, "**", "굵은 글");
+    else if (kind === "italic") toggleWrap(field, "*", "기울인 글");
+    else if (kind === "strike") toggleWrap(field, "~~", "지운 글");
+    else if (kind === "code") toggleCode(field);
+    else if (kind === "link") insertLink(field);
+    else if (kind === "table") insertBlock(field, "| 항목 | 내용 |\n| --- | --- |\n|  |  |", 2, 2);
+    else if (kind === "hr") insertBlock(field, "---");
+    else if (LINE_FORMATS[kind]) toggleLines(field, kind);
+  }
+
+  function formatField(toolbar) {
+    const scope = toolbar.closest(".editor, form");
+    return scope && scope.querySelector("textarea");
+  }
+
+  // 버튼을 눌러도 입력칸이 포커스를 잃지 않게 한다. 모바일에서 자판이 내려갔다 올라오지 않는다.
+  document.body.addEventListener("mousedown", (event) => {
+    if (event.target.closest && event.target.closest(".md-toolbar button")) event.preventDefault();
+  });
+
+  document.body.addEventListener("click", (event) => {
+    const button = event.target.closest && event.target.closest(".md-toolbar [data-md]");
+    if (!button) return;
+    const field = formatField(button.closest(".md-toolbar"));
+    if (field && !field.hidden) applyFormat(field, button.dataset.md);
+  });
+
+  const FORMAT_KEYS = { b: "bold", i: "italic", k: "link" };
+  document.body.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.isComposing) return;
+    const kind = FORMAT_KEYS[event.key.toLowerCase()];
+    const field = event.target;
+    if (!kind || !field.matches || !field.matches("textarea")) return;
+    const scope = field.closest(".editor, form");
+    if (!scope || !scope.querySelector(".md-toolbar")) return;
+    event.preventDefault();
+    applyFormat(field, kind);
+  });
   document.body.addEventListener("click", (event) => {
     if (!event.target.matches(".js-add-option")) return;
     const box = event.target.closest(".poll-options");

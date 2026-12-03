@@ -1,14 +1,17 @@
-{# 작성 화면의 본문 편집기. 작성과 미리보기를 쓰기 영역 바로 위의 탭으로 바꾼다. #}
-{% macro editor(label, name="body", value="", rows=10, required=false, mentions=none, maxlength=50000, badge="") %}
+{# 작성 화면의 본문 편집기. 작성과 미리보기를 쓰기 영역 바로 위의 탭으로 바꾸고, 작성 탭에서는 서식 버튼 줄을 보인다.
+   한 화면에 편집기가 여럿 뜰 수 있으면(글 고치기) id를 따로 준다. #}
+{% macro editor(label, name="body", value="", rows=10, required=false, mentions=none, maxlength=50000, badge="", id=none) %}
+{% set field_id = id or "editor-" ~ name %}
 <div class="editor">
   <div class="editor-head">
-    <label class="editor-label" for="editor-{{ name }}"><span>{{ label }}{{ badge }}</span></label>
+    <label class="editor-label" for="{{ field_id }}"><span>{{ label }}{{ badge }}</span></label>
     <div class="editor-tabs" role="tablist" aria-label="{{ label }} 보기 방식">
       <button type="button" role="tab" class="on" aria-selected="true" data-editor-tab="write">작성</button>
       <button type="button" role="tab" aria-selected="false" data-editor-tab="preview">미리보기</button>
     </div>
   </div>
-  <textarea id="editor-{{ name }}" name="{{ name }}" rows="{{ rows }}" maxlength="{{ maxlength }}"{% if required %} required{% endif %}{% if mentions %} data-mentions="{{ mentions }}"{% endif %}>{{ value }}</textarea>
+  {% include "partials/md_toolbar.html" %}
+  <textarea id="{{ field_id }}" name="{{ name }}" rows="{{ rows }}" maxlength="{{ maxlength }}"{% if required %} required{% endif %}{% if mentions %} data-mentions="{{ mentions }}"{% endif %}>{{ value }}</textarea>
   <div class="editor-preview" role="tabpanel" aria-label="{{ label }} 미리보기" hidden></div>
 </div>
 {% endmacro %}

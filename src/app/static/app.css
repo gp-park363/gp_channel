@@ -359,6 +359,17 @@ button.danger { background: var(--danger); color: #fff; }
 .editor-preview .preview:empty::before { color: var(--text-3); content: "미리 볼 내용이 없습니다."; }
 
 .editor textarea[hidden], .editor-preview[hidden] { display: none; }
+
+/* 마크다운 서식 버튼 줄. 좁은 화면에서는 줄바꿈하지 않고 옆으로 넘겨 본다. */
+.md-toolbar { align-items: center; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.md-toolbar::-webkit-scrollbar { display: none; }
+.md-toolbar[hidden] { display: none; }
+.md-toolbar button { align-items: center; background: none; border-radius: 8px; color: var(--text-3); display: inline-flex; flex: none; font-size: 15px; height: 32px; justify-content: center; min-height: 32px; padding: 0; width: 34px; }
+.md-toolbar button:hover { background: var(--fill); color: var(--text); }
+.md-toolbar .icon { height: 18px; width: 18px; }
+.md-toolbar i, .md-toolbar b, .md-toolbar s { font-family: Georgia, "Times New Roman", serif; font-size: 16px; }
+.md-sep { background: var(--fill-strong); flex: none; height: 18px; margin: 0 4px; width: 1px; }
+.composer .md-toolbar { border-bottom: 1px solid var(--fill); margin: -2px 0 4px; padding-bottom: 4px; }
 .editor-preview[aria-busy=true]::before { color: var(--text-3); content: "불러오는 중…"; }
 
 /* 엑셀 일괄 등록 결과 */

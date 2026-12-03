@@ -357,6 +357,19 @@ def test_authoring_pages_have_write_and_preview_tabs(kind: str, path: str) -> No
     assert page.count('data-editor-tab="write"') == 1
     assert page.count('data-editor-tab="preview"') == 1
     assert 'id="editor-body" name="body"' in page
+    assert page.count('class="md-toolbar"') == 1
+
+
+def test_composer_and_post_edit_have_format_toolbar(space) -> None:
+    owner, channel = space
+    signed_in = browser(owner)
+    assert 'class="md-toolbar"' in signed_in.get(f"/channels/{channel.id}").text
+    created = write(signed_in, channel, "처음")
+    form = signed_in.get(f"/posts/{created}/edit").text
+    # 글 고치기도 작성 화면과 같은 편집기를 쓴다. 한 화면에 여럿 열려도 id가 겹치지 않는다.
+    assert 'class="md-toolbar"' in form and 'data-editor-tab="preview"' in form
+    assert f'id="editor-body-{created}" name="body"' in form
+    assert "처음</textarea>" in form
 
 
 def test_channel_move_stays_within_visible_channels_of_same_type(monkeypatch) -> None:

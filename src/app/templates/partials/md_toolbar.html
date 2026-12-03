@@ -1,0 +1,17 @@
+{# 마크다운 서식 버튼 줄. 같은 .editor 또는 폼 안의 입력칸에 기호를 넣는다(app.js applyFormat). #}
+{% from "partials/icons.html" import icon %}
+<div class="md-toolbar" role="toolbar" aria-label="서식">
+  <button type="button" data-md="bold" title="굵게 (Ctrl+B)" aria-label="굵게"><b>B</b></button>
+  <button type="button" data-md="italic" title="기울임 (Ctrl+I)" aria-label="기울임"><i>I</i></button>
+  <button type="button" data-md="strike" title="취소선" aria-label="취소선"><s>S</s></button>
+  <button type="button" data-md="heading" title="제목" aria-label="제목"><b>H</b></button>
+  <span class="md-sep" aria-hidden="true"></span>
+  <button type="button" data-md="ul" title="글머리 목록" aria-label="글머리 목록">{{ icon("md-ul") }}</button>
+  <button type="button" data-md="ol" title="번호 목록" aria-label="번호 목록">{{ icon("md-ol") }}</button>
+  <button type="button" data-md="quote" title="인용" aria-label="인용">{{ icon("md-quote") }}</button>
+  <button type="button" data-md="code" title="코드 (여러 줄을 고르면 코드 블록)" aria-label="코드">{{ icon("md-code") }}</button>
+  <span class="md-sep" aria-hidden="true"></span>
+  <button type="button" data-md="link" title="링크 (Ctrl+K)" aria-label="링크">{{ icon("md-link") }}</button>
+  <button type="button" data-md="table" title="표" aria-label="표">{{ icon("md-table") }}</button>
+  <button type="button" data-md="hr" title="구분선" aria-label="구분선">{{ icon("md-hr") }}</button>
+</div>

@@ -1,6 +1,7 @@
+{% from "partials/editor.html" import editor %}
 <form id="post-{{ post.id }}" class="card stack" hx-post="/posts/{{ post.id }}/edit" hx-target="this" hx-swap="outerHTML"{% if document %} hx-encoding="multipart/form-data"{% endif %}>
   {% if approval %}<input name="title" value="{{ approval.title }}" required maxlength="200" aria-label="제목">{% elif post.title is not none %}<input name="title" value="{{ post.title }}" required maxlength="200" aria-label="제목">{% endif %}
-  <textarea name="body" rows="{{ 10 if document else 4 }}" maxlength="50000"{% if not document %} required{% endif %} data-mentions="/channels/{{ post.channel_id }}/mention-candidates">{{ post.body_md }}</textarea>
+  {{ editor("내용", value=post.body_md, rows=10 if document else 4, required=not document, mentions="/channels/%d/mention-candidates" % post.channel_id, id="editor-body-%d" % post.id) }}
   {% if document %}
   {# 문서는 고치면 새 버전이 된다. 뺀 파일도 이전 버전에서 받을 수 있다. #}
   <fieldset class="doc-files">
