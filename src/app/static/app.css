@@ -205,6 +205,8 @@ td select { min-height: 40px; padding: 6px 10px; }
 .emoji-menu { position: relative; }
 .emoji-menu summary { align-items: center; background: var(--fill); border-radius: 999px; color: var(--text-3); cursor: pointer; display: flex; height: 30px; justify-content: center; list-style: none; width: 36px; }
 .emoji-menu summary::-webkit-details-marker { display: none; }
+.emoji-menu summary .icon { height: 18px; width: 18px; }
+.emoji-menu summary:hover, .emoji-menu[open] summary { background: var(--fill-strong); color: var(--text-2); }
 .emoji-menu > div { background: var(--surface); border-radius: var(--radius); bottom: 36px; box-shadow: 0 6px 24px rgba(0, 27, 55, .16); display: flex; gap: 2px; left: 0; padding: 6px; position: absolute; z-index: 5; }
 .emoji-menu button { background: none; border-radius: 10px; font-size: 20px; min-height: 38px; padding: 0 7px; }
 .emoji-menu button:hover { background: var(--fill); }

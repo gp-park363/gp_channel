@@ -1,3 +1,4 @@
+{% from "partials/icons.html" import icon %}
 {#- in_thread: 소통 채널 원글을 쓰레드 창 맨 위에 그릴 때. 목록의 행과 겹치지 않게 id와 실시간 이름을 빼고,
     쓰레드 원글 자리(root-번호)가 통째로 바뀐다. -#}
 {% set in_thread = in_thread|default(false) %}
@@ -33,7 +34,7 @@
     {% endfor %}
     {% if v.can_react %}
     <details class="emoji-menu">
-      <summary aria-label="반응 추가">＋</summary>
+      <summary aria-label="반응 추가" title="반응 추가">{{ icon("react") }}</summary>
       <div>
         {% for emoji in ["👍", "❤️", "😄", "🎉", "👀", "✅"] %}
         <button hx-post="/posts/{{ v.post.id }}/reactions" hx-vals='{{ {"emoji": emoji}|tojson }}'>{{ emoji }}</button>
