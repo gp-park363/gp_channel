@@ -66,6 +66,12 @@
         <button>저장</button>
       </div>
     </form>
+    {% if not is_system_admin(item) %}
+    <form class="row" hx-post="/admin/users/{{ item.id }}/password" hx-target="#org-message" hx-confirm="{{ item.name }}님의 비밀번호를 바꿉니다. 그 사람의 모든 기기가 로그아웃됩니다." hx-on::after-request="if (event.detail.successful) this.reset()">
+      <input type="password" name="password" required minlength="8" placeholder="새 비밀번호" aria-label="{{ item.name }}님의 새 비밀번호" autocomplete="new-password">
+      <button>비밀번호 초기화</button>
+    </form>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>

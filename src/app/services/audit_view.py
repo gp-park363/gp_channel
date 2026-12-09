@@ -96,6 +96,7 @@ ACTION_LABELS = {
     "system.seed": "샘플 데이터 생성",
     "user.create": "사용자 등록",
     "user.update": "사용자 변경",
+    "user.password_reset": "비밀번호 초기화",
     # work.submit~work.share는 v2까지 남은 기록을 보여주려고 둔다.
     "work.submit": "업무 등록",
     "work.update": "업무 수정",

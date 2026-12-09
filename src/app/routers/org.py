@@ -1,5 +1,6 @@
 from typing import Annotated
 
+from anyio import to_thread
 from fastapi import (
     APIRouter,
     Depends,
@@ -20,8 +21,10 @@ from app.core.deps import AdminUser, require_admin
 from app.core.security import hash_password
 from app.core.templating import fragment, templates
 from app.models import Department, User, UserDepartment
+from app.services.admin import is_system_admin
 from app.services.audit import record_audit
 from app.services.bulk_import import ORG_SPECS, download, export_org, import_org, run_import
+from app.services.login import end_other_sessions, guard
 from app.services.spreadsheet import MAX_FILE_BYTES
 
 router = APIRouter(
@@ -29,6 +32,7 @@ router = APIRouter(
 )
 
 REFRESH = {"HX-Refresh": "true"}
+MIN_PASSWORD_LENGTH = 8
 ImportMode = Annotated[str, Form(alias="mode", pattern="^(check|apply)$")]
 
 
@@ -143,7 +147,8 @@ async def create_user(
     reserved = email == get_settings().admin_email
     if reserved or await session.scalar(select(User.id).where(User.email == email)):
         return fragment("partials/message.html", message="이미 등록된 이메일입니다.")
-    user = User(name=name.strip(), email=email, password_hash=hash_password(password))
+    password_hash = await to_thread.run_sync(hash_password, password)
+    user = User(name=name.strip(), email=email, password_hash=password_hash)
     session.add(user)
     await session.flush()
     record_audit(
@@ -216,6 +221,44 @@ async def update_user(
     )
     await session.commit()
     return Response(headers=REFRESH)
+
+
+@router.post("/users/{user_id}/password")
+async def reset_password(
+    user_id: int,
+    session: SessionDep,
+    admin: AdminUser,
+    password: Annotated[str, Form()],
+) -> Response:
+    """비밀번호를 잊은 사용자에게 관리자가 정한 비밀번호를 준다. 모든 기기가 로그아웃된다."""
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "사용자를 찾을 수 없습니다.")
+    if is_system_admin(user):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "관리자 비밀번호는 환경 변수로 관리합니다."
+        )
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return fragment(
+            "partials/message.html", message=f"비밀번호는 {MIN_PASSWORD_LENGTH}자 이상입니다."
+        )
+    user.password_hash = await to_thread.run_sync(hash_password, password)
+    await end_other_sessions(session, user)
+    record_audit(
+        session,
+        actor_id=admin.id,
+        action="user.password_reset",
+        target_type="user",
+        target_id=user.id,
+        email=user.email,
+    )
+    await session.commit()
+    # 잊은 비밀번호로 여러 번 실패해 막혀 있었다면 바로 풀어 준다.
+    guard.succeeded(user.email)
+    return fragment(
+        "partials/message.html",
+        message=f"{user.name}님의 비밀번호를 바꿨습니다. 모든 기기에서 로그아웃되었습니다.",
+    )
 
 
 @router.get("/org/export.xlsx")

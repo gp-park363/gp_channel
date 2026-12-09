@@ -8,6 +8,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import SessionLocal
 from app.core.templating import templates
 from app.models import AuditLog, User
+from app.services.login import LoginGuard, guard
 from tests.conftest import (
     FULL,
     PASSWORD,
@@ -358,3 +359,54 @@ def test_system_admin_reads_threads_and_replies_in_every_channel() -> None:
     thread = admin.get(f"/posts/{created}/thread")
     assert thread.status_code == 200 and "비밀답글" in thread.text
     assert admin.post(f"/posts/{created}/replies", data={"body": "x"}).status_code == 403
+
+
+def test_admin_resets_user_password_and_signs_out_all_devices() -> None:
+    admin = admin_browser(add_user("admin"))
+    user = add_user("user")
+    there = browser(user)
+    for _ in range(LoginGuard.PER_ACCOUNT):
+        guard.failed(user.email, "10.0.0.1")
+    response = admin.post(f"/admin/users/{user.id}/password", data={"password": "reset-pass-1"})
+    assert "로그아웃" in response.text
+    assert there.get("/").status_code == 303
+    # 막혀 있던 계정도 새 비밀번호로 바로 들어간다. 옛 비밀번호는 맞지 않는다.
+    browser_new = Browser().login(user.email, "reset-pass-1")
+    assert browser_new.get("/").status_code == 200
+    anonymous = Browser()
+    anonymous.refresh_token()
+    old = anonymous.post("/login", data={"email": user.email, "password": PASSWORD})
+    assert "HX-Redirect" not in old.headers
+    assert "user.password_reset" in audit_actions()
+    guard.clear()
+
+
+def test_password_reset_rules() -> None:
+    admin_user = add_user("admin")
+    admin = admin_browser(admin_user)
+    user = add_user("user")
+    short = admin.post(f"/admin/users/{user.id}/password", data={"password": "short"})
+    assert "8자 이상" in short.text
+    assert browser(user).get("/").status_code == 200
+    own = admin.post(f"/admin/users/{admin_user.id}/password", data={"password": "reset-pass-1"})
+    assert own.status_code == 400
+    assert (
+        admin.post("/admin/users/999999/password", data={"password": "reset-pass-1"}).status_code
+        == 404
+    )
+    plain = browser(add_user("plain"))
+    assert (
+        plain.post(
+            f"/admin/users/{user.id}/password", data={"password": "reset-pass-1"}
+        ).status_code
+        == 403
+    )
+    assert "user.password_reset" not in audit_actions()
+
+
+def test_org_page_offers_reset_for_users_but_not_admin() -> None:
+    admin_user = add_user("admin")
+    user = add_user("user")
+    page = admin_browser(admin_user).get("/admin/org").text
+    assert f"/admin/users/{user.id}/password" in page
+    assert f"/admin/users/{admin_user.id}/password" not in page
