@@ -1,0 +1,706 @@
+"""전자결재 문서(edoc_channel.md 5절). 기안, 결재선, 결재·합의·반려·회수, 결재함.
+
+볼 수 있는 사람은 permissions.py가 판정한다.
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.markdown import render_markdown
+from app.core.templating import LOCAL_TZ
+from app.models import (
+    EDOC_STATUSES,
+    Attachment,
+    Department,
+    Edoc,
+    EdocCounter,
+    EdocForm,
+    EdocFormVersion,
+    EdocReference,
+    EdocStep,
+    Post,
+    User,
+)
+from app.services import notify
+from app.services.approvals import people_rows
+from app.services.audit import record_audit
+from app.services.edoc_forms import allowed_departments, published_version
+from app.services.edoc_rules import (
+    MAX_PEOPLE,
+    EdocError,
+    LineStep,
+    arrange,
+    cell_text,
+    totals,
+)
+from app.services.org import HeadFinder, team_ids
+from app.services.permissions import edoc_participants
+from app.services.realtime import publish_counts
+
+PAGE_SIZE = 50
+COMMENT_LENGTH = 1000
+BOXES = {
+    "turn": "결재할 문서",
+    "mine": "내가 올린 문서",
+    "done": "처리한 문서",
+    "reference": "참조 문서",
+    "draft": "임시저장",
+}
+
+
+def audit(session: AsyncSession, edoc: Edoc, actor_id: int, action: str, **detail: object) -> None:
+    """감사 로그는 시스템 관리자가 본다. 제목, 본문, 의견은 싣지 않는다."""
+    record_audit(
+        session,
+        actor_id=actor_id,
+        action=f"edoc.{action}",
+        target_type="edoc",
+        target_id=edoc.post_id,
+        **detail,
+    )
+
+
+async def lock_edoc(session: AsyncSession, post_id: int) -> Edoc:
+    edoc = await session.get(Edoc, post_id, with_for_update=True, populate_existing=True)
+    if edoc is None:
+        raise EdocError("문서를 찾을 수 없습니다.")
+    return edoc
+
+
+async def reference_ids(session: AsyncSession, post_id: int) -> list[int]:
+    return list(
+        await session.scalars(
+            select(EdocReference.user_id)
+            .join(User, User.id == EdocReference.user_id)
+            .where(EdocReference.post_id == post_id)
+            .order_by(User.name, User.id)
+        )
+    )
+
+
+async def steps_of(session: AsyncSession, post_id: int) -> list[EdocStep]:
+    return list(
+        await session.scalars(
+            select(EdocStep)
+            .where(EdocStep.post_id == post_id)
+            .order_by(EdocStep.step_no, EdocStep.id)
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+# 결재선 ----------------------------------------------------------------------------------------
+
+
+@dataclass
+class Resolved:
+    """사람으로 푼 결재 단계 하나. 기안 화면과 상신이 함께 쓴다."""
+
+    kind: str
+    label: str
+    # fixed(양식이 정함), pick(양식이 기안자에게 맡김), extra(기안자가 더함)
+    mode: str
+    key: str = ""
+    people: list[int] = field(default_factory=list)
+    note: str = ""
+    error: str = ""
+    optional: bool = False
+
+
+async def resolve_line(
+    session: AsyncSession,
+    definition: Mapping,
+    line: Sequence[Mapping],
+    drafter_id: int,
+    department_id: int | None,
+) -> list[Resolved]:
+    finder = await HeadFinder.load(session)
+    steps = {step["key"]: step for step in definition["steps"]}
+    wanted = {one for item in line for one in item["people"]}
+    wanted |= {one for step in steps.values() for one in step.get("people", [])}
+    active = set(
+        await session.scalars(select(User.id).where(User.id.in_(wanted), User.status == "active"))
+    )
+    team = await team_ids(session, department_id) if department_id else set()
+
+    def head(row: Resolved, start: int | None) -> None:
+        found, skipped = finder.find(start, drafter_id)
+        if found is not None:
+            row.people = [found]
+        elif skipped:
+            row.note = "기안자가 부서장이고 위에 부서장이 없어 생략합니다."
+        else:
+            where = finder.names.get(start, "")
+            row.error = f"{where}의 부서장이 정해지지 않았습니다. 관리자에게 지정을 요청해 주세요."
+
+    rows = []
+    for item in line:
+        step = steps.get(item.get("key"))
+        if step is None:
+            row = Resolved(item["kind"], "추가", "extra", people=list(item["people"]))
+            scope = None
+        else:
+            mode = "pick" if step["assign"] == "pick" else "fixed"
+            row = Resolved(step["kind"], step["label"], mode, step["key"])
+            row.optional = bool(step.get("optional"))
+            scope = None
+            if step["assign"] == "drafter_head":
+                if department_id is None:
+                    row.error = "소속이 없어 부서장을 찾을 수 없습니다."
+                else:
+                    head(row, department_id)
+            elif step["assign"] == "upper_head":
+                upper = finder.parents.get(department_id)
+                if department_id is None:
+                    row.error = "소속이 없어 부서장을 찾을 수 없습니다."
+                elif upper is None:
+                    row.note = "상위 소속이 없어 생략합니다."
+                else:
+                    head(row, upper)
+            elif step["assign"] == "dept_head":
+                head(row, step["department_id"])
+            elif step["assign"] == "user":
+                row.people = [one for one in step["people"] if one != drafter_id]
+                if not row.people:
+                    row.note = "기안자 본인이라 생략합니다."
+            else:
+                row.people = list(item["people"])
+                scope = {"department": team, "list": set(step["people"])}.get(step["scope"])
+        if row.mode != "fixed":
+            if not row.people and not row.optional:
+                row.error = f"'{row.label}' 단계의 사람을 골라 주세요."
+            elif drafter_id in row.people:
+                row.error = "기안자 본인은 결재선에 넣을 수 없습니다."
+            elif scope is not None and set(row.people) - scope:
+                row.error = f"'{row.label}' 단계에서 고를 수 없는 사람이 있습니다."
+        if not row.error and set(row.people) & wanted - active:
+            row.error = f"'{row.label}' 단계에 비활성인 사용자가 있습니다."
+        rows.append(row)
+    return rows
+
+
+async def planner_steps(session: AsyncSession, rows: Sequence[Resolved]) -> list[dict]:
+    """기안 화면의 결재선 편집기에 넘길 값."""
+    people = {
+        one["id"]: one
+        for one in await people_rows(session, list({one for row in rows for one in row.people}))
+    }
+    return [
+        {
+            "key": row.key,
+            "kind": row.kind,
+            "label": row.label,
+            "mode": row.mode,
+            "optional": row.optional,
+            "note": row.note,
+            # 고르지 않은 칸의 안내는 편집기가 따로 보여 준다.
+            "error": row.error if row.mode == "fixed" else "",
+            "people": [people[one] for one in row.people if one in people],
+        }
+        for row in rows
+    ]
+
+
+# 값 보여 주기 ----------------------------------------------------------------------------------
+
+
+@dataclass
+class ValueView:
+    label: str
+    kind: str
+    text: str = ""
+    html: str = ""
+    files: list[Attachment] = field(default_factory=list)
+    columns: list[dict] = field(default_factory=list)
+    rows: list[list[str]] = field(default_factory=list)
+    totals: list[str] = field(default_factory=list)
+
+
+async def value_views(
+    session: AsyncSession, post_id: int, fields: Sequence[Mapping], values: Mapping
+) -> list[ValueView]:
+    """적은 항목만 양식의 순서대로 돌려준다."""
+    users, departments = set(), set()
+    for spec in fields:
+        value = values.get(spec["key"])
+        if value and spec["kind"] == "person":
+            users |= set(value)
+        elif value and spec["kind"] == "department":
+            departments.add(value)
+    names = dict(
+        (await session.execute(select(User.id, User.name).where(User.id.in_(users)))).all()
+    )
+    places = dict(
+        (
+            await session.execute(
+                select(Department.id, Department.name).where(Department.id.in_(departments))
+            )
+        ).all()
+    )
+    files = {row.id: row for row in await attachments(session, post_id)}
+    views = []
+    for spec in fields:
+        value = values.get(spec["key"])
+        if value in (None, "", []):
+            continue
+        view = ValueView(spec["label"], spec["kind"])
+        if spec["kind"] == "person":
+            view.text = ", ".join(names.get(one, "") for one in value)
+        elif spec["kind"] == "department":
+            view.text = places.get(value, "")
+        elif spec["kind"] == "file":
+            view.files = [files[one] for one in value if one in files]
+        elif spec["kind"] == "markdown":
+            view.text, view.html = value, render_markdown(value)
+        elif spec["kind"] == "table":
+            view.columns = spec["columns"]
+            view.rows = [
+                [cell_text(column, row.get(column["key"])) for column in spec["columns"]]
+                for row in value
+            ]
+            found = totals(spec, value)
+            if found:
+                view.totals = [found.get(column["key"], "") for column in spec["columns"]]
+        else:
+            view.text = cell_text(spec, value)
+        views.append(view)
+    return views
+
+
+def body_text(views: Sequence[ValueView]) -> str:
+    """검색에 쓰려고 글의 본문에 담는 사본."""
+    lines = []
+    for view in views:
+        if view.kind == "file":
+            text = ", ".join(file.file_name for file in view.files)
+        elif view.kind == "table":
+            text = "\n".join(" / ".join(cell for cell in row if cell) for row in view.rows)
+        else:
+            text = view.text
+        lines.append(f"{view.label}: {text}")
+    return "\n".join(lines)
+
+
+async def attachments(session: AsyncSession, post_id: int) -> list[Attachment]:
+    return list(
+        await session.scalars(
+            select(Attachment)
+            .where(Attachment.post_id == post_id, Attachment.deleted_at.is_(None))
+            .order_by(Attachment.id)
+        )
+    )
+
+
+def field_files(fields: Sequence[Mapping], values: Mapping) -> set[int]:
+    """파일 항목에 낸 첨부 번호. 나머지 첨부는 문서의 일반 첨부다."""
+    return {
+        one for spec in fields if spec["kind"] == "file" for one in values.get(spec["key"]) or []
+    }
+
+
+# 진행 ------------------------------------------------------------------------------------------
+
+
+def retain_until(closed_at: datetime, years: int) -> datetime:
+    day = 28 if (closed_at.month, closed_at.day) == (2, 29) else closed_at.day
+    return closed_at.replace(year=closed_at.year + years, day=day)
+
+
+async def next_number(session: AsyncSession, code: str, now: datetime) -> str:
+    year = now.astimezone(LOCAL_TZ).year
+    statement = insert(EdocCounter).values(code=code, year=year, last_no=1)
+    number = await session.scalar(
+        statement.on_conflict_do_update(
+            index_elements=[EdocCounter.code, EdocCounter.year],
+            set_={"last_no": EdocCounter.last_no + 1},
+        ).returning(EdocCounter.last_no)
+    )
+    return f"{code}-{year}-{number:04d}"
+
+
+async def current_version(session: AsyncSession, edoc: Edoc) -> EdocFormVersion:
+    """임시저장이 쓰는 판이 지금 발행된 판인지 확인한다."""
+    version = await session.get(EdocFormVersion, edoc.version_id)
+    form = await session.get(EdocForm, version.form_id)
+    if not form.active:
+        raise EdocError("사용을 중지한 양식입니다. 다른 양식으로 기안해 주세요.")
+    latest = await published_version(session, form.id)
+    if latest.id != version.id:
+        raise EdocError("양식이 새로 발행되었습니다. 화면을 새로 고쳐 주세요.", stale=True)
+    return version
+
+
+async def _close(session: AsyncSession, edoc: Edoc, status: str, now: datetime) -> None:
+    version = await session.get(EdocFormVersion, edoc.version_id)
+    edoc.status = status
+    edoc.closed_at = now
+    edoc.retain_until = retain_until(now, version.definition["retention_years"])
+
+
+async def submit(session: AsyncSession, edoc: Edoc, post: Post, drafter: User) -> None:
+    """결재선을 사람으로 풀어 복사하고 첫 단계를 시작한다."""
+    if edoc.status != "draft":
+        raise EdocError("이미 상신한 문서입니다.", stale=True)
+    definition = (await current_version(session, edoc)).definition
+    allowed = [row.id for row in await allowed_departments(session, definition, drafter.id)]
+    if edoc.department_id not in allowed and (allowed or definition["departments"]):
+        raise EdocError("기안할 수 없는 부서입니다. 기안 부서를 다시 골라 주세요.")
+    rows = await resolve_line(
+        session, definition, edoc.plan.get("line", []), drafter.id, edoc.department_id
+    )
+    for row in rows:
+        if row.error:
+            raise EdocError(row.error)
+    line = arrange([LineStep(row.kind, row.people) for row in rows])
+    if not definition["self_complete"] and not any(step.kind == "approve" for step in line):
+        raise EdocError("결재할 사람이 없습니다. 결재선을 확인해 주세요.")
+
+    people = {one for step in line for one in step.people} | {drafter.id}
+    references = {*definition["references"], *edoc.plan.get("references", [])} - people
+    active = set(
+        await session.scalars(
+            select(User.id).where(User.id.in_(references), User.status == "active")
+        )
+    )
+    if set(edoc.plan.get("references", [])) & references - active:
+        raise EdocError("참조자에 비활성인 사용자가 있습니다.")
+    references = active
+    if len(references) > 2 * MAX_PEOPLE:
+        raise EdocError("참조자가 너무 많습니다.")
+
+    now = datetime.now(UTC)
+    session.add_all(
+        EdocStep(post_id=edoc.post_id, step_no=number, kind=step.kind, user_id=one)
+        for number, step in enumerate(line, start=1)
+        for one in step.people
+    )
+    session.add_all(EdocReference(post_id=edoc.post_id, user_id=one) for one in references)
+    edoc.number = await next_number(session, definition["code"], now)
+    edoc.visibility = definition["visibility"]
+    edoc.submitted_at = now
+    post.is_draft = False
+    if line:
+        edoc.status = "in_progress"
+        edoc.current_step = 1
+    else:
+        # 기안자 본인 완료. 결과를 따로 알릴 것이 없다.
+        await _close(session, edoc, "approved", now)
+        edoc.result_seen_at = now
+    await session.flush()
+    audit(session, edoc, drafter.id, "submit", approvers=[one for s in line for one in s.people])
+    if line:
+        await notify.enqueue(session, "edoc_turn", edoc.post_id, line[0].people, drafter.id)
+    await notify.enqueue(session, "edoc_reference", edoc.post_id, references, drafter.id)
+    await publish_counts(session, await edoc_participants(session, edoc.post_id))
+
+
+def my_turn(edoc: Edoc, steps: Iterable[EdocStep], user_id: int) -> EdocStep | None:
+    if edoc.status != "in_progress":
+        return None
+    return next(
+        (
+            step
+            for step in steps
+            if step.step_no == edoc.current_step
+            and step.user_id == user_id
+            and step.status == "waiting"
+        ),
+        None,
+    )
+
+
+def can_withdraw(edoc: Edoc, steps: Iterable[EdocStep], user_id: int) -> bool:
+    """아무도 승인·동의하지 않았을 때만 기안자가 회수한다."""
+    return (
+        edoc.status == "in_progress"
+        and edoc.drafter_id == user_id
+        and all(step.status == "waiting" for step in steps)
+    )
+
+
+async def act(
+    session: AsyncSession, edoc: Edoc, user_id: int, action: str, step_no: int, comment: str
+) -> None:
+    """승인·동의 또는 반려. edoc은 잠근 행이다."""
+    steps = await steps_of(session, edoc.post_id)
+    mine = my_turn(edoc, steps, user_id)
+    if mine is None or edoc.current_step != step_no:
+        raise EdocError(
+            "이미 처리되었거나 내 차례가 아닙니다. 화면을 새로 고쳐 주세요.", stale=True
+        )
+    comment = comment.strip()
+    if len(comment) > COMMENT_LENGTH:
+        raise EdocError(f"의견은 {COMMENT_LENGTH:,}자까지입니다.")
+    now = datetime.now(UTC)
+    mine.comment = comment or None
+    mine.acted_at = now
+    if action == "reject":
+        if not comment:
+            raise EdocError("반려 사유를 적어 주세요.")
+        mine.status = "rejected"
+        await _close(session, edoc, "rejected", now)
+        audit(session, edoc, user_id, "reject", step_no=step_no)
+        await notify.enqueue(session, "edoc_result", edoc.post_id, [edoc.drafter_id], user_id)
+    else:
+        mine.status = "approved"
+        audit(session, edoc, user_id, mine.kind, step_no=step_no)
+        waiting = [s for s in steps if s.step_no == step_no and s.status == "waiting"]
+        if not waiting:
+            later = [step for step in steps if step.step_no > step_no]
+            if later:
+                edoc.current_step = min(step.step_no for step in later)
+                people = [s.user_id for s in later if s.step_no == edoc.current_step]
+                await notify.enqueue(session, "edoc_turn", edoc.post_id, people, user_id)
+            else:
+                await _close(session, edoc, "approved", now)
+                await notify.enqueue(
+                    session, "edoc_result", edoc.post_id, [edoc.drafter_id], user_id
+                )
+    await session.flush()
+    await publish_counts(session, await edoc_participants(session, edoc.post_id))
+
+
+async def withdraw(session: AsyncSession, edoc: Edoc, user_id: int) -> None:
+    steps = await steps_of(session, edoc.post_id)
+    if not can_withdraw(edoc, steps, user_id):
+        raise EdocError("이미 승인이 시작되어 회수할 수 없습니다.", stale=True)
+    await _close(session, edoc, "withdrawn", datetime.now(UTC))
+    audit(session, edoc, user_id, "withdraw")
+    await session.flush()
+    await publish_counts(session, await edoc_participants(session, edoc.post_id))
+
+
+async def mark_seen(session: AsyncSession, edoc: Edoc, user_id: int) -> bool:
+    """문서를 열면 참조와 결과를 본 것으로 한다. 바뀌면 True."""
+    now = datetime.now(UTC)
+    changed = False
+    if edoc.status != "draft":
+        result = await session.execute(
+            update(EdocReference)
+            .where(
+                EdocReference.post_id == edoc.post_id,
+                EdocReference.user_id == user_id,
+                EdocReference.read_at.is_(None),
+            )
+            .values(read_at=now)
+        )
+        changed = result.rowcount > 0
+    if (
+        edoc.drafter_id == user_id
+        and edoc.status in ("approved", "rejected")
+        and edoc.result_seen_at is None
+    ):
+        edoc.result_seen_at = now
+        changed = True
+    return changed
+
+
+# 결재함 ----------------------------------------------------------------------------------------
+
+
+@dataclass
+class EdocRow:
+    post_id: int
+    title: str
+    number: str
+    form_name: str
+    status: str
+    status_label: str
+    drafter_name: str
+    department: str
+    at: datetime
+    # 지금 차례인 사람
+    waiting: list[str] = field(default_factory=list)
+
+
+def _turn(user_id: int):
+    return exists().where(
+        EdocStep.post_id == Edoc.post_id,
+        EdocStep.step_no == Edoc.current_step,
+        EdocStep.user_id == user_id,
+        EdocStep.status == "waiting",
+    )
+
+
+def _box(box: str, user_id: int) -> list:
+    if box == "turn":
+        return [Edoc.status == "in_progress", _turn(user_id)]
+    if box == "mine":
+        return [Edoc.status != "draft", Edoc.drafter_id == user_id]
+    if box == "done":
+        return [
+            exists().where(
+                EdocStep.post_id == Edoc.post_id,
+                EdocStep.user_id == user_id,
+                EdocStep.status != "waiting",
+            )
+        ]
+    if box in ("reference", "unread_reference"):
+        conditions = [EdocReference.post_id == Edoc.post_id, EdocReference.user_id == user_id]
+        if box == "unread_reference":
+            conditions.append(EdocReference.read_at.is_(None))
+        return [Edoc.status != "draft", exists().where(*conditions)]
+    if box == "result":
+        return [
+            Edoc.status.in_(("approved", "rejected")),
+            Edoc.drafter_id == user_id,
+            Edoc.result_seen_at.is_(None),
+        ]
+    return [Edoc.status == "draft", Edoc.drafter_id == user_id]
+
+
+async def box_rows(
+    session: AsyncSession, box: str, user_id: int, *, q: str = "", page: int = 1
+) -> tuple[list[EdocRow], bool]:
+    at = func.coalesce(Edoc.submitted_at, Post.edited_at, Post.created_at)
+    query = (
+        select(Edoc, Post.title, EdocForm.name, User.name, Department.name, at)
+        .join(Post, Post.id == Edoc.post_id)
+        .join(EdocFormVersion, EdocFormVersion.id == Edoc.version_id)
+        .join(EdocForm, EdocForm.id == EdocFormVersion.form_id)
+        .join(User, User.id == Edoc.drafter_id)
+        .outerjoin(Department, Department.id == Edoc.department_id)
+        .where(Post.deleted_at.is_(None), *_box(box, user_id))
+    )
+    if q.strip():
+        query = query.where(
+            or_(
+                Post.title.icontains(q.strip(), autoescape=True),
+                Post.body_md.icontains(q.strip(), autoescape=True),
+                Edoc.number.icontains(q.strip(), autoescape=True),
+            )
+        )
+    # 결재할 문서는 오래 기다린 것부터, 나머지는 새 것부터 보여 준다.
+    order = at.asc() if box == "turn" else at.desc()
+    rows = (
+        await session.execute(
+            query.order_by(order, Edoc.post_id)
+            .offset((max(page, 1) - 1) * PAGE_SIZE)
+            .limit(PAGE_SIZE + 1)
+        )
+    ).all()
+    shown = rows[:PAGE_SIZE]
+    waiting: dict[int, list[str]] = {}
+    for post_id, name in await session.execute(
+        select(EdocStep.post_id, User.name)
+        .join(Edoc, Edoc.post_id == EdocStep.post_id)
+        .join(User, User.id == EdocStep.user_id)
+        .where(
+            EdocStep.post_id.in_([row[0].post_id for row in shown]),
+            Edoc.status == "in_progress",
+            EdocStep.step_no == Edoc.current_step,
+            EdocStep.status == "waiting",
+        )
+        .order_by(EdocStep.id)
+    ):
+        waiting.setdefault(post_id, []).append(name)
+    return [
+        EdocRow(
+            post_id=edoc.post_id,
+            title=title or "",
+            number=edoc.number or "",
+            form_name=form_name,
+            status=edoc.status,
+            status_label=EDOC_STATUSES[edoc.status],
+            drafter_name=drafter,
+            department=department or "",
+            at=when,
+            waiting=waiting.get(edoc.post_id, []),
+        )
+        for edoc, title, form_name, drafter, department, when in shown
+    ], len(rows) > PAGE_SIZE
+
+
+async def waiting_count(session: AsyncSession, user_id: int) -> int:
+    """메뉴 배지와 내 할 일에 더할 개수. 결재할 문서, 안 본 결과, 안 본 참조 문서다."""
+    total = 0
+    for box in ("turn", "result", "unread_reference"):
+        total += (
+            await session.scalar(
+                select(func.count())
+                .select_from(Edoc)
+                .join(Post, Post.id == Edoc.post_id)
+                .where(Post.deleted_at.is_(None), *_box(box, user_id))
+            )
+        ) or 0
+    return total
+
+
+# 멈춘 결재(결재 관리자) ------------------------------------------------------------------------
+
+
+@dataclass
+class Stalled:
+    step_id: int
+    post_id: int
+    number: str
+    title: str
+    drafter_name: str
+    kind: str
+    step_no: int
+    blocked_name: str
+
+
+async def stalled(session: AsyncSession) -> list[Stalled]:
+    """결재자가 비활성이라 끝날 수 없는 문서. 제목과 막힌 단계만 담는다."""
+    blocked = select(User.id, User.name).where(User.status != "active").subquery()
+    rows = await session.execute(
+        select(EdocStep, Edoc.number, Post.title, User.name, blocked.c.name)
+        .join(Edoc, Edoc.post_id == EdocStep.post_id)
+        .join(Post, Post.id == Edoc.post_id)
+        .join(User, User.id == Edoc.drafter_id)
+        .join(blocked, blocked.c.id == EdocStep.user_id)
+        .where(Edoc.status == "in_progress", EdocStep.status == "waiting")
+        .order_by(Edoc.submitted_at, EdocStep.step_no)
+    )
+    return [
+        Stalled(
+            step.id, step.post_id, number or "", title or "", drafter, step.kind, step.step_no, name
+        )
+        for step, number, title, drafter, name in rows
+    ]
+
+
+async def replace_person(
+    session: AsyncSession, step_id: int, new_id: int, actor_id: int, reason: str
+) -> Edoc:
+    """비활성이 된 결재자를 다른 사람으로 바꾼다."""
+    step = await session.get(EdocStep, step_id)
+    if step is None:
+        raise EdocError("단계를 찾을 수 없습니다.")
+    edoc = await lock_edoc(session, step.post_id)
+    steps = await steps_of(session, edoc.post_id)
+    old = await session.get(User, step.user_id)
+    if edoc.status != "in_progress" or step.status != "waiting" or old.is_active:
+        raise EdocError("바꿀 수 있는 단계가 아닙니다.", stale=True)
+    if not reason.strip():
+        raise EdocError("사유를 적어 주세요.")
+    new = await session.get(User, new_id)
+    if new is None or not new.is_active:
+        raise EdocError("활성 사용자를 골라 주세요.")
+    if new.id == actor_id:
+        # 관리자는 참여자가 아니면 문서를 보지 못한다. 스스로 참여자가 되는 길을 막는다.
+        raise EdocError("자신으로는 바꿀 수 없습니다.")
+    if new.id == edoc.drafter_id or new.id in {one.user_id for one in steps}:
+        raise EdocError("기안자나 이미 결재선에 있는 사람으로는 바꿀 수 없습니다.")
+    step.user_id = new.id
+    await session.flush()
+    audit(
+        session,
+        edoc,
+        actor_id,
+        "replace",
+        old_user_id=old.id,
+        user_id=new.id,
+        step_no=step.step_no,
+        reason=reason.strip(),
+    )
+    if step.step_no == edoc.current_step:
+        await notify.enqueue(session, "edoc_turn", edoc.post_id, [new.id], actor_id)
+    await publish_counts(session, await edoc_participants(session, edoc.post_id))
+    return edoc

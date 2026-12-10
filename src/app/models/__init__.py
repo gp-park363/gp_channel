@@ -19,6 +19,17 @@ from app.models.content import (
     Reaction,
     ThreadRead,
 )
+from app.models.edoc import (
+    EDOC_STATUSES,
+    EDOC_STEP_KINDS,
+    Edoc,
+    EdocCounter,
+    EdocForm,
+    EdocFormVersion,
+    EdocManager,
+    EdocReference,
+    EdocStep,
+)
 from app.models.flow import (
     FlowApproval,
     FlowApprovalTarget,
@@ -31,7 +42,7 @@ from app.models.flow import (
     FlowTask,
 )
 from app.models.mail import MAIL_ROLES, Mail, MailBox, MailReplyTarget
-from app.models.org import Department, User, UserDepartment
+from app.models.org import Department, DepartmentReceiver, User, UserDepartment
 from app.models.poll import Poll, PollOption, PollVote, PollVoteHistory
 from app.models.push import PushOutbox, PushPreference, PushSubscription
 from app.models.space import (
@@ -80,6 +91,16 @@ __all__ = [
     "AppState",
     "ChannelRead",
     "Department",
+    "DepartmentReceiver",
+    "EDOC_STATUSES",
+    "EDOC_STEP_KINDS",
+    "Edoc",
+    "EdocCounter",
+    "EdocForm",
+    "EdocFormVersion",
+    "EdocManager",
+    "EdocReference",
+    "EdocStep",
     "FlowApproval",
     "FlowApprovalTarget",
     "FlowAssignee",

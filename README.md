@@ -111,7 +111,7 @@ deploy/restore.sh backups/20261117-0954  # 현재 데이터를 지우고 복원 
 
 ## 채널 유형 사용 중지
 
-`BARO_DISABLED_CHANNEL_TYPES`에 적은 유형(`work` 업무, `flow` 워크플로우)은 새로 만들 수 없고 있던 채널도 열리지 않는다. 데이터는 남는다. 줄이 없으면 업무 채널을 중지한다. 모두 켜려면 빈 값으로 두고(`BARO_DISABLED_CHANNEL_TYPES=`) 서버를 다시 시작한다.
+`BARO_DISABLED_CHANNEL_TYPES`에 적은 유형(`work` 업무, `flow` 워크플로우, `approval` 결재 채널)은 새로 만들 수 없고 있던 채널도 열리지 않는다. 데이터는 남는다. 줄이 없으면 업무 채널을 중지한다. 모두 켜려면 빈 값으로 두고(`BARO_DISABLED_CHANNEL_TYPES=`) 서버를 다시 시작한다.
 
 ## 샘플 할 일 시스템
 

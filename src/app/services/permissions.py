@@ -4,6 +4,7 @@
 워크플로우 채널에 등록된 담당자도 승인자 자리에서 판정하되 쓰기는 주지 않는다.
 메일 채널은 이 순서를 쓰지 않는다. 채널 권한은 아무에게도 없고, 메일마다 참여자만 읽는다.
 건의 채널도 같다. 건의마다 참여자와 건의 관리자만 읽는다(suggest_channel.md).
+결재(edoc) 문서는 참여자만 읽는다. 결재 관리자와 시스템 관리자도 참여자가 아니면 못 읽는다.
 시스템 관리자는 이 판정 위에 모든 채널의 글과 답글 읽기를 더 받는다. 보기만 하는 읽기라서
 쓰기, 답글, 투표, 반응은 늘지 않는다(observer). 원래 받은 권한으로는 평소대로 한다.
 개인·소속 권한에서 읽기나 답글 읽기를 거부해도 관리자의 읽기가 앞선다.
@@ -28,6 +29,10 @@ from app.models import (
     ApprovalStep,
     Channel,
     Department,
+    Edoc,
+    EdocManager,
+    EdocReference,
+    EdocStep,
     FlowAssignee,
     FlowItem,
     FlowPick,
@@ -88,6 +93,10 @@ def is_mail(channel: Channel) -> bool:
 
 def is_suggest(channel: Channel) -> bool:
     return channel.type == "suggest"
+
+
+def is_edoc(channel: Channel) -> bool:
+    return channel.type == "edoc"
 
 
 def is_system_channel(channel: Channel) -> bool:
@@ -230,6 +239,8 @@ async def document_users(session: AsyncSession, channel: Channel, root_post_id: 
         return await mail_participants(session, root_post_id)
     if is_suggest(channel):
         return await suggest_viewers(session, root_post_id)
+    if is_edoc(channel):
+        return await edoc_participants(session, root_post_id)
     rows = await session.execute(
         _document_posts_query(lambda people: people.c.post_id == root_post_id)
     )
@@ -359,6 +370,23 @@ async def suggest_viewers(session: AsyncSession, root_post_id: int) -> set[int]:
     return set(members) | await suggest_managers(session)
 
 
+async def edoc_participants(session: AsyncSession, post_id: int) -> set[int]:
+    """결재 문서의 참여자: 기안자와, 상신한 뒤의 결재자·합의자·참조자."""
+    edoc = await session.get(Edoc, post_id)
+    if edoc is None:
+        return set()
+    people = {edoc.drafter_id}
+    if edoc.status != "draft":
+        people |= set(
+            await session.scalars(
+                select(EdocStep.user_id)
+                .where(EdocStep.post_id == post_id)
+                .union(select(EdocReference.user_id).where(EdocReference.post_id == post_id))
+            )
+        )
+    return people
+
+
 MAIL_PARTICIPANT = ChannelAccess(read=True, write=False, reply_read=True, reply_write=True)
 
 
@@ -379,6 +407,7 @@ class Authorizer:
         self._mail_roles: dict[int, str | None] = {}
         self._suggest_manager: bool | None = None
         self._suggest_roles: dict[int, str | None] = {}
+        self._edoc_manager: bool | None = None
 
     async def _load(self) -> None:
         if self._loaded:
@@ -488,6 +517,8 @@ class Authorizer:
             return await self._mail_access(post, parent)
         if is_suggest(channel):
             return await self._suggest_access(channel, parent or post)
+        if is_edoc(channel):
+            return await self.edoc_access((parent or post).id)
         access = await self.access(channel)
         root = parent.id if parent else post.id
         if root in self._document_posts and not is_closed(channel):
@@ -545,6 +576,33 @@ class Authorizer:
             select(Suggestion.status).where(Suggestion.post_id == root.id)
         )
         return ChannelAccess(read=True, write=False, reply_read=True, reply_write=status != "done")
+
+    async def is_edoc_manager(self) -> bool:
+        """결재 관리자. 양식을 관리할 뿐 문서를 볼 권한은 생기지 않는다."""
+        if self._edoc_manager is None:
+            self._edoc_manager = self.is_system_admin or (
+                self.user.status == "active"
+                and await self.session.get(EdocManager, self.user.id) is not None
+            )
+        return self._edoc_manager
+
+    async def edoc_access(self, root_post_id: int) -> ChannelAccess:
+        """참여자만 본다. 양식이 열람 범위를 넓혔으면 승인된 뒤 그 범위의 사람도 읽는다."""
+        edoc = await self.session.get(Edoc, root_post_id)
+        if edoc is None or self.user.status != "active":
+            return NO_ACCESS
+        if self.user.id in await edoc_participants(self.session, root_post_id):
+            return ChannelAccess(
+                read=True, reply_read=True, reply_write=edoc.status == "in_progress"
+            )
+        if edoc.status != "approved" or edoc.visibility == "participants":
+            return NO_ACCESS
+        if edoc.visibility == "department":
+            member = await self.session.get(UserDepartment, (self.user.id, edoc.department_id or 0))
+            if member is None:
+                return NO_ACCESS
+        # observer로 두어 반응 같은 참여는 막고 읽기만 준다.
+        return ChannelAccess(read=True, reply_read=True, observer=True)
 
     async def managed_group_ids(self) -> set[int]:
         await self._load()

@@ -1,0 +1,43 @@
+{% extends "page.html" %}
+{% from "partials/flow_fields.html" import people_picker %}
+{% block title %}결재 양식 · 바로채널{% endblock %}
+{% block content %}
+<h1>결재 양식</h1>
+<section class="section stack">
+  <ul class="list">
+    {% for row in rows %}
+    <li class="row">
+      <a class="list-link" href="/admin/edoc-forms/{{ row.form.id }}">{{ row.form.name }}</a>
+      <span class="muted">{{ row.form.code }}</span>
+      {% if not row.form.active %}<span class="tag danger">중지</span>{% elif row.version %}<span class="tag blue">{{ row.version }}판 사용 중</span>{% else %}<span class="tag">발행 전</span>{% endif %}
+      {% if row.version and row.has_draft %}<span class="tag">초안 있음</span>{% endif %}
+      <span class="spacer"></span>
+      <span class="muted">문서 {{ row.documents }}건</span>
+    </li>
+    {% else %}<li class="muted">양식이 없습니다. 샘플을 불러오거나 새로 만들어 주세요.</li>{% endfor %}
+  </ul>
+  <div class="row"><button hx-post="/admin/edoc-forms/samples">샘플 불러오기</button><span class="muted">일반 품의서와 지출결의서를 초안으로 넣습니다.</span></div>
+</section>
+<section class="section stack">
+  <h2>새 양식</h2>
+  <form class="stack" hx-post="/admin/edoc-forms">
+    <label>이름 <input name="name" required maxlength="100" placeholder="예: 구매요청서"></label>
+    <label>문서번호 머리글 <input name="code" required maxlength="10" placeholder="예: PR (번호가 PR-2026-0001로 붙습니다)"></label>
+    <div class="row"><button class="primary">만들기</button></div>
+  </form>
+</section>
+<section class="section stack" id="stalled">
+  <h2>결재자가 비활성인 문서 <span class="muted">{{ stalled|length }}건</span></h2>
+  <p class="muted">비활성이 된 결재자를 다른 사람으로 바꿉니다. 문서 내용은 보이지 않습니다.</p>
+  {% for row in stalled %}
+  <details class="flow-open">
+    <summary><strong>{{ row.number }} {{ row.title }}</strong> <span class="muted">{{ row.step_no }}단계 {{ step_kinds[row.kind] }} · {{ row.blocked_name }}(비활성) · 기안 {{ row.drafter_name }}</span></summary>
+    <form class="stack" hx-post="/admin/edoc-steps/{{ row.step_id }}/replace" hx-confirm="{{ row.blocked_name }}님 대신 고른 사람으로 바꿀까요?">
+      {{ people_picker("new_id", "/admin/edoc-forms/people", [], 1, "새 결재자 찾기") }}
+      <input name="reason" required maxlength="1000" placeholder="사유" aria-label="결재자를 바꾸는 사유">
+      <div class="row"><button>결재자 바꾸기</button></div>
+    </form>
+  </details>
+  {% else %}<p class="muted">멈춘 문서가 없습니다.</p>{% endfor %}
+</section>
+{% endblock %}

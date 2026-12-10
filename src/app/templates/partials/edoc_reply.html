@@ -1,0 +1,20 @@
+{# 결재 쓰레드의 답글 한 개. #}
+<article id="post-{{ r.post.id }}" class="card">
+  <header>
+    <strong>{{ r.author_name }}</strong>
+    <time>{{ r.post.created_at|time }}</time>
+    {% if r.post.edited_at %}<span class="muted">수정됨</span>{% endif %}
+  </header>
+  <div class="body">{{ r.body_html|safe }}</div>
+  {% with v = r %}{% include "partials/attachment_list.html" %}{% endwith %}
+  {% if can_reply and r.post.author_id == me %}
+  <details class="suggest-reply-edit">
+    <summary class="link">고치기</summary>
+    <form class="stack" hx-post="/edoc/replies/{{ r.post.id }}/edit" hx-target="#post-{{ r.post.id }}" hx-swap="outerHTML">
+      <textarea name="body" rows="3" maxlength="50000" aria-label="답글 고치기">{{ r.post.body_md }}</textarea>
+      <div class="row"><button class="primary">저장</button>
+        <button type="button" class="link danger" hx-post="/edoc/replies/{{ r.post.id }}/delete" hx-target="#post-{{ r.post.id }}" hx-swap="outerHTML" hx-confirm="이 답글을 지울까요?">지우기</button></div>
+    </form>
+  </details>
+  {% endif %}
+</article>

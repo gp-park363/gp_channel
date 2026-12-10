@@ -1,0 +1,29 @@
+{# 결재 문서의 대화. 다른 채널과 같은 오른쪽 쓰레드 창에 연다(partials/thread_pane.html). #}
+<header class="thread-head" data-edoc-thread="{{ post.id }}">
+  <h2>대화</h2>
+  <button class="link js-close-thread">닫기</button>
+</header>
+<div class="thread-root">
+  <strong>{{ author_name }}</strong>
+  <p class="work-text"><span class="tag edoc-{{ edoc.status }}">{{ statuses[edoc.status] }}</span> {{ post.title }}</p>
+</div>
+<div class="scroll">
+  <div id="thread-list">
+    {% for r in replies %}{% include "partials/edoc_reply.html" %}{% else %}<p class="muted js-thread-empty">아직 대화가 없습니다.</p>{% endfor %}
+  </div>
+</div>
+{% if can_reply %}
+<form class="composer js-reset" hx-post="/edoc/{{ post.id }}/replies" hx-encoding="multipart/form-data"
+      hx-target="#thread-list" hx-swap="beforeend">
+  {% include "partials/md_toolbar.html" %}
+  <textarea name="body" rows="2" maxlength="50000" placeholder="메시지를 입력해 주세요 (Shift+Enter로 보내기)" aria-label="내용 (마크다운 지원)"></textarea>
+  <div class="composer-preview" aria-label="미리보기" data-preview-pane hidden></div>
+  <div class="composer-actions">
+    {% include "partials/file_picker.html" %}
+    <button type="button" class="preview-toggle" aria-pressed="false" data-preview-toggle>미리보기</button>
+    <button class="primary">보내기</button>
+  </div>
+</form>
+{% else %}
+<p class="muted thread-closed">{{ "진행 중인 문서에만 글을 쓸 수 있습니다." }}</p>
+{% endif %}

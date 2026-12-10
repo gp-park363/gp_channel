@@ -136,7 +136,7 @@
 <section class="section stack" id="task-approvals">
   <h2>결재</h2>
   {% for row in approvals %}
-  <p class="row"><a href="/approvals/{{ row.post_id }}"># {{ row.channel_name }}</a> <span class="tag{% if row.live %} blue{% endif %}">{{ row.status_label }}</span></p>
+  <p class="row">{% if row.open %}<a href="/approvals/{{ row.post_id }}"># {{ row.channel_name }}</a>{% else %}<span># {{ row.channel_name }}</span>{% endif %} <span class="tag{% if row.live %} blue{% endif %}">{{ row.status_label }}</span></p>
   {% endfor %}
   {% if changed_since_raise %}<p class="flow-warning">결재를 올린 뒤 바뀐 내용이 있습니다. 결재 본문은 올린 시점의 사본입니다.</p>{% endif %}
   {% if can_raise %}

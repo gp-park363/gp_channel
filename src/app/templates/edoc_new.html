@@ -1,0 +1,14 @@
+{% extends "page.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}양식 고르기 · 결재 · 바로채널{% endblock %}
+{% block content %}
+{% include "partials/edoc_head.html" %}
+<section class="section menu">
+  <header class="menu-head"><h2>어떤 문서를 기안할까요?</h2></header>
+  {% for form, version in choices %}
+  <a class="menu-row" href="/edoc/new/{{ form.id }}"><span class="menu-icon">{{ icon("doc") }}</span><span class="menu-text"><strong>{{ form.name }}</strong>{% if version.definition.description %}<small>{{ version.definition.description }}</small>{% endif %}</span>{{ icon("chevron") }}</a>
+  {% else %}
+  <p class="muted">기안할 수 있는 양식이 없습니다. {% if is_manager %}<a href="/admin/edoc-forms">양식 관리</a>에서 만들어 주세요.{% else %}결재 관리자에게 문의해 주세요.{% endif %}</p>
+  {% endfor %}
+</section>
+{% endblock %}

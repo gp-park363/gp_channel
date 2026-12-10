@@ -547,12 +547,18 @@ class ApprovalRow:
     submitted_at: datetime | None
 
 
+def _open_channel():
+    """사용을 중지한 유형의 채널은 열 수 없으므로 할 일과 개수에서 뺀다."""
+    return Channel.type.not_in(get_settings().disabled_channel_types)
+
+
 def _row_query():
     return (
         select(Approval, Channel.name, User.name)
         .join(Post, Post.id == Approval.post_id)
         .join(Channel, Channel.id == Post.channel_id)
         .join(User, User.id == Approval.drafter_id)
+        .where(_open_channel())
     )
 
 
@@ -654,7 +660,10 @@ async def unread_notices(session: AsyncSession, user_id: int) -> list[ResultNoti
     rows = await session.execute(
         select(Notification, Approval)
         .join(Approval, Approval.post_id == Notification.ref_id)
+        .join(Post, Post.id == Approval.post_id)
+        .join(Channel, Channel.id == Post.channel_id)
         .where(
+            _open_channel(),
             Notification.user_id == user_id,
             Notification.type == "approval_result",
             Notification.read_at.is_(None),
@@ -693,6 +702,7 @@ async def stalled_documents(session: AsyncSession, *conditions) -> list[StalledD
             Approval.status == "in_progress",
             ApprovalStep.status == "waiting",
             approver.status != "active",
+            _open_channel(),
             *conditions,
         )
         .order_by(Approval.submitted_at, ApprovalStep.step_no)

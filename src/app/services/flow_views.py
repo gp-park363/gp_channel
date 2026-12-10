@@ -116,6 +116,8 @@ class LinkedApproval:
     post_id: int
     channel_name: str
     status_label: str
+    # 사용을 중지한 결재 채널이면 열 수 없으므로 링크를 걸지 않는다.
+    open: bool = True
 
 
 @dataclass
@@ -329,7 +331,14 @@ async def linked_approvals(
     found: dict[int, list[LinkedApproval]] = defaultdict(list)
     for item_id, post_id, channel_name, state in rows:
         label = "결재 준비 중" if state == "draft" else STATUS_LABELS[state]
-        found[item_id].append(LinkedApproval(post_id, channel_name, label))
+        found[item_id].append(
+            LinkedApproval(
+                post_id,
+                channel_name,
+                label,
+                "approval" not in get_settings().disabled_channel_types,
+            )
+        )
     return found
 
 

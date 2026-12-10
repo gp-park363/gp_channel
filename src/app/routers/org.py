@@ -21,6 +21,7 @@ from app.core.deps import AdminUser, require_admin
 from app.core.security import hash_password
 from app.core.templating import fragment, templates
 from app.models import Department, User, UserDepartment
+from app.services import org as roles
 from app.services.admin import is_system_admin
 from app.services.audit import record_audit
 from app.services.bulk_import import ORG_SPECS, download, export_org, import_org, run_import
@@ -71,6 +72,8 @@ async def org_page(request: Request, session: SessionDep, user: AdminUser) -> HT
             "users": users,
             "memberships": memberships,
             "primary": primary,
+            "receivers": await roles.receivers(session),
+            "department_names": {item.id: item.name for item in departments},
         },
     )
 
@@ -131,6 +134,28 @@ async def update_department(
         before=before,
         after={"name": department.name, "parent_id": parent_id},
     )
+    await session.commit()
+    return Response(headers=REFRESH)
+
+
+@router.post("/departments/{department_id}/roles")
+async def update_roles(
+    department_id: int,
+    session: SessionDep,
+    user: AdminUser,
+    head_id: Annotated[str, Form(pattern=r"^\d{0,9}$")] = "",
+    receiver_ids: Annotated[list[int] | None, Form()] = None,
+) -> Response:
+    """부서장(한 명)과 기본 접수자(여러 명)."""
+    department = await session.get(Department, department_id, with_for_update=True)
+    if department is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "소속을 찾을 수 없습니다.")
+    try:
+        await roles.set_roles(
+            session, department, int(head_id) if head_id else None, receiver_ids or [], user.id
+        )
+    except roles.RoleError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     await session.commit()
     return Response(headers=REFRESH)
 
@@ -219,6 +244,7 @@ async def update_user(
             "departments": sorted(selected),
         },
     )
+    await roles.release_roles(session, user, admin.id)
     await session.commit()
     return Response(headers=REFRESH)
 

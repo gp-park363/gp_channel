@@ -12,6 +12,18 @@ class Department(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("department.id"), index=True)
     name: Mapped[str] = mapped_column(String(100))
+    # 부서장. 그 소속의 팀원 중 한 명이다. user_department는 사용자를 저장할 때마다 다시 만들므로
+    # 거기에 두면 사라진다.
+    head_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+
+
+class DepartmentReceiver(Base):
+    """다른 부서에서 온 결재 문서를 받는 기본 접수자."""
+
+    __tablename__ = "department_receiver"
+
+    department_id: Mapped[int] = mapped_column(ForeignKey("department.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True, index=True)
 
 
 class User(Base):

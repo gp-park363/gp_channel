@@ -625,6 +625,8 @@
     });
     // 안 읽은 건의 수와 건의 변화 표시(suggest_channel.md). 바뀌면 열린 건의 화면만 새로 그린다.
     source.addEventListener("suggest", (event) => showCount(document.querySelectorAll(".js-suggest-count"), Number(event.data)));
+    // 결재할 문서, 안 본 결과와 참조 문서 수(edoc_channel.md)
+    source.addEventListener("edoc", (event) => showCount(document.querySelectorAll(".js-edoc-count"), Number(event.data)));
     let suggestActivity = null;
     source.addEventListener("suggest-activity", (event) => {
       const changed = suggestActivity !== null && suggestActivity !== event.data;

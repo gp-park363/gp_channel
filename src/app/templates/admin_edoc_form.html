@@ -1,0 +1,41 @@
+{% extends "page.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}{{ form.name }} 양식 · 바로채널{% endblock %}
+{% block content %}
+<a class="back" href="/admin/edoc-forms">{{ icon("back") }}결재 양식</a>
+<h1>{{ form.name }} {% if not form.active %}<span class="tag danger">중지</span>{% elif published %}<span class="tag blue">{{ published.version }}판 사용 중</span>{% else %}<span class="tag">발행 전</span>{% endif %}{% if draft and published %} <span class="tag">고치는 중인 초안 있음</span>{% endif %}</h1>
+<form class="stack" id="edoc-editor" data-people="/admin/edoc-forms/people">
+  <script type="application/json" id="edoc-data">{{ editor|tojson }}</script>
+  <input type="hidden" name="data">
+  <section class="section stack">
+    <h2>기본 정보</h2>
+    <div class="stack" data-part="basic"></div>
+  </section>
+  <section class="section stack">
+    <h2>입력 항목</h2>
+    <p class="muted">제목과 첨부는 모든 양식에 있습니다. 주민등록번호 같은 민감한 정보는 항목으로 받지 마세요.</p>
+    <ul class="flow-items" data-part="fields"></ul>
+    <div><button type="button" class="link" data-add="field">+ 항목 추가</button></div>
+  </section>
+  <section class="section stack">
+    <h2>결재선</h2>
+    <p class="muted">"기안자가 선택"이 아닌 단계는 기안자가 빼거나 바꾸지 못합니다. 기안자가 부서장이면 상위 소속의 부서장이 맡습니다.</p>
+    <ol class="flow-editor-steps" data-part="steps"></ol>
+    <div class="row"><button type="button" data-add="approve">+ 결재 단계</button><button type="button" data-add="agree">+ 합의 단계</button></div>
+    <div class="stack" data-part="line-options"></div>
+  </section>
+  <section class="section stack">
+    <h2>승인 후 전달</h2>
+    <p class="muted">전달 없음(부서 내부 결재). 다른 부서로 전달하는 설정은 다음 단계에서 열립니다.</p>
+  </section>
+  <div class="row">
+    <button type="button" hx-post="/admin/edoc-forms/{{ form.id }}/draft" hx-include="#edoc-editor" hx-swap="none">초안 저장</button>
+    <a class="button" href="/admin/edoc-forms/{{ form.id }}/preview">저장한 내용 미리보기</a>
+    <button type="button" class="primary" hx-post="/admin/edoc-forms/{{ form.id }}/publish" hx-include="#edoc-editor" hx-swap="none" hx-confirm="발행할까요? 새로 상신하는 문서부터 적용됩니다.">발행</button>
+    <span class="spacer"></span>
+    {% if published %}<button type="button" hx-post="/admin/edoc-forms/{{ form.id }}/active" hx-params="active" hx-vals='{"active": "{{ 'false' if form.active else 'true' }}"}'{% if form.active %} hx-confirm="이 양식을 중지할까요? 있던 문서는 그대로 볼 수 있습니다."{% endif %}>{{ "중지" if form.active else "다시 사용" }}</button>
+    {% else %}<button type="button" class="danger" hx-post="/admin/edoc-forms/{{ form.id }}/delete" hx-params="none" hx-confirm="이 양식을 지울까요?">지우기</button>{% endif %}
+  </div>
+</form>
+<script src="{{ asset('edoc-form-editor.js') }}" defer></script>
+{% endblock %}

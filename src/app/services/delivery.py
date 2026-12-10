@@ -16,6 +16,8 @@ from app.services.approvals import (
     unread_notices,
 )
 from app.services.dispatch import receiving_for
+from app.services.edoc import stalled as edoc_stalled
+from app.services.edoc import waiting_count as edoc_waiting_count
 from app.services.events import event_row
 from app.services.flow_views import flow_todo_count, rows_for, stalled_flows
 from app.services.mail import activity_marker as mail_activity_marker
@@ -74,6 +76,9 @@ async def todo_count(user_id: int) -> int | None:
         waiting += len(await stalled_flows(session, await authz.managed_group_ids()))
         waiting += await flow_todo_count(session, user_id)
         waiting += (await inbox(session, authz)).count
+        waiting += await edoc_waiting_count(session, user_id)
+        if await authz.is_edoc_manager():
+            waiting += len(await edoc_stalled(session))
         return len(acks) + waiting
 
 
@@ -93,6 +98,8 @@ class CountState:
     # 안 읽은 건의 수와 건의 변화 표시(suggest_channel.md)
     suggest: int = 0
     suggest_activity: str = ""
+    # 결재할 문서, 안 본 결과와 참조 문서 수(edoc_channel.md)
+    edoc: int = 0
 
 
 async def count_state(user_id: int, version: int | None = None) -> CountState | None:
@@ -111,6 +118,7 @@ async def count_state(user_id: int, version: int | None = None) -> CountState | 
         manager = await authz.is_suggest_manager()
         suggest = await suggest_unread_count(session, user_id, manager)
         suggest_activity = await suggest_activity_marker(session, user_id, manager)
+        edoc = await edoc_waiting_count(session, user_id)
     watched = frozenset(channel.id for item in navigation for channel in item.channels)
     return CountState(
         todo,
@@ -120,6 +128,7 @@ async def count_state(user_id: int, version: int | None = None) -> CountState | 
         mail_activity,
         suggest,
         suggest_activity,
+        edoc,
     )
 
 

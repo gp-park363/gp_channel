@@ -1,0 +1,682 @@
+"""전자결재 화면(edoc_channel.md 10절). 결재함, 기안, 문서와 쓰레드, 처리."""
+
+import json
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
+from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import select
+from starlette.datastructures import UploadFile
+
+from app.core.config import get_settings
+from app.core.db import SessionDep
+from app.core.deps import AuthzDep, current_user
+from app.core.templating import fragment, templates
+from app.models import (
+    EDOC_STATUSES,
+    EDOC_STEP_KINDS,
+    Channel,
+    Department,
+    Edoc,
+    EdocForm,
+    EdocFormVersion,
+    Post,
+    User,
+)
+from app.routers.flows import Submitted, read_form
+from app.routers.posts import Files, check_upload_size, require_content, store_attachments
+from app.routers.suggest import save_revision
+from app.services import edoc as engine
+from app.services import edoc_forms as forms
+from app.services import suggest as suggestions
+from app.services.approvals import people_rows, search_people
+from app.services.audit import record_audit
+from app.services.dispatch import copy_files
+from app.services.edoc_rules import MAX_PEOPLE, EdocError, clean_line, parse_values
+from app.services.flow_rules import carry_values, dropped_labels
+from app.services.flow_views import field_inputs
+from app.services.navigation import build_navigation
+from app.services.org import team_ids
+from app.services.realtime import publish_counts
+
+router = APIRouter(tags=["edoc"], include_in_schema=False, dependencies=[Depends(current_user)])
+
+MAX_BODY_LENGTH = 50_000
+Search = Annotated[str, Query(max_length=100)]
+
+
+def not_found() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "문서를 찾을 수 없습니다.")
+
+
+def bad(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_400_BAD_REQUEST, message)
+
+
+def failed(error: EdocError) -> HTTPException:
+    code = status.HTTP_409_CONFLICT if error.stale else status.HTTP_400_BAD_REQUEST
+    return HTTPException(code, str(error))
+
+
+def redirect(url: str) -> Response:
+    return Response(headers={"HX-Redirect": url})
+
+
+async def page(request: Request, authz, template: str, **context) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        template,
+        {
+            "user": authz.user,
+            "navigation": await build_navigation(authz),
+            "active_tab": "edoc",
+            "root_tab": True,
+            "is_manager": await authz.is_edoc_manager(),
+            "statuses": EDOC_STATUSES,
+            "step_kinds": EDOC_STEP_KINDS,
+            **context,
+        },
+    )
+
+
+# 결재함 ----------------------------------------------------------------------------------------
+
+
+@router.get("/edoc", response_class=HTMLResponse)
+async def index(
+    request: Request,
+    session: SessionDep,
+    authz: AuthzDep,
+    box: Annotated[str, Query(max_length=20)] = "turn",
+    q: Search = "",
+    page_no: Annotated[int, Query(alias="page", ge=1, le=10_000)] = 1,
+) -> HTMLResponse:
+    if box not in engine.BOXES:
+        box = "turn"
+    rows, has_more = await engine.box_rows(session, box, authz.user.id, q=q, page=page_no)
+    return await page(
+        request,
+        authz,
+        "edoc_list.html",
+        rows=rows,
+        has_more=has_more,
+        page_no=page_no,
+        box=box,
+        boxes=engine.BOXES,
+        q=q,
+    )
+
+
+# 기안 ------------------------------------------------------------------------------------------
+
+
+async def usable_form(session, authz, form_id: int) -> tuple[EdocForm, EdocFormVersion]:
+    """내가 지금 기안할 수 있는 양식."""
+    form = await session.get(EdocForm, form_id)
+    version = await forms.published_version(session, form_id) if form else None
+    if form is None or version is None or not form.active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "사용할 수 없는 양식입니다.")
+    definition = version.definition
+    if definition["departments"] and not await forms.allowed_departments(
+        session, definition, authz.user.id
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "이 양식으로 기안할 수 없습니다.")
+    return form, version
+
+
+def carry_line(definition: dict, line: object) -> list[dict]:
+    """임시저장한 결재선을 지금 판에 맞춘다. 맞지 않으면 남은 단계의 고른 사람만 이어 쓴다."""
+    try:
+        return clean_line(line, definition)
+    except EdocError:
+        picked = {
+            item.get("key"): item.get("people", []) for item in line if isinstance(item, dict)
+        }
+        raw = [{"key": s["key"], "people": picked.get(s["key"], [])} for s in definition["steps"]]
+        try:
+            return clean_line(raw, definition)
+        except EdocError:
+            return clean_line(None, definition)
+
+
+async def form_page(
+    request: Request,
+    session,
+    authz,
+    form: EdocForm,
+    version: EdocFormVersion,
+    *,
+    post: Post | None = None,
+    edoc: Edoc | None = None,
+) -> HTMLResponse:
+    definition = version.definition
+    departments = await forms.allowed_departments(session, definition, authz.user.id)
+    values = {row["key"]: row["template"] for row in definition["fields"] if row.get("template")}
+    department_id = departments[0].id if departments else None
+    line, references, dropped, loose = None, [], [], []
+    if edoc is not None:
+        old = await session.get(EdocFormVersion, edoc.version_id)
+        values = carry_values(old.definition["fields"], definition["fields"], edoc.values)
+        dropped = dropped_labels(old.definition["fields"], definition["fields"], edoc.values)
+        if edoc.department_id in {row.id for row in departments}:
+            department_id = edoc.department_id
+        line = edoc.plan.get("line")
+        references = edoc.plan.get("references", [])
+        # 항목이 사라져 갈 곳이 없어진 파일도 일반 첨부로 남긴다.
+        used = engine.field_files(definition["fields"], values)
+        loose = [row for row in await engine.attachments(session, post.id) if row.id not in used]
+    rows = await engine.resolve_line(
+        session, definition, carry_line(definition, line), authz.user.id, department_id
+    )
+    return await page(
+        request,
+        authz,
+        "edoc_form.html",
+        form=form,
+        version=version,
+        definition=definition,
+        post=post,
+        departments=departments,
+        department_id=department_id,
+        all_departments=list(await session.scalars(select(Department).order_by(Department.name))),
+        inputs=await field_inputs(session, post.id if post else None, definition["fields"], values),
+        files=loose,
+        dropped=dropped,
+        planner=await engine.planner_steps(session, rows),
+        references=await people_rows(session, references),
+        fixed_references=await people_rows(session, definition["references"]),
+        people_url=f"/edoc/forms/{form.id}/people",
+        max_people=MAX_PEOPLE,
+    )
+
+
+@router.get("/edoc/new", response_class=HTMLResponse)
+async def choose_form(request: Request, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
+    return await page(
+        request,
+        authz,
+        "edoc_new.html",
+        choices=await forms.available_forms(session, authz.user.id),
+    )
+
+
+@router.get("/edoc/new/{form_id}", response_class=HTMLResponse)
+async def new(request: Request, form_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
+    form, version = await usable_form(session, authz, form_id)
+    return await form_page(request, session, authz, form, version)
+
+
+@router.get("/edoc/forms/{form_id}/line")
+async def line(
+    form_id: int, session: SessionDep, authz: AuthzDep, department_id: int | None = None
+) -> list[dict]:
+    """기안 부서를 바꿨을 때의 결재선."""
+    _, version = await usable_form(session, authz, form_id)
+    definition = version.definition
+    allowed = await forms.allowed_departments(session, definition, authz.user.id)
+    if department_id not in {row.id for row in allowed}:
+        raise bad("기안 부서를 확인해 주세요.")
+    rows = await engine.resolve_line(
+        session, definition, clean_line(None, definition), authz.user.id, department_id
+    )
+    return await engine.planner_steps(session, rows)
+
+
+@router.get("/edoc/forms/{form_id}/people")
+async def form_people(
+    form_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    q: Search = "",
+    step: Annotated[str, Query(max_length=10)] = "",
+    field: Annotated[str, Query(max_length=10)] = "",
+) -> list[dict[str, object]]:
+    """결재자와 사용자 항목의 후보. 양식이 정한 범위에서만 찾는다(저장할 때 다시 검사한다)."""
+    _, version = await usable_form(session, authz, form_id)
+    definition = version.definition
+    found = next((one for one in definition["steps"] if one["key"] == step), None)
+    spec = next((one for one in definition["fields"] if one["key"] == field), None)
+    scope = (found or spec or {}).get("scope")
+    within = None
+    if scope == "department":
+        within = set()
+        for row in await forms.allowed_departments(session, definition, authz.user.id):
+            within |= await team_ids(session, row.id)
+    elif scope == "list":
+        within = found["people"]
+    elif scope == "listed":
+        within = await team_ids(session, spec["department_id"])
+    # 결재선에는 기안자 본인을 넣을 수 없다.
+    return await search_people(session, q, [] if spec else [authz.user.id], within)
+
+
+@router.get("/edoc/people")
+async def people(session: SessionDep, authz: AuthzDep, q: Search = "") -> list[dict[str, object]]:
+    """참조자와 더하는 결재자의 후보."""
+    return await search_people(session, q, [authz.user.id])
+
+
+def form_ids(values: list) -> list[int]:
+    return list(
+        dict.fromkeys(
+            int(one)
+            for one in values
+            if isinstance(one, str) and one.isascii() and one.isdigit() and len(one) < 10
+        )
+    )
+
+
+def read_line(submitted: Submitted, definition: dict) -> list[dict]:
+    raw = submitted.form.get("line")
+    if not isinstance(raw, str) or not raw:
+        return clean_line(None, definition)
+    if len(raw) > 20_000:
+        raise EdocError("결재선의 형식이 맞지 않습니다.")
+    try:
+        parsed = json.loads(raw)
+    except ValueError as error:
+        raise EdocError("결재선의 형식이 맞지 않습니다.") from error
+    return clean_line(parsed, definition)
+
+
+async def check_people(session, parsed, department_id: int | None) -> None:
+    """고른 사람이 활성이고 항목이 정한 범위에 드는지, 고른 부서가 있는지 본다."""
+    for spec, ids in parsed.people:
+        if spec["scope"] == "listed":
+            allowed = await team_ids(session, spec["department_id"])
+        elif spec["scope"] == "department":
+            allowed = await team_ids(session, department_id) if department_id else set()
+        else:
+            allowed = set(
+                await session.scalars(
+                    select(User.id).where(User.id.in_(ids), User.status == "active")
+                )
+            )
+        if set(ids) - allowed:
+            raise EdocError(f"{spec['label']}: 고를 수 없는 사용자가 있습니다.")
+    wanted = set(parsed.departments)
+    if wanted - set(await session.scalars(select(Department.id).where(Department.id.in_(wanted)))):
+        raise EdocError("없는 부서를 골랐습니다.")
+
+
+async def save(
+    session, authz, request: Request, version: EdocFormVersion, post: Post, edoc: Edoc
+) -> Response:
+    """임시저장과 상신. post와 edoc은 새로 만들었거나 잠근 임시저장이다."""
+    user = authz.user
+    fields = version.definition["fields"]
+    submitted = await read_form(request, fields)
+    submitting = submitted.form.get("action") == "submit"
+    if str(submitted.form.get("version_id")) != str(version.id):
+        raise EdocError("양식이 새로 발행되었습니다. 화면을 새로 고쳐 주세요.", stale=True)
+    title = " ".join(str(submitted.form.get("title") or "").split())
+    if not title or len(title) > 200:
+        raise EdocError("제목을 200자까지 입력해 주세요.")
+
+    allowed = await forms.allowed_departments(session, version.definition, user.id)
+    chosen = form_ids([submitted.form.get("department_id")])
+    department_id = chosen[0] if chosen else (allowed[0].id if allowed else None)
+    if department_id is not None and department_id not in {row.id for row in allowed}:
+        raise EdocError("기안 부서를 확인해 주세요.")
+
+    old_version = await session.get(EdocFormVersion, edoc.version_id)
+    previous = carry_values(old_version.definition["fields"], fields, edoc.values)
+    current = {row.id: row for row in await engine.attachments(session, post.id)}
+    owned = engine.field_files(fields, previous)
+    kept = set()
+    for spec in fields:
+        if spec["kind"] == "file":
+            own = set(previous.get(spec["key"], [])) & set(current)
+            mine = [one for one in submitted.data.kept.get(spec["key"], []) if one in own]
+            submitted.data.kept[spec["key"]] = mine
+            kept |= set(mine)
+    kept |= set(form_ids(submitted.form.getlist("k_files"))) & (set(current) - owned)
+    loose = [
+        one
+        for one in submitted.form.getlist("files")
+        if isinstance(one, UploadFile) and one.filename
+    ]
+    total = len(kept) + len(loose) + sum(len(files) for files in submitted.uploads.values())
+    limit = get_settings().max_files_per_post
+    if total > limit:
+        raise EdocError(f"첨부는 {limit}개까지 가능합니다.")
+
+    parsed = parse_values(fields, submitted.data, require=submitting)
+    await check_people(session, parsed, department_id)
+    references = form_ids(submitted.form.getlist("references"))
+    if len(references) > MAX_PEOPLE:
+        raise EdocError(f"참조자는 {MAX_PEOPLE}명까지입니다.")
+    found = set(
+        await session.scalars(
+            select(User.id).where(User.id.in_(references), User.status == "active")
+        )
+    )
+    if set(references) - found:
+        raise EdocError("참조자에 없거나 비활성인 사용자가 있습니다.")
+    plan = {"line": read_line(submitted, version.definition), "references": references}
+
+    for key, files in submitted.uploads.items():
+        if files:
+            rows = await store_attachments(session, post, files)
+            await session.flush()
+            parsed.values[key] = [*parsed.values.get(key, []), *[row.id for row in rows]]
+    await store_attachments(session, post, loose)
+    now = datetime.now(UTC)
+    for row in current.values():
+        if row.id not in kept:
+            row.deleted_at = now
+            row.deleted_by = user.id
+    edoc.version_id = version.id
+    edoc.department_id = department_id
+    edoc.values = parsed.values
+    edoc.plan = plan
+    post.title = title
+    post.edited_at = now
+    await session.flush()
+    post.body_md = engine.body_text(
+        await engine.value_views(session, post.id, fields, parsed.values)
+    )
+    if submitting:
+        post.edited_at = None
+        await engine.submit(session, edoc, post, user)
+    await session.commit()
+    return redirect(f"/edoc/{post.id}" if submitting else "/edoc?box=draft")
+
+
+async def new_draft(
+    session, user: User, version: EdocFormVersion, **fields: object
+) -> tuple[Post, Edoc]:
+    channel = await forms.edoc_channel(session, user.id)
+    post = Post(channel_id=channel.id, author_id=user.id, title="", body_md="", is_draft=True)
+    session.add(post)
+    await session.flush()
+    edoc = Edoc(post_id=post.id, version_id=version.id, drafter_id=user.id, **fields)
+    edoc.status = "draft"
+    edoc.values = edoc.values or {}
+    edoc.plan = edoc.plan or {}
+    session.add(edoc)
+    await session.flush()
+    return post, edoc
+
+
+@router.post("/edoc/new/{form_id}", dependencies=[Depends(check_upload_size)])
+async def create(request: Request, form_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    _, version = await usable_form(session, authz, form_id)
+    post, edoc = await new_draft(session, authz.user, version)
+    try:
+        return await save(session, authz, request, version, post, edoc)
+    except EdocError as error:
+        raise failed(error) from error
+
+
+# 문서 ------------------------------------------------------------------------------------------
+
+
+async def visible_edoc(session, authz, post_id: int) -> tuple[Post, Edoc]:
+    """볼 수 없는 문서는 있는지도 알리지 않는다."""
+    post = await session.get(Post, post_id)
+    edoc = await session.get(Edoc, post_id)
+    if post is None or edoc is None or post.deleted_at is not None:
+        raise not_found()
+    if not (await authz.edoc_access(post_id)).read:
+        raise not_found()
+    return post, edoc
+
+
+async def own_draft(session, authz, post_id: int) -> tuple[Post, Edoc]:
+    post, edoc = await visible_edoc(session, authz, post_id)
+    edoc = await engine.lock_edoc(session, post.id)
+    if edoc.drafter_id != authz.user.id or edoc.status != "draft" or post.deleted_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "상신한 문서는 고칠 수 없습니다.")
+    return post, edoc
+
+
+async def form_of(session, edoc: Edoc) -> tuple[EdocForm, EdocFormVersion]:
+    version = await session.get(EdocFormVersion, edoc.version_id)
+    return await session.get(EdocForm, version.form_id), version
+
+
+@router.get("/edoc/{post_id}", response_class=HTMLResponse)
+async def read(request: Request, post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    post, edoc = await visible_edoc(session, authz, post_id)
+    user_id = authz.user.id
+    if await engine.mark_seen(session, edoc, user_id):
+        await publish_counts(session, [user_id])
+        await session.commit()
+    form, version = await form_of(session, edoc)
+    fields = version.definition["fields"]
+    steps = await engine.steps_of(session, post_id)
+    references = await engine.reference_ids(session, post_id)
+    ids = {edoc.drafter_id, *(step.user_id for step in steps)}
+    names = {row.id: row for row in await session.scalars(select(User).where(User.id.in_(ids)))}
+    used = engine.field_files(fields, edoc.values)
+    department = await session.get(Department, edoc.department_id) if edoc.department_id else None
+    # 원본은 같은 기안자의 문서라 링크를 그대로 보인다. 다른 사람에게는 열람 권한을 따로 본다.
+    source = None
+    if edoc.source_post_id and (await authz.edoc_access(edoc.source_post_id)).read:
+        source = await session.get(Edoc, edoc.source_post_id)
+    return await page(
+        request,
+        authz,
+        "edoc.html",
+        post=post,
+        edoc=edoc,
+        form=form,
+        definition=version.definition,
+        drafter=names[edoc.drafter_id],
+        department=department,
+        steps=steps,
+        people=names,
+        references=await people_rows(session, references),
+        views=await engine.value_views(session, post_id, fields, edoc.values),
+        attachments=[
+            row for row in await engine.attachments(session, post_id) if row.id not in used
+        ],
+        mine=engine.my_turn(edoc, steps, user_id),
+        can_withdraw=engine.can_withdraw(edoc, steps, user_id),
+        is_drafter=edoc.drafter_id == user_id,
+        source=source,
+        reply_count=await suggestions.reply_count(session, post_id),
+        comment_length=engine.COMMENT_LENGTH,
+    )
+
+
+@router.get("/edoc/{post_id}/edit", response_class=HTMLResponse)
+async def edit_page(
+    request: Request, post_id: int, session: SessionDep, authz: AuthzDep
+) -> HTMLResponse:
+    post, edoc = await own_draft(session, authz, post_id)
+    form, version = await form_of(session, edoc)
+    form, version = await usable_form(session, authz, form.id)
+    return await form_page(request, session, authz, form, version, post=post, edoc=edoc)
+
+
+@router.post("/edoc/{post_id}/edit", dependencies=[Depends(check_upload_size)])
+async def edit(request: Request, post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    post, edoc = await own_draft(session, authz, post_id)
+    form, _ = await form_of(session, edoc)
+    _, version = await usable_form(session, authz, form.id)
+    try:
+        return await save(session, authz, request, version, post, edoc)
+    except EdocError as error:
+        raise failed(error) from error
+
+
+@router.post("/edoc/{post_id}/delete")
+async def delete(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    post, _ = await own_draft(session, authz, post_id)
+    post.deleted_at = datetime.now(UTC)
+    post.deleted_by = authz.user.id
+    await session.commit()
+    return redirect("/edoc?box=draft")
+
+
+@router.post("/edoc/{post_id}/redraft")
+async def redraft(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    """반려·회수된 문서를 복사해 임시저장으로 만든다."""
+    source_post, source = await visible_edoc(session, authz, post_id)
+    if source.drafter_id != authz.user.id or source.status not in ("rejected", "withdrawn"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "다시 기안할 수 있는 문서가 아닙니다.")
+    form, old = await form_of(session, source)
+    _, version = await usable_form(session, authz, form.id)
+    fields = old.definition["fields"]
+    post, edoc = await new_draft(
+        session,
+        authz.user,
+        old,
+        department_id=source.department_id,
+        plan=dict(source.plan),
+        source_post_id=source.post_id,
+    )
+    copies = await copy_files(session, await engine.attachments(session, source_post.id), post.id)
+    await session.flush()
+    values = dict(source.values)
+    for spec in fields:
+        if spec["kind"] == "file" and spec["key"] in values:
+            values[spec["key"]] = [copies[one].id for one in values[spec["key"]] if one in copies]
+    # 양식이 새로 발행되었으면 고치기 화면이 새 판으로 옮긴다.
+    edoc.values = values
+    post.title, post.body_md = source_post.title, source_post.body_md
+    await session.commit()
+    return redirect(f"/edoc/{post.id}/edit")
+
+
+@router.post("/edoc/{post_id}/act")
+async def act(
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    action: Annotated[str, Form(pattern="^(approve|reject)$")],
+    step_no: Annotated[int, Form()],
+    comment: Annotated[str, Form(max_length=10_000)] = "",
+) -> Response:
+    await visible_edoc(session, authz, post_id)
+    try:
+        edoc = await engine.lock_edoc(session, post_id)
+        await engine.act(session, edoc, authz.user.id, action, step_no, comment)
+    except EdocError as error:
+        raise failed(error) from error
+    await session.commit()
+    return redirect(f"/edoc/{post_id}")
+
+
+@router.post("/edoc/{post_id}/withdraw")
+async def withdraw(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    await visible_edoc(session, authz, post_id)
+    try:
+        await engine.withdraw(session, await engine.lock_edoc(session, post_id), authz.user.id)
+    except EdocError as error:
+        raise failed(error) from error
+    await session.commit()
+    return redirect(f"/edoc/{post_id}")
+
+
+# 대화 ------------------------------------------------------------------------------------------
+
+
+@router.get("/edoc/{post_id}/thread", response_class=HTMLResponse)
+async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
+    post, edoc = await visible_edoc(session, authz, post_id)
+    access = await authz.edoc_access(post_id)
+    author = await session.get(User, post.author_id)
+    return fragment(
+        "partials/edoc_thread.html",
+        post=post,
+        edoc=edoc,
+        statuses=EDOC_STATUSES,
+        author_name=author.name if author else "",
+        replies=await suggestions.replies(session, post, set()),
+        can_reply=access.reply_write,
+        me=authz.user.id,
+    )
+
+
+async def open_thread(session, authz, post_id: int) -> Post:
+    """결재와 답글이 겹쳐도 끝난 뒤에 답글이 남지 않도록 문서 행을 잡고 본다."""
+    post, _ = await visible_edoc(session, authz, post_id)
+    edoc = await engine.lock_edoc(session, post_id)
+    if edoc.status != "in_progress":
+        raise HTTPException(status.HTTP_409_CONFLICT, "끝난 문서의 대화는 읽기만 됩니다.")
+    if not (await authz.edoc_access(post_id)).reply_write:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "참여자만 글을 쓸 수 있습니다.")
+    return post
+
+
+async def reply_fragment(session, authz, post: Post, reply_id: int) -> HTMLResponse:
+    views = await suggestions.replies(session, post, set())
+    view = next(item for item in views if item.post.id == reply_id)
+    return fragment("partials/edoc_reply.html", r=view, can_reply=True, me=authz.user.id)
+
+
+@router.post(
+    "/edoc/{post_id}/replies",
+    response_class=HTMLResponse,
+    dependencies=[Depends(check_upload_size)],
+)
+async def reply(
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    body: Annotated[str, Form(max_length=MAX_BODY_LENGTH)] = "",
+    files: Files = None,
+) -> HTMLResponse:
+    files = files or []
+    post = await open_thread(session, authz, post_id)
+    require_content(body, files)
+    created = Post(
+        channel_id=post.channel_id, parent_post_id=post.id, author_id=authz.user.id, body_md=body
+    )
+    session.add(created)
+    await session.flush()
+    await store_attachments(session, created, files)
+    await session.commit()
+    return await reply_fragment(session, authz, post, created.id)
+
+
+async def own_reply(session, authz, reply_id: int) -> tuple[Post, Post]:
+    found = await session.get(Post, reply_id, with_for_update=True)
+    if found is None or found.parent_post_id is None or found.deleted_at is not None:
+        raise not_found()
+    channel = await session.get(Channel, found.channel_id)
+    if channel.type != "edoc":
+        raise not_found()
+    post = await open_thread(session, authz, found.parent_post_id)
+    if found.author_id != authz.user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "본인 답글만 고칠 수 있습니다.")
+    return post, found
+
+
+@router.post("/edoc/replies/{reply_id}/edit", response_class=HTMLResponse)
+async def edit_reply(
+    reply_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    body: Annotated[str, Form(max_length=MAX_BODY_LENGTH)] = "",
+) -> HTMLResponse:
+    post, found = await own_reply(session, authz, reply_id)
+    if not body.strip() and not await engine.attachments(session, found.id):
+        raise bad("내용을 입력해 주세요.")
+    if body != found.body_md:
+        await save_revision(session, found, authz.user.id)
+        found.body_md = body
+        found.edited_at = datetime.now(UTC)
+    await session.commit()
+    return await reply_fragment(session, authz, post, found.id)
+
+
+@router.post("/edoc/replies/{reply_id}/delete", response_class=HTMLResponse)
+async def delete_reply(reply_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
+    _, found = await own_reply(session, authz, reply_id)
+    found.deleted_at = datetime.now(UTC)
+    found.deleted_by = authz.user.id
+    record_audit(
+        session,
+        actor_id=authz.user.id,
+        action="post.delete",
+        target_type="post",
+        target_id=found.id,
+        channel_id=found.channel_id,
+    )
+    await session.commit()
+    return HTMLResponse("")

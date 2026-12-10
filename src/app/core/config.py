@@ -12,7 +12,7 @@ DEFAULT_EXTENSIONS = frozenset(
 
 
 # 사용을 중지할 수 있는 채널 유형.
-OPTIONAL_CHANNEL_TYPES = frozenset({"work", "flow"})
+OPTIONAL_CHANNEL_TYPES = frozenset({"work", "flow", "approval"})
 
 
 class Settings(BaseSettings):
@@ -65,7 +65,8 @@ class Settings(BaseSettings):
     integration_allowed_hosts: Annotated[frozenset[str], NoDecode] = frozenset()
     integration_timeout_seconds: float = Field(default=5, gt=0, le=30)
 
-    # 사용을 중지한 채널 유형. 쉼표로 구분한다(work, flow). 새로 만들 수 없고 있던 채널은 닫힌다.
+    # 사용을 중지한 채널 유형. 쉼표로 구분한다(work, flow, approval).
+    # 새로 만들 수 없고 있던 채널은 닫힌다.
     # 데이터는 그대로 남으므로 빼면 다시 열린다. 업무 채널은 2026-11-25부터 중지해 둔다.
     disabled_channel_types: Annotated[frozenset[str], NoDecode] = frozenset({"work"})
 

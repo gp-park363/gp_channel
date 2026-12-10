@@ -1,0 +1,180 @@
+// 결재 기안 화면: 금액, 표, 결재선. 값은 서버가 다시 검사한다. 문구는 textContent로만 넣는다.
+(function () {
+  const { attachPeopleSearch, personText, iconButton, spacer } = window.baroPeople;
+
+  function make(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    Object.assign(node, props);
+    node.append(...children);
+    return node;
+  }
+
+  // 금액: 숫자만 남기고 천 단위 쉼표를 넣는다.
+  function comma(text) {
+    const sign = text.trim().startsWith("-") ? "-" : "";
+    const digits = text.replace(/\D/g, "");
+    return digits ? sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : "";
+  }
+
+  function setupMoney(input) {
+    input.value = comma(input.value);
+    input.addEventListener("change", () => { input.value = comma(input.value); });
+  }
+  document.querySelectorAll("input[data-money]").forEach(setupMoney);
+
+  // 표
+  function setupTable(box) {
+    const columns = JSON.parse(box.dataset.columns);
+    const rows = JSON.parse(box.dataset.rows);
+    const hidden = box.querySelector("input[type=hidden]");
+    const body = make("tbody");
+    const foot = make("tfoot");
+    const numeric = (column) => column.kind === "number" || column.kind === "money";
+    if (!rows.length) rows.push({});
+
+    function store() {
+      hidden.value = JSON.stringify(rows);
+      if (!columns.some(numeric)) return;
+      const cells = columns.map((column, index) => {
+        if (!numeric(column)) return make("td", { textContent: index === 0 ? "합계" : "" });
+        // 소수가 있으면 자릿수 오차가 보이지 않게 반올림한다. 저장되는 합계는 서버가 낸다.
+        const sum = rows.reduce((total, row) => total + (Number(String(row[column.key] || "").replace(/,/g, "")) || 0), 0);
+        return make("td", { className: "num", textContent: sum.toLocaleString("ko-KR", { maximumFractionDigits: 6 }) });
+      });
+      foot.replaceChildren(make("tr", {}, ...cells, make("td")));
+    }
+
+    function cell(row, column, number) {
+      let input;
+      if (column.kind === "select") {
+        input = make("select", {}, make("option", { value: "", textContent: "고르세요" }),
+          ...column.options.map((one) => make("option", { value: one, textContent: one })));
+      } else {
+        input = make("input", { type: column.kind === "date" ? "date" : "text", maxLength: 200 });
+        if (numeric(column)) { input.inputMode = "decimal"; input.className = "num"; }
+      }
+      input.value = row[column.key] || "";
+      input.setAttribute("aria-label", `${number}행 ${column.label}`);
+      if (column.kind === "money") setupMoney(input);
+      const save = () => { row[column.key] = input.value; store(); };
+      input.addEventListener("input", save);
+      input.addEventListener("change", save);
+      return make("td", {}, input);
+    }
+
+    function draw() {
+      body.replaceChildren(...rows.map((row, index) => make("tr", {},
+        ...columns.map((column) => cell(row, column, index + 1)),
+        make("td", {}, iconButton("빼기", `${index + 1}행 빼기`, rows.length === 1, () => { rows.splice(index, 1); draw(); })))));
+      store();
+    }
+
+    const head = columns.map((column) => make("th", { scope: "col", textContent: column.label + (column.unit ? ` (${column.unit})` : "") },
+      ...(column.required ? [make("b", { className: "required", textContent: " 필수" })] : [])));
+    box.querySelector(".edoc-table-scroll").append(
+      make("table", {}, make("thead", {}, make("tr", {}, ...head, make("th", { textContent: "" }))), body, foot));
+    box.querySelector("[data-add-row]").addEventListener("click", () => {
+      rows.push({});
+      draw();
+      body.lastElementChild.querySelector("input, select").focus();
+    });
+    draw();
+  }
+  document.querySelectorAll(".edoc-table").forEach(setupTable);
+
+  // 결재선. 양식의 단계는 빼거나 서로 순서를 바꿀 수 없고, 더한 단계만 옮긴다.
+  const box = document.querySelector(".edoc-line");
+  if (!box) return;
+  const list = box.querySelector(".edoc-line-steps");
+  const hidden = box.querySelector("input[name=line]");
+  const max = Number(box.dataset.max);
+  const steps = JSON.parse(box.dataset.steps);
+  const kinds = { approve: "결재", agree: "합의" };
+  const department = document.querySelector("[data-edoc-department]");
+
+  function store() {
+    hidden.value = JSON.stringify(steps.map((step) => {
+      const people = step.mode === "fixed" ? [] : step.people.map((one) => one.id);
+      return step.key ? { key: step.key, people } : { kind: step.kind, people };
+    }));
+  }
+
+  function swap(index, other) {
+    [steps[index], steps[other]] = [steps[other], steps[index]];
+    draw();
+  }
+
+  function picker(step) {
+    const rows = make("ul", { className: "line-steps" });
+    const input = make("input", { type: "search", autocomplete: "off", placeholder: "이름, 이메일, 소속으로 찾기" });
+    input.setAttribute("aria-label", `${step.label} ${kinds[step.kind]}자 찾기`);
+    const search = make("div", { className: "line-search" }, input);
+    function drawPeople() {
+      rows.replaceChildren(...step.people.map((person, index) => make("li", {}, ...personText(person), spacer(),
+        iconButton("빼기", `${person.name} 빼기`, false, () => { step.people.splice(index, 1); drawPeople(); }))));
+      store();
+    }
+    const url = step.key ? `${box.dataset.stepPeople}?step=${step.key}` : box.dataset.people;
+    attachPeopleSearch(search, url, () => step.people, (person) => {
+      if (step.kind === "approve") step.people = [person];
+      else if (step.people.length < max) step.people.push(person);
+      drawPeople();
+    });
+    drawPeople();
+    return [rows, search];
+  }
+
+  function stepRow(step, index) {
+    const head = make("div", { className: "flow-step-head" },
+      make("b", { textContent: String(index + 1) }),
+      make("span", { className: "tag blue", textContent: kinds[step.kind] }),
+      make("strong", { textContent: step.label }));
+    if (step.mode === "pick" && step.optional) head.append(make("small", { className: "muted", textContent: "선택" }));
+    if (step.mode === "extra") {
+      head.append(spacer(),
+        iconButton("▲", `${index + 1}단계 위로`, index === 0, () => swap(index, index - 1)),
+        iconButton("▼", `${index + 1}단계 아래로`, index === steps.length - 1, () => swap(index, index + 1)),
+        iconButton("빼기", `${index + 1}단계 빼기`, false, () => { steps.splice(index, 1); draw(); }));
+    }
+    const row = make("li", { className: "flow-step" }, head);
+    if (step.mode === "fixed") {
+      if (step.people.length) {
+        row.append(make("ul", { className: "line-steps" }, ...step.people.map((person) => make("li", {}, ...personText(person)))));
+      }
+      if (step.note) row.append(make("p", { className: "muted", textContent: step.note }));
+      if (step.error) row.append(make("p", { className: "reject-reason", textContent: step.error }));
+    } else {
+      row.append(...picker(step));
+    }
+    return row;
+  }
+
+  function draw() {
+    list.replaceChildren(...steps.map(stepRow));
+    store();
+  }
+
+  box.querySelectorAll("[data-add-line]").forEach((button) => {
+    button.addEventListener("click", () => {
+      steps.push({ key: "", kind: button.dataset.addLine, label: "추가", mode: "extra", people: [], note: "", error: "" });
+      draw();
+      list.lastElementChild.querySelector("input").focus();
+    });
+  });
+
+  if (department) {
+    let serial = 0;
+    department.addEventListener("change", async () => {
+      serial += 1;
+      const current = serial;
+      const response = await fetch(`${box.dataset.url}?department_id=${department.value}`);
+      if (!response.ok || current !== serial) return;
+      (await response.json()).forEach((fresh) => {
+        const step = steps.find((one) => one.key === fresh.key);
+        if (step && step.mode === "fixed") Object.assign(step, { people: fresh.people, note: fresh.note, error: fresh.error });
+      });
+      draw();
+    });
+  }
+  draw();
+})();

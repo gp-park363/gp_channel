@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models import (
     Approval,
     Channel,
@@ -1175,7 +1176,10 @@ async def approval_targets(session: AsyncSession, channel_id: int) -> list[tuple
     rows = await session.execute(
         select(Channel, FlowApprovalTarget.is_default)
         .join(FlowApprovalTarget, FlowApprovalTarget.target_channel_id == Channel.id)
-        .where(FlowApprovalTarget.channel_id == channel_id)
+        .where(
+            FlowApprovalTarget.channel_id == channel_id,
+            Channel.type.not_in(get_settings().disabled_channel_types),
+        )
         .order_by(FlowApprovalTarget.is_default.desc(), Channel.name)
     )
     return [(channel, default) for channel, default in rows]

@@ -24,6 +24,8 @@ from app.routers import (
     audit,
     auth,
     documents,
+    edoc,
+    edoc_admin,
     events,
     flows,
     health,
@@ -146,8 +148,11 @@ def create_app() -> FastAPI:
         alerts,
         mail,
         suggest,
+        edoc,
+        edoc_admin,
     ):
         application.include_router(module.router)
+    application.include_router(edoc_admin.admin_router)
     application.include_router(work.hook_router)
     return application
 

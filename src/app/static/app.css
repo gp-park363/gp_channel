@@ -862,3 +862,39 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .thread-root.full { background: none; margin: 0; max-height: none; overflow: visible; padding: 0; }
 .thread-root.full .card { margin-bottom: 4px; }
 .thread-replies-head { margin: 14px 0 6px; padding: 0 4px; }
+
+/* 전자결재(edoc_channel.md). 목록과 문서 화면은 메일의 모양을 함께 쓴다. */
+.page:has(#edoc-list) { max-width: none; }
+.edoc-list-head, .edoc-link { grid-template-columns: 84px minmax(0, 1fr) minmax(90px, 180px) 84px; }
+.edoc-link .tag { font-size: 11px; padding: 1px 6px; }
+.tag.edoc-in_progress { background: var(--accent-soft); color: var(--accent-soft-text); }
+.tag.edoc-approved { background: var(--fill-strong); color: var(--text); }
+.tag.edoc-rejected { color: var(--danger); }
+.edoc-line-steps { display: flex; flex-direction: column; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.edoc-line-steps p { margin: 0; }
+.edoc-money { align-items: center; display: flex; gap: 8px; }
+.edoc-money input { flex: 1; min-width: 0; text-align: right; }
+.edoc-period input { flex: 1 1 140px; min-width: 0; }
+.edoc-table-scroll { margin: 0; overflow-x: auto; }
+.edoc-table-scroll table { border-collapse: collapse; font-size: 14px; width: 100%; }
+.edoc-table-scroll th, .edoc-table-scroll td { border-bottom: 1px solid var(--fill-strong); padding: 6px 8px; text-align: left; white-space: nowrap; }
+.edoc-table-scroll td { white-space: normal; }
+.edoc-table-scroll th { color: var(--text-3); font-size: 13px; font-weight: 600; }
+.edoc-table-scroll .num { text-align: right; white-space: nowrap; }
+.edoc-table-scroll tfoot td { border-bottom: 0; font-weight: 700; }
+.edoc-table-scroll td input, .edoc-table-scroll td select { font-size: 14px; min-height: 38px; min-width: 110px; padding: 4px 10px; width: 100%; }
+.edoc-table-scroll td button { border-radius: 8px; font-size: 13px; min-height: 32px; padding: 0 8px; white-space: nowrap; }
+.edoc-columns { margin-left: 14px; }
+.edoc-progress { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 14px 0; padding: 0; }
+.edoc-progress li { background: var(--fill); border: 1.5px solid transparent; border-radius: var(--radius-sm); display: flex; flex-direction: column; font-size: 14px; gap: 2px; min-width: 110px; padding: 8px 12px; }
+.edoc-progress li.is-current { border-color: var(--accent); }
+.edoc-progress li.is-rejected .edoc-step-status { color: var(--danger); }
+.edoc-progress li.is-approved .edoc-step-status { color: var(--accent-soft-text); }
+.edoc-step-status { font-size: 13px; font-weight: 600; }
+.edoc-progress time { font-size: 12px; }
+@media (max-width: 720px) {
+  .edoc-link { grid-template-columns: minmax(0, 1fr) auto; }
+  .edoc-link .mail-title { align-items: flex-start; flex-direction: column; gap: 2px; grid-column: 1 / -1; grid-row: 2; }
+  .edoc-link .mail-title > * { max-width: 100%; }
+  .edoc-link .mail-who { display: none; }
+}

@@ -15,6 +15,8 @@ from app.models import (
     AuditLog,
     Channel,
     Department,
+    Edoc,
+    EdocForm,
     Post,
     User,
     WorkspaceGroup,
@@ -45,6 +47,18 @@ ACTION_LABELS = {
     "channel.dispatch_target": "발신 대상 변경",
     "department.create": "소속 추가",
     "department.update": "소속 변경",
+    "department.roles": "부서장·접수자 변경",
+    "edoc.form_publish": "결재 양식 발행",
+    "edoc.form_active": "결재 양식 사용·중지",
+    "edoc.form_delete": "결재 양식 삭제",
+    "edoc.manager_add": "결재 관리자 지정",
+    "edoc.manager_remove": "결재 관리자 해제",
+    "edoc.submit": "결재 상신",
+    "edoc.approve": "결재 승인",
+    "edoc.agree": "결재 합의",
+    "edoc.reject": "결재 반려",
+    "edoc.withdraw": "결재 회수",
+    "edoc.replace": "결재자 교체",
     "flow.publish": "워크플로우 발행",
     "flow.assignees": "워크플로우 담당자 변경",
     "flow.approval_target": "결재 연계 변경",
@@ -115,7 +129,8 @@ ACTION_LABELS = {
 # 화면의 종류 선택. 값은 action 앞부분이다.
 ACTION_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
     "permission.": ("권한 변경", ("permission.",)),
-    "approval.": ("결재", ("approval.",)),
+    "edoc.": ("결재", ("edoc.",)),
+    "approval.": ("결재 채널", ("approval.",)),
     "mention.": ("읽음 확인", ("mention.",)),
     "post.": ("글·첨부 삭제", ("post.", "attachment.")),
     "channel.": ("채널 설정", ("channel.",)),
@@ -130,6 +145,8 @@ ACTION_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
 
 TARGET_LABELS = {
     "approval": "결재",
+    "edoc": "결재 문서",
+    "edoc_form": "결재 양식",
     "flow": "워크플로우",
     "post": "글",
     "channel": "채널",
@@ -143,6 +160,11 @@ TARGET_LABELS = {
 FIELDS: dict[str, tuple[str, str | None]] = {
     "user_id": ("사용자", "user"),
     "owner_id": ("책임자", "user"),
+    "head_id": ("부서장", "user"),
+    "receivers": ("접수자", "user"),
+    "old_user_id": ("바꾸기 전", "user"),
+    "active": ("사용", None),
+    "step_kind": ("종류", None),
     "parent_post_id": ("상위 할 일", "post"),
     "canceled_below": ("함께 취소한 하위 할 일", "post"),
     "by_upper_owner": ("상위 할 일의 책임자가 변경", None),
@@ -238,6 +260,9 @@ MODELS: dict[str, tuple[type, Any]] = {
     "group": (WorkspaceGroup, WorkspaceGroup.name),
     "approval": (Approval, Approval.title),
     "post": (Post, Post.title),
+    # 문서 제목은 관리자에게도 보이지 않으므로 문서번호로 보여 준다(edoc_channel.md 7절).
+    "edoc": (Edoc, Edoc.number),
+    "edoc_form": (EdocForm, EdocForm.name),
 }
 
 # 변경 전후가 번호 목록인 기록. 승인선은 승인자 번호를 순서대로 담는다.
@@ -301,11 +326,14 @@ class Names:
     async def load(self, session: AsyncSession) -> "Names":
         for kind, ids in self.wanted.items():
             model, column = MODELS[kind]
-            query = select(model.id, column).where(model.id.in_(ids))
+            key = Edoc.post_id if kind == "edoc" else model.id
+            query = select(key, column).where(key.in_(ids))
             if kind == "post":
-                # 메일 제목은 관리자에게도 보이지 않는다(mail_channel.md 13절). 번호만 남긴다.
+                # 메일과 결재 문서의 제목은 관리자에게도 보이지 않는다. 번호만 남긴다.
                 query = (
-                    select(Post.id, case((Channel.type == "mail", None), else_=Post.title))
+                    select(
+                        Post.id, case((Channel.type.in_(("mail", "edoc")), None), else_=Post.title)
+                    )
                     .join(Channel, Channel.id == Post.channel_id)
                     .where(Post.id.in_(ids))
                 )

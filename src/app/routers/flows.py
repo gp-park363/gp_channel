@@ -152,7 +152,11 @@ async def settings_page(
         await session.execute(
             select(Channel, WorkspaceGroup.name)
             .join(WorkspaceGroup, WorkspaceGroup.id == Channel.group_id)
-            .where(Channel.type == "approval", WorkspaceGroup.archived_at.is_(None))
+            .where(
+                Channel.type == "approval",
+                Channel.type.not_in(get_settings().disabled_channel_types),
+                WorkspaceGroup.archived_at.is_(None),
+            )
             .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id, Channel.sort_order, Channel.id)
         )
     ).all()

@@ -27,8 +27,8 @@ CHANNEL_TYPES = {
     "task": "할 일·일정",
 }
 # 사람이 만들지 않는 채널. 시스템 그룹에 하나씩만 두고 전용 화면으로만 쓴다
-# (mail_channel.md, suggest_channel.md).
-SYSTEM_CHANNEL_TYPES = {"mail": "메일", "suggest": "건의"}
+# (mail_channel.md, suggest_channel.md, edoc_channel.md).
+SYSTEM_CHANNEL_TYPES = {"mail": "메일", "suggest": "건의", "edoc": "결재"}
 
 
 class WorkspaceGroup(Base):
@@ -60,7 +60,7 @@ class Channel(Base):
     __table_args__ = (
         CheckConstraint(
             "type IN ('talk', 'vote', 'doc', 'approval', 'work', 'flow', 'task', 'mail',"
-            " 'suggest')",
+            " 'suggest', 'edoc')",
             name="type",
         ),
         CheckConstraint("pin_limit >= 0", name="pin_limit"),

@@ -1,0 +1,38 @@
+{# 결재 양식의 입력 칸. 워크플로우와 같은 종류는 그쪽 매크로로 그린다. #}
+{% from "partials/flow_fields.html" import flow_fields, mark, people_picker %}
+{% macro edoc_fields(inputs, people_url, departments) %}
+{% for row in inputs %}
+{% set spec = row.spec %}
+{% set name = "v_" ~ spec.key %}
+{% if spec.kind in ("money", "period", "department", "table") %}
+<div class="flow-field">
+  {% if spec.kind == "money" %}
+  <label><span>{{ mark(spec) }}</span>
+    <span class="edoc-money"><input name="{{ name }}" inputmode="numeric" maxlength="30" data-money value="{{ row.value or '' }}"{% if spec.required %} required{% endif %}> 원</span>
+  </label>
+  {% elif spec.kind == "period" %}
+  <fieldset class="flow-options"><legend>{{ mark(spec) }}</legend>
+    <div class="row edoc-period"><input type="date" name="{{ name }}" value="{{ row.value[0] if row.value else '' }}" aria-label="{{ spec.label }} 시작"{% if spec.required %} required{% endif %}> ~ <input type="date" name="{{ name }}" value="{{ row.value[1] if row.value else '' }}" aria-label="{{ spec.label }} 끝"{% if spec.required %} required{% endif %}></div>
+  </fieldset>
+  {% elif spec.kind == "department" %}
+  <label><span>{{ mark(spec) }}</span>
+    <select name="{{ name }}"{% if spec.required %} required{% endif %}>
+      <option value="">고르세요</option>
+      {% for one in departments %}<option value="{{ one.id }}"{% if one.id == row.value %} selected{% endif %}>{{ one.name }}</option>{% endfor %}
+    </select>
+  </label>
+  {% else %}
+  <fieldset class="flow-options edoc-table" data-columns='{{ spec.columns|tojson }}' data-rows='{{ (row.value or [])|tojson }}'>
+    <legend>{{ mark(spec) }}</legend>
+    <input type="hidden" name="{{ name }}">
+    <div class="edoc-table-scroll"></div>
+    <div><button type="button" class="link" data-add-row>+ 행 추가</button></div>
+  </fieldset>
+  {% endif %}
+  {% if spec.help %}<p class="muted">{{ spec.help }}</p>{% endif %}
+</div>
+{% else %}
+{{ flow_fields([row], people_url ~ "?field=" ~ spec.key) }}
+{% endif %}
+{% endfor %}
+{% endmacro %}

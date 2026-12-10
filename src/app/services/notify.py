@@ -19,6 +19,9 @@ from app.models import (
     ApprovalReview,
     ApprovalStep,
     Channel,
+    Edoc,
+    EdocReference,
+    EdocStep,
     EventAttendee,
     FlowItem,
     FlowTask,
@@ -50,6 +53,9 @@ KINDS = {
     "approval_turn": Kind("결재 차례입니다", "approval", 90),
     "flow_turn": Kind("워크플로우 차례입니다", "flow", 90),
     "flow_returned": Kind("보완 요청이 왔습니다", "flow", 85),
+    "edoc_turn": Kind("결재 차례입니다", "approval", 90),
+    "edoc_result": Kind("결재가 끝났습니다", "approval_result", 70),
+    "edoc_reference": Kind("참조 문서가 왔습니다", "approval_reference", 30),
     "approval_review": Kind("검토 요청이 왔습니다", "approval", 80),
     "approval_result": Kind("결재가 끝났습니다", "approval_result", 70),
     "flow_result": Kind("워크플로우가 끝났습니다", "flow_result", 70),
@@ -232,6 +238,8 @@ def url_for(kind: str, post_id: int) -> str:
         return f"/tasks/{post_id}"
     if kind.startswith("approval_"):
         return f"/approvals/{post_id}"
+    if kind.startswith("edoc_"):
+        return f"/edoc/{post_id}"
     if kind.startswith("flow_"):
         return f"/flows/{post_id}"
     if kind == "mail":
@@ -257,6 +265,8 @@ async def still_pending(session: AsyncSession, kind: str, post: Post, user_id: i
     if kind.startswith("approval_"):
         approval = await session.scalar(select(Approval).where(Approval.post_id == post.id))
         return approval is not None and await approval_pending(session, kind, approval, user_id)
+    if kind.startswith("edoc_"):
+        return await edoc_pending(session, kind, post.id, user_id)
     if kind.startswith("task_"):
         return await task_pending(session, kind, post, user_id)
     if kind.startswith("event_"):
@@ -319,6 +329,27 @@ async def approval_pending(
     if kind == "approval_receiving":
         return approval.status == "receiving"
     return approval.status in ("approved", "rejected", "discarded")
+
+
+async def edoc_pending(session: AsyncSession, kind: str, post_id: int, user_id: int) -> bool:
+    edoc = await session.get(Edoc, post_id)
+    if edoc is None:
+        return False
+    if kind == "edoc_turn":
+        return edoc.status == "in_progress" and bool(
+            await session.scalar(
+                select(EdocStep.id).where(
+                    EdocStep.post_id == post_id,
+                    EdocStep.step_no == edoc.current_step,
+                    EdocStep.user_id == user_id,
+                    EdocStep.status == "waiting",
+                )
+            )
+        )
+    if kind == "edoc_reference":
+        row = await session.get(EdocReference, (post_id, user_id))
+        return row is not None and row.read_at is None
+    return edoc.status in ("approved", "rejected") and edoc.result_seen_at is None
 
 
 async def task_pending(session: AsyncSession, kind: str, post: Post, user_id: int) -> bool:

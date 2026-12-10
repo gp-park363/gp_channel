@@ -8,7 +8,7 @@
   {% if f.stalled %}<p class="reject-reason">담당자가 없거나 비활성이라 진행할 수 없습니다. 그룹 관리자가 담당자를 바꿔야 합니다.</p>{% endif %}
   {% if f.approvals %}
   <ul class="reviews">
-    {% for row in f.approvals %}<li class="tag blue"><a href="/approvals/{{ row.post_id }}">결재 # {{ row.channel_name }}: {{ row.status_label }}</a></li>{% endfor %}
+    {% for row in f.approvals %}<li class="tag blue">{% if row.open %}<a href="/approvals/{{ row.post_id }}">결재 # {{ row.channel_name }}: {{ row.status_label }}</a>{% else %}결재 # {{ row.channel_name }}: {{ row.status_label }}{% endif %}</li>{% endfor %}
   </ul>
   {% endif %}
   {% for section in f.sections %}{{ flow_values(section) }}{% endfor %}

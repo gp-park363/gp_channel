@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.db import SessionDep
 from app.core.deps import AuthzDep
 from app.core.templating import templates
@@ -19,6 +20,8 @@ from app.services.approvals import (
 )
 from app.services.dispatch import receiving_for
 from app.services.documents import document_rows
+from app.services.edoc import box_rows as edoc_rows
+from app.services.edoc import stalled as edoc_stalled
 from app.services.flow_views import (
     flow_list,
     flow_notices,
@@ -87,6 +90,11 @@ async def todo(request: Request, session: SessionDep, authz: AuthzDep) -> HTMLRe
             "flow_registered": await my_flow_registered(session, authz.user.id),
             "flow_handled": await my_flow_handled(session, authz.user.id),
             "task_inbox": await inbox(session, authz),
+            "edoc_turns": (await edoc_rows(session, "turn", authz.user.id))[0],
+            "edoc_results": (await edoc_rows(session, "result", authz.user.id))[0],
+            "edoc_references": (await edoc_rows(session, "unread_reference", authz.user.id))[0],
+            "edoc_stalled": await edoc_stalled(session) if await authz.is_edoc_manager() else [],
+            "approval_closed": "approval" in get_settings().disabled_channel_types,
         },
     )
 
@@ -108,6 +116,7 @@ async def more(request: Request, session: SessionDep, authz: AuthzDep) -> HTMLRe
             "active_tab": "more",
             "root_tab": True,
             "departments": list(departments),
+            "is_edoc_manager": await authz.is_edoc_manager(),
             "manages_groups": bool(await authz.managed_group_ids()),
         },
     )

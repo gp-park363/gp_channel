@@ -79,7 +79,7 @@ def not_found() -> HTTPException:
 
 
 def reject_mail(channel: Channel) -> None:
-    """메일과 건의는 전용 화면에서만 답하고 고친다.
+    """메일, 건의, 결재는 전용 화면에서만 답하고 고친다.
 
     일반 글 경로의 쓰레드, 수정, 삭제, 반응은 막는다.
     """
@@ -352,6 +352,8 @@ async def post_page(
         return RedirectResponse(f"/mail/{post.id}", status.HTTP_303_SEE_OTHER)
     if channel.type == "suggest":
         return RedirectResponse(f"/suggest/{post.id}", status.HTTP_303_SEE_OTHER)
+    if channel.type == "edoc":
+        return RedirectResponse(f"/edoc/{post.id}", status.HTTP_303_SEE_OTHER)
     (view,) = await build_views(session, [post], authz, channel, access)
     if view.compact and view.can_open_thread:
         # 소통 채널의 글은 채널 화면에서 쓰레드 창을 열어 보여 준다.

@@ -1,0 +1,20 @@
+{% extends "page.html" %}
+{% from "partials/icons.html" import icon %}
+{% from "partials/edoc_fields.html" import edoc_fields %}
+{% block title %}{{ definition.name }} 미리보기 · 바로채널{% endblock %}
+{% block content %}
+<a class="back" href="/admin/edoc-forms/{{ form.id }}">{{ icon("back") }}양식 고치기</a>
+<h1>{{ definition.name }} 미리보기</h1>
+<p class="muted">저장한 초안의 기안 화면입니다. 여기서 입력한 값은 저장되지 않습니다.</p>
+<section class="section stack">
+  <label><span>제목 <b class="required">필수</b></span> <input maxlength="200"></label>
+  {{ edoc_fields(inputs, people_url, all_departments) }}
+  <h2>결재선</h2>
+  <ol class="edoc-line-steps">
+    {% for step in line %}<li><span class="tag blue">{{ step.kind }}</span> <strong>{{ step.label }}</strong> <span class="muted">{{ step.who }}</span></li>
+    {% else %}<li class="muted">{{ "기안자 본인 완료" if definition.self_complete else "기안자가 결재선을 정합니다." }}</li>{% endfor %}
+  </ol>
+  <div class="row"><button type="button" disabled>임시저장</button><button type="button" class="primary" disabled>상신</button></div>
+</section>
+<script src="{{ asset('edoc.js') }}" defer></script>
+{% endblock %}

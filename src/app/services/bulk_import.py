@@ -20,6 +20,8 @@ from app.models import Department, GroupManager, User, UserDepartment, Workspace
 from app.services.admin import is_admin_email
 from app.services.audit import record_audit
 from app.services.ordering import next_group_order
+from app.services.org import receivers as department_receivers
+from app.services.org import release_roles, set_roles
 from app.services.spreadsheet import (
     XLSX_MEDIA_TYPE,
     Choice,
@@ -36,7 +38,7 @@ GROUP_SHEET = "그룹"
 USER_COLUMNS = ("이름", "이메일", "소속", "주 소속", "상태", "초기 비밀번호")
 GROUP_COLUMNS = ("그룹", "관리자", "상태")
 ORG_SPECS = {
-    DEPARTMENT_SHEET: SheetSpec(("소속",), ("소속",)),
+    DEPARTMENT_SHEET: SheetSpec(("소속", "부서장"), ("소속",)),
     USER_SHEET: SheetSpec(USER_COLUMNS, ("이름", "이메일")),
 }
 GROUP_SPECS = {GROUP_SHEET: SheetSpec(GROUP_COLUMNS, ("그룹",))}
@@ -107,6 +109,7 @@ class DepartmentIndex:
     """경로로 소속을 찾는다. 이름은 겹칠 수 있으므로 같은 경로가 둘이면 고를 수 없다."""
 
     def __init__(self, departments: Iterable[Department]) -> None:
+        self.departments = departments = list(departments)
         self.path_of = department_paths(departments)
         self.ids: dict[Path, list[int]] = {}
         for department_id, path in self.path_of.items():
@@ -252,6 +255,8 @@ async def import_org(
         return report
 
     index = DepartmentIndex(await session.scalars(select(Department)))
+    # 소속 경로 → (행, 부서장 이메일). 칸이 없거나 비어 있으면 부서장을 바꾸지 않는다.
+    heads: dict[Path, tuple[Row, str]] = {}
     for row in department_rows or []:
         path = parse_path(row.get("소속"))
         if path is None:
@@ -261,6 +266,8 @@ async def import_org(
         else:
             for added in index.plan(path):
                 report.change("소속 추가", format_path(added))
+            if email := row.get("부서장").lower():
+                heads[path] = (row, email)
 
     users = {item.email: item for item in await session.scalars(select(User))}
     memberships: dict[int, list[UserDepartment]] = {}
@@ -296,6 +303,8 @@ async def import_org(
         else:
             report.unchanged()
 
+    _check_heads(report, heads, index, users, memberships, plans)
+
     if report.errors or not apply:
         return report
 
@@ -320,8 +329,59 @@ async def import_org(
     for plan in plans:
         await _apply_user(session, admin, plan, index, memberships)
     await session.flush()
+    for plan in plans:
+        if plan.existing is not None:
+            await release_roles(session, plan.existing, admin.id, via=VIA)
+    await _apply_heads(session, admin, heads, index)
+    await session.flush()
     report.applied = True
     return report
+
+
+def _check_heads(
+    report: ImportReport,
+    heads: dict[Path, tuple[Row, str]],
+    index: DepartmentIndex,
+    users: dict[str, User],
+    memberships: dict[int, list[UserDepartment]],
+    plans: list[UserPlan],
+) -> None:
+    """부서장은 파일을 반영한 뒤에 그 소속의 활성 팀원이어야 한다."""
+    planned = {plan.email: plan for plan in plans}
+    heads_now = {item.id: item.head_id for item in index.departments}
+    for path, (row, email) in heads.items():
+        plan, user = planned.get(email), users.get(email)
+        if plan is not None:
+            paths, _ = _user_target(plan, index, memberships)
+            active = (plan.status or (user.status if user else "active")) == "active"
+        elif user is not None:
+            paths, _ = _current(user, index, memberships)
+            active = user.is_active
+        else:
+            paths, active = [], False
+        if not active or path not in paths:
+            report.error(
+                DEPARTMENT_SHEET, row, f"부서장 '{email}'은(는) 그 소속의 활성 팀원이 아닙니다."
+            )
+            continue
+        current = heads_now.get(index.id(path)) if path in index.ids else None
+        if user is None or current != user.id:
+            report.change("부서장 지정", f"{format_path(path)} · {email}")
+
+
+async def _apply_heads(
+    session: AsyncSession,
+    admin: User,
+    heads: dict[Path, tuple[Row, str]],
+    index: DepartmentIndex,
+) -> None:
+    current = await department_receivers(session)
+    for path, (_, email) in heads.items():
+        department = await session.get(Department, index.id(path))
+        head_id = await session.scalar(select(User.id).where(User.email == email))
+        await set_roles(
+            session, department, head_id, current.get(department.id, ()), admin.id, via=VIA
+        )
 
 
 async def _apply_user(
@@ -552,6 +612,8 @@ ORG_GUIDE = [
     "조직 일괄 등록 안내",
     "· '소속' 시트: 한 행에 소속 하나를 '본사 > 개발팀 > 플랫폼파트'처럼 위에서부터 적습니다. "
     "없는 상위 소속은 함께 만들어집니다.",
+    "· '소속' 시트의 부서장 칸에는 그 소속 팀원의 이메일을 적습니다. "
+    "비우면 지금 부서장을 그대로 둡니다. 부서장을 없애는 것은 화면에서 합니다.",
     "· '사용자' 시트: 이메일로 사용자를 찾습니다. 없으면 새로 등록하고, 있으면 적은 칸만 바꿉니다.",
     "· 소속이 여러 개이면 세미콜론(;)으로 나눕니다. 주 소속은 그중 하나를 적습니다. "
     "비우면 첫 번째 소속이 주 소속이 됩니다.",
@@ -601,11 +663,13 @@ async def export_org(session: AsyncSession) -> bytes:
                 "",
             ]
         )
-    department_rows = [[format_path(path)] for path in sorted(paths.values())]
+    emails = dict((await session.execute(select(User.id, User.email))).all())
+    heads = {paths[item.id]: emails.get(item.head_id, "") for item in departments}
+    department_rows = [[format_path(path), heads[path]] for path in sorted(paths.values())]
     return await to_thread.run_sync(
         build_workbook,
         [
-            (DEPARTMENT_SHEET, ["소속"], department_rows),
+            (DEPARTMENT_SHEET, ["소속", "부서장"], department_rows),
             (USER_SHEET, list(USER_COLUMNS), user_rows),
         ],
         ORG_GUIDE,

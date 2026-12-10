@@ -11,6 +11,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.templating import format_time
 from app.models import (
     Approval,
@@ -52,7 +53,10 @@ async def approval_targets(session: AsyncSession, channel_id: int) -> list[tuple
     rows = await session.execute(
         select(Channel, TaskApprovalTarget.is_default)
         .join(TaskApprovalTarget, TaskApprovalTarget.target_channel_id == Channel.id)
-        .where(TaskApprovalTarget.channel_id == channel_id)
+        .where(
+            TaskApprovalTarget.channel_id == channel_id,
+            Channel.type.not_in(get_settings().disabled_channel_types),
+        )
         .order_by(TaskApprovalTarget.is_default.desc(), Channel.name)
     )
     return [(channel, default) for channel, default in rows]
@@ -211,6 +215,8 @@ class LinkedApproval:
     channel_name: str
     status_label: str
     live: bool
+    # 사용을 중지한 결재 채널이면 열 수 없으므로 링크를 걸지 않는다.
+    open: bool = True
 
 
 async def linked_approvals(session: AsyncSession, task_post_id: int) -> list[LinkedApproval]:
@@ -228,6 +234,7 @@ async def linked_approvals(session: AsyncSession, task_post_id: int) -> list[Lin
             channel_name,
             "결재 준비 중" if state == "draft" else APPROVAL_LABELS[state],
             state in LIVE_APPROVALS,
+            "approval" not in get_settings().disabled_channel_types,
         )
         for post_id, channel_name, state in rows
     ]
@@ -315,7 +322,11 @@ async def target_settings(session: AsyncSession, channel: Channel) -> dict:
         await session.execute(
             select(Channel, WorkspaceGroup.name)
             .join(WorkspaceGroup, WorkspaceGroup.id == Channel.group_id)
-            .where(Channel.type == "approval", WorkspaceGroup.archived_at.is_(None))
+            .where(
+                Channel.type == "approval",
+                Channel.type.not_in(get_settings().disabled_channel_types),
+                WorkspaceGroup.archived_at.is_(None),
+            )
             .order_by(WorkspaceGroup.sort_order, WorkspaceGroup.id, Channel.sort_order, Channel.id)
         )
     ).all()

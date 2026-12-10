@@ -1,0 +1,48 @@
+{% extends "page.html" %}
+{% from "partials/icons.html" import icon %}
+{% from "partials/flow_fields.html" import people_picker %}
+{% from "partials/edoc_fields.html" import edoc_fields %}
+{% block title %}{{ form.name }} · 결재 · 바로채널{% endblock %}
+{% block content %}
+<a class="back" href="{{ '/edoc?box=draft' if post else '/edoc/new' }}">{{ icon("back") }}{{ "임시저장" if post else "양식 고르기" }}</a>
+<h1>{{ form.name }}</h1>
+{% if definition.description %}<p class="muted">{{ definition.description }}</p>{% endif %}
+{% if dropped %}<p class="notice">양식이 새로 발행되어 다음 항목의 값은 사라집니다: {{ dropped|join(", ") }}</p>{% endif %}
+<form class="section stack" id="edoc-form" hx-post="{{ '/edoc/%d/edit' % post.id if post else '/edoc/new/%d' % form.id }}" hx-encoding="multipart/form-data" hx-swap="none">
+  <input type="hidden" name="version_id" value="{{ version.id }}">
+  <label><span>제목 <b class="required">필수</b></span> <input name="title" required maxlength="200" value="{{ post.title if post else '' }}"></label>
+  {% if departments|length > 1 %}
+  <label><span>기안 부서</span>
+    <select name="department_id" data-edoc-department>
+      {% for row in departments %}<option value="{{ row.id }}"{% if row.id == department_id %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
+    </select>
+  </label>
+  {% elif department_id %}<input type="hidden" name="department_id" value="{{ department_id }}">{% endif %}
+  {{ edoc_fields(inputs, people_url, all_departments) }}
+  <fieldset class="flow-options"><legend>첨부 <small class="muted">선택</small></legend>
+    {% for file in files %}<label class="check"><input type="checkbox" name="k_files" value="{{ file.id }}" checked> {{ file.file_name }} <span class="muted">{{ file.size|filesize }} · 체크를 빼면 제외</span></label>{% endfor %}
+    <div>{% include "partials/file_picker.html" %}</div>
+  </fieldset>
+  <fieldset class="planner-group edoc-line" data-url="/edoc/forms/{{ form.id }}/line" data-step-people="{{ people_url }}" data-people="/edoc/people" data-max="{{ max_people }}" data-steps='{{ planner|tojson }}'>
+    <legend>결재선</legend>
+    {% if definition.self_complete %}<p class="muted">결재 단계가 없는 양식입니다. 상신하면 바로 승인됩니다.</p>
+    {% else %}<p class="muted">위에서부터 차례로 진행합니다. 합의는 모두 동의해야 다음 단계로 넘어갑니다.</p>{% endif %}
+    <input type="hidden" name="line">
+    <ol class="edoc-line-steps"></ol>
+    {% if definition.allow_extra %}<div class="row"><button type="button" data-add-line="approve">+ 결재자</button><button type="button" data-add-line="agree">+ 합의자</button></div>{% endif %}
+  </fieldset>
+  <fieldset class="planner-group">
+    <legend>참조자 <small class="muted">선택</small></legend>
+    <p class="muted">상신된 뒤 문서를 읽고 대화에 참여합니다.{% if fixed_references %} 양식이 정한 참조자: {{ fixed_references|map(attribute="name")|join(", ") }}{% endif %}</p>
+    {{ people_picker("references", "/edoc/people", references, max_people) }}
+  </fieldset>
+  <div class="row">
+    <button name="action" value="draft" formnovalidate>임시저장</button>
+    <button class="primary" name="action" value="submit">상신</button>
+    <span class="spacer"></span>
+    {% if post %}<button type="button" class="danger" hx-post="/edoc/{{ post.id }}/delete" hx-params="none" hx-confirm="임시저장한 문서를 지울까요?">지우기</button>{% endif %}
+  </div>
+  <p class="muted">상신하면 내용이 잠깁니다. 첫 승인 전까지 회수할 수 있습니다.</p>
+</form>
+<script src="{{ asset('edoc.js') }}" defer></script>
+{% endblock %}

@@ -22,6 +22,26 @@
       </select>
       <button>저장</button>
     </form>
+    {% set own = receivers.get(department.id, []) %}
+    {% set team = [] %}
+    {% for item in users %}{% if item.status == "active" and department.id in memberships.get(item.id, []) %}{% set _ = team.append(item) %}{% endif %}{% endfor %}
+    <details class="department-roles">
+      <summary class="muted">부서장 {% for item in team if item.id == department.head_id %}<strong>{{ item.name }}</strong>{% else %}없음{% endfor %}{% if own %} · 접수자 {% for item in team if item.id in own %}{{ item.name }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</summary>
+      {% if team %}
+      <form class="stack" hx-post="/admin/departments/{{ department.id }}/roles">
+        <label>부서장
+          <select name="head_id">
+            <option value="">없음 (상위 소속의 부서장이 결재)</option>
+            {% for item in team %}<option value="{{ item.id }}"{% if item.id == department.head_id %} selected{% endif %}>{{ item.name }} ({{ item.email }})</option>{% endfor %}
+          </select>
+        </label>
+        <fieldset class="flow-options"><legend>기본 접수자 <small class="muted">다른 부서에서 온 결재 문서를 받습니다. 없으면 부서장이 받습니다.</small></legend>
+          {% for item in team %}<label class="check"><input type="checkbox" name="receiver_ids" value="{{ item.id }}"{% if item.id in own %} checked{% endif %}> {{ item.name }}</label>{% endfor %}
+        </fieldset>
+        <div class="row"><button>부서장·접수자 저장</button></div>
+      </form>
+      {% else %}<p class="muted">이 소속에 팀원이 없습니다. 아래 사용자에서 소속을 지정해 주세요.</p>{% endif %}
+    </details>
   </li>
   {% endfor %}
 </ul>
@@ -65,6 +85,9 @@
         </select>
         <button>저장</button>
       </div>
+      {% for department, depth in tree if department.head_id == item.id or item.id in receivers.get(department.id, []) %}
+      <p class="muted">{{ department.name }}의 {{ "부서장" if department.head_id == item.id else "결재 접수자" }}입니다. 이 소속에서 빼거나 비활성으로 바꾸면 해제됩니다.</p>
+      {% endfor %}
     </form>
     {% if not is_system_admin(item) %}
     <form class="row" hx-post="/admin/users/{{ item.id }}/password" hx-target="#org-message" hx-confirm="{{ item.name }}님의 비밀번호를 바꿉니다. 그 사람의 모든 기기가 로그아웃됩니다." hx-on::after-request="if (event.detail.successful) this.reset()">

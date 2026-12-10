@@ -1,0 +1,41 @@
+{% extends "page.html" %}
+{% block title %}{{ boxes[box] }} · 결재 · 바로채널{% endblock %}
+{% block content %}
+{% include "partials/edoc_head.html" %}
+<nav class="flow-tabs" aria-label="결재함">
+  {% for key, label in boxes.items() %}<a class="button chip{% if key == box %} mine{% endif %}" href="/edoc?box={{ key }}"{% if key == box %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+<form class="row mail-filter" method="get" action="/edoc" role="search">
+  <input type="hidden" name="box" value="{{ box }}">
+  <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="제목, 내용, 문서번호로 찾기" aria-label="문서 찾기">
+  <button>찾기</button>
+</form>
+<section class="section mail-box">
+  <div class="mail-list-head edoc-list-head" aria-hidden="true"><span>상태</span><span>제목</span><span>기안</span><span>날짜</span></div>
+  <ul class="list mail-list" id="edoc-list">
+    {% for row in rows %}
+    <li class="mail-row">
+      <a class="mail-link edoc-link" href="/edoc/{{ row.post_id }}{% if row.status == 'draft' %}/edit{% endif %}">
+        <span><span class="tag edoc-{{ row.status }}">{{ row.status_label }}</span></span>
+        <span class="mail-title">
+          <span class="mail-subject">{{ row.title }}</span>
+          <span class="muted">{{ row.form_name }}{% if row.number %} · {{ row.number }}{% endif %}{% if row.waiting %} · 차례: {{ row.waiting|join(", ") }}{% endif %}</span>
+        </span>
+        <span class="mail-who">{{ row.drafter_name }}{% if row.department %} <small class="muted">{{ row.department }}</small>{% endif %}</span>
+        <time class="muted">{{ row.at|time }}</time>
+      </a>
+    </li>
+    {% else %}
+    <li class="muted mail-empty">{{ "찾은 문서가 없습니다." if q else "문서가 없습니다." }}</li>
+    {% endfor %}
+  </ul>
+  {% if page_no > 1 or has_more %}
+  <div class="row pager">
+    {% set base = '/edoc?box=' ~ box ~ '&q=' ~ (q|urlencode) %}
+    {% if page_no > 1 %}<a class="button" href="{{ base }}&page={{ page_no - 1 }}">이전</a>{% endif %}
+    <span class="spacer"></span>
+    {% if has_more %}<a class="button" href="{{ base }}&page={{ page_no + 1 }}">다음</a>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

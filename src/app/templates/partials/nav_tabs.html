@@ -1,6 +1,6 @@
 {% from "partials/icons.html" import icon %}
-{# 건의는 PC 레일에만 둔다. 모바일 하단 탭은 4칸을 지키고 "전체" 화면에서 연다(suggest_channel.md). #}
-{% set tabs = [("home", "/", "홈"), ("todo", "/todo", "내 할 일"), ("mail", "/mail", "메일")] + ([("suggest", "/suggest", "건의")] if nav_rail is defined and nav_rail else []) + [("more", "/more", "전체")] %}
+{# 결재와 건의는 PC 레일에만 둔다. 모바일 하단 탭은 4칸을 지키고 "전체" 화면에서 연다(suggest_channel.md). #}
+{% set tabs = [("home", "/", "홈"), ("todo", "/todo", "내 할 일"), ("mail", "/mail", "메일")] + ([("edoc", "/edoc", "결재"), ("suggest", "/suggest", "건의")] if nav_rail is defined and nav_rail else []) + [("more", "/more", "전체")] %}
 {% for key, href, label in tabs %}
-<a class="tab{% if active_tab == key %} active{% endif %}" href="{{ href }}"{% if active_tab == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if key == "todo" %}<b class="todo-count js-todo-count" hidden></b>{% elif key == "mail" %}<b class="todo-count js-mail-count" hidden></b>{% elif key == "suggest" %}<b class="todo-count js-suggest-count" hidden></b>{% endif %}</a>
+<a class="tab{% if active_tab == key %} active{% endif %}" href="{{ href }}"{% if active_tab == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if key == "todo" %}<b class="todo-count js-todo-count" hidden></b>{% elif key == "mail" %}<b class="todo-count js-mail-count" hidden></b>{% elif key == "edoc" %}<b class="todo-count js-edoc-count" hidden></b>{% elif key == "suggest" %}<b class="todo-count js-suggest-count" hidden></b>{% endif %}</a>
 {% endfor %}

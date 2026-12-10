@@ -134,7 +134,7 @@ class Keys:
         return f"{prefix}{self._last}"
 
 
-def _text(raw: Mapping, name: str, limit: int, what: str) -> str:
+def clean_text(raw: Mapping, name: str, limit: int, what: str) -> str:
     value = raw.get(name) or ""
     if not isinstance(value, str):
         raise FlowError("설정 형식이 맞지 않습니다.")
@@ -144,7 +144,7 @@ def _text(raw: Mapping, name: str, limit: int, what: str) -> str:
     return value
 
 
-def _number(value: object, what: str) -> str | None:
+def clean_number(value: object, what: str) -> str | None:
     """숫자는 소수 오차가 없게 글자로 둔다."""
     if value in (None, ""):
         return None
@@ -159,11 +159,14 @@ def _number(value: object, what: str) -> str | None:
     return format(number, "f")
 
 
-def _clean_field(raw: object, keys: Keys, used: set[str], where: str) -> dict:
-    if not isinstance(raw, Mapping) or raw.get("kind") not in FIELD_KINDS:
+def clean_field(
+    raw: object, keys: Keys, used: set[str], where: str, kinds: Iterable[str] = FIELD_KINDS
+) -> dict:
+    """항목 설정을 정리한다. 전자결재(edoc_rules.py)는 kinds로 더 많은 종류를 받는다."""
+    if not isinstance(raw, Mapping) or raw.get("kind") not in kinds:
         raise FlowError("설정 형식이 맞지 않습니다.")
     kind = raw["kind"]
-    label = _text(raw, "label", MAX_LABEL, f"{where} 항목 이름")
+    label = clean_text(raw, "label", MAX_LABEL, f"{where} 항목 이름")
     if not label:
         raise FlowError(f"{where}: 항목 이름을 적어 주세요.")
     where = f"{where} '{label}'"
@@ -178,7 +181,7 @@ def _clean_field(raw: object, keys: Keys, used: set[str], where: str) -> dict:
         "kind": kind,
         "label": label,
         "required": bool(raw.get("required")),
-        "help": _text(raw, "help", MAX_HELP, f"{where} 도움말"),
+        "help": clean_text(raw, "help", MAX_HELP, f"{where} 도움말"),
     }
     if kind in ("select", "multiselect"):
         options = raw.get("options") or []
@@ -190,9 +193,9 @@ def _clean_field(raw: object, keys: Keys, used: set[str], where: str) -> dict:
             raise FlowError(f"{where}: 선택지는 {MAX_OPTIONS}개, {TEXT_LENGTH}자까지입니다.")
         result["options"] = cleaned
     elif kind == "number":
-        result["unit"] = _text(raw, "unit", 20, f"{where} 단위")
-        low = _number(raw.get("min"), f"{where} 최소")
-        high = _number(raw.get("max"), f"{where} 최대")
+        result["unit"] = clean_text(raw, "unit", 20, f"{where} 단위")
+        low = clean_number(raw.get("min"), f"{where} 최소")
+        high = clean_number(raw.get("max"), f"{where} 최대")
         if low is not None and high is not None and Decimal(low) > Decimal(high):
             raise FlowError(f"{where}: 최소가 최대보다 큽니다.")
         try:
@@ -236,7 +239,7 @@ def clean_steps(
     last = len(raw) - 1
     for number, item in enumerate(raw):
         kind = item["kind"]
-        label = _text(item, "label", MAX_LABEL, "단계 이름") or STEP_KINDS[kind]
+        label = clean_text(item, "label", MAX_LABEL, "단계 이름") or STEP_KINDS[kind]
         key = item.get("key")
         known = keys.steps.get(key) if isinstance(key, str) else None
         step: Step = {"key": "", "kind": kind, "label": label, "fields": []}
@@ -273,7 +276,7 @@ def clean_steps(
                 {"key": TITLE_KEY, "kind": "text", "label": "제목", "required": True}
             )
             fields = others
-        step["fields"] += [_clean_field(row, keys, used_fields, label) for row in fields]
+        step["fields"] += [clean_field(row, keys, used_fields, label) for row in fields]
         steps.append(step)
         if kind != "register" and has_list(step):
             chosen = item.get("people") or []
@@ -341,7 +344,7 @@ def parse_values(
             if len(value) > MARKDOWN_LENGTH:
                 raise FlowError(f"{label}: {MARKDOWN_LENGTH:,}자까지 쓸 수 있습니다.")
         elif kind == "number":
-            value = _number(first.replace(",", ""), label)
+            value = clean_number(first.replace(",", ""), label)
             if value is not None:
                 number = Decimal(value)
                 if -number.normalize().as_tuple().exponent > item.get("decimals", 0):

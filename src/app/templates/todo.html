@@ -143,8 +143,44 @@
   </ul>
 </section>
 {% endif %}
-{{ rows("처리할 결재", turns, "처리할 결재가 없어요.") }}
-{{ rows("검토할 결재", reviews, "검토할 결재가 없어요.") }}
+{% macro edoc_list(title, list, empty="") %}
+{% if list or empty %}
+<section class="section">
+  <h2>{{ title }} <span class="muted">{{ list|length }}건</span></h2>
+  {% if list %}
+  <ul class="list">
+    {% for row in list %}
+    <li class="row">
+      <a class="list-link" href="/edoc/{{ row.post_id }}">{{ row.title }}</a>
+      <span class="tag">{{ row.status_label }}</span>
+      <span class="spacer"></span>
+      <span class="muted">{{ row.form_name }} · {{ row.drafter_name }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">{{ empty }}</p>{% endif %}
+</section>
+{% endif %}
+{% endmacro %}
+{% if edoc_stalled %}
+<section class="section">
+  <h2>결재자가 비활성인 문서 <span class="muted">{{ edoc_stalled|length }}건</span></h2>
+  <ul class="list">
+    {% for row in edoc_stalled %}
+    <li class="row">
+      <a class="list-link" href="/admin/edoc-forms#stalled">{{ row.number }} {{ row.title }}</a>
+      <span class="spacer"></span>
+      <span class="muted">비활성 {{ row.blocked_name }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{{ edoc_list("결재할 문서", edoc_turns, "결재할 문서가 없어요.") }}
+{{ edoc_list("결재 결과", edoc_results) }}
+{{ edoc_list("새 참조 문서", edoc_references) }}
+{% if not approval_closed or turns %}{{ rows("결재 채널에서 처리할 결재", turns, "처리할 결재가 없어요.") }}{% endif %}
+{% if not approval_closed or reviews %}{{ rows("검토할 결재", reviews, "검토할 결재가 없어요.") }}{% endif %}
 {% if receiving %}{{ rows("수신 대기", receiving, "") }}{% endif %}
 {% if references %}{{ rows("참조 문서", references, "") }}{% endif %}
 {% if notices %}
@@ -183,8 +219,10 @@
   <p class="muted">확인할 글이 없어요.</p>
   {% endfor %}
 </section>
+{% if not approval_closed %}
 {{ rows("내가 올린 결재", drafts, "올린 결재가 없어요.") }}
 {{ rows("내가 처리한 결재", handled, "처리한 결재가 없어요.") }}
+{% endif %}
 {% if flow_registered %}{{ flow_list("내가 등록한 워크플로우", flow_registered) }}{% endif %}
 {% if flow_handled %}{{ flow_list("내가 처리한 워크플로우", flow_handled) }}{% endif %}
 {% endblock %}

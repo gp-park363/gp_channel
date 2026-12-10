@@ -15,6 +15,7 @@
   <header class="menu-head"><h2>시스템 관리</h2></header>
   <a class="menu-row" href="/admin/org"><span class="menu-icon">{{ icon("people") }}</span><span class="menu-text"><strong>조직 관리</strong><small>소속과 사용자</small></span>{{ icon("chevron") }}</a>
   <a class="menu-row" href="/admin/groups"><span class="menu-icon">{{ icon("groups") }}</span><span class="menu-text"><strong>그룹 관리</strong><small>그룹 생성과 그룹 관리자 지정</small></span>{{ icon("chevron") }}</a>
+  <a class="menu-row" href="/admin/edoc-managers"><span class="menu-icon">{{ icon("edoc") }}</span><span class="menu-text"><strong>결재 관리자</strong><small>결재 양식을 만들 사람 지정</small></span>{{ icon("chevron") }}</a>
   <a class="menu-row" href="/admin/suggest-managers"><span class="menu-icon">{{ icon("suggest") }}</span><span class="menu-text"><strong>건의 관리자</strong><small>시스템 건의를 처리할 사람 지정</small></span>{{ icon("chevron") }}</a>
   <a class="menu-row" href="/admin/audit"><span class="menu-icon">{{ icon("lock") }}</span><span class="menu-text"><strong>감사 로그</strong><small>권한 변경과 결재 이력</small></span>{{ icon("chevron") }}</a>
 </section>
@@ -27,6 +28,8 @@
 {% endif %}
 <section class="section menu">
   <header class="menu-head"><h2>바로채널</h2></header>
+  <a class="menu-row" href="/edoc"><span class="menu-icon">{{ icon("edoc") }}</span><span class="menu-text"><strong>결재</strong><small>기안과 결재, 결재함</small></span><b class="menu-count js-edoc-count" hidden></b>{{ icon("chevron") }}</a>
+  {% if is_edoc_manager %}<a class="menu-row" href="/admin/edoc-forms"><span class="menu-icon">{{ icon("settings") }}</span><span class="menu-text"><strong>결재 양식</strong><small>양식 만들기와 고치기, 멈춘 결재</small></span>{{ icon("chevron") }}</a>{% endif %}
   <a class="menu-row" href="/suggest"><span class="menu-icon">{{ icon("suggest") }}</span><span class="menu-text"><strong>시스템 건의</strong><small>불편한 점, 바라는 점 남기기</small></span><b class="menu-count js-suggest-count" hidden></b>{{ icon("chevron") }}</a>
 </section>
 <section class="section menu">
