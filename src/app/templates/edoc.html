@@ -9,7 +9,7 @@
 {# 바뀌면 app.js가 아래 두 칸을 새로 그린다. 쓰던 의견이 있으면 처리 칸은 그대로 두고 알린다. #}
 <div data-edoc-view>
 {% include "partials/edoc_chain.html" %}
-<article class="section mail-view">
+<article class="section mail-view edoc-view">
   <header class="stack mail-header">
     <h2 class="mail-view-title"><span class="tag edoc-{{ edoc.status }}">{{ statuses[edoc.status] }}</span> {{ post.title }}{% if edoc.status != "draft" %} <a class="muted suggest-replies" href="#reply" hx-get="/edoc/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}{% if new_replies %} <b class="edoc-new">새 글 {{ new_replies }}</b>{% endif %}</a>{% endif %}</h2>
     <dl class="mail-people">
@@ -23,6 +23,7 @@
     </dl>
   </header>
   {% if steps %}
+  <h3 class="edoc-part">결재선</h3>
   <ol class="edoc-progress" aria-label="결재선">
     {% for step in steps %}
     {% set current = edoc.status == "in_progress" and step.step_no == edoc.current_step and step.status == "waiting" %}
@@ -38,6 +39,7 @@
   <p class="{{ 'reject-reason' if step.status == 'rejected' else 'flow-comment' }}"><span class="muted">{{ people[step.user_id].name }} {{ "반려 사유" if step.status == "rejected" else "의견" }}</span> {{ step.comment }}</p>
   {% endfor %}
   {% endif %}
+  {% if views or attachments %}<h3 class="edoc-part">내용</h3>{% endif %}
   {% if views %}
   <dl class="flow-values">
     {% for value in views %}
