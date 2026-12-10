@@ -140,6 +140,7 @@ async def editor(
             "pickScopes": rules.PICK_SCOPES,
             "personScopes": rules.PERSON_SCOPES,
             "visibilities": rules.VISIBILITIES,
+            "handoffAssigns": rules.HANDOFF_ASSIGNS,
             "limits": {
                 "fields": rules.MAX_FIELDS,
                 "columns": rules.MAX_COLUMNS,
@@ -213,6 +214,15 @@ async def delete_form(form_id: int, session: SessionDep, authz: AuthzDep) -> Res
     return redirect("/admin/edoc-forms")
 
 
+def handoff_text(setting: dict | None, names: dict[int, str]) -> str:
+    if not setting:
+        return "전달 없음(부서 내부 결재)"
+    places = ", ".join(names.get(one, "") for one in setting["departments"])
+    if setting["assign"] == "fixed":
+        return f"수신 처리 → {places or '부서를 정하지 않음'}"
+    return f"수신 처리 → 기안자가 선택({places or '전체 부서'})"
+
+
 @router.get("/admin/edoc-forms/{form_id}/preview", response_class=HTMLResponse)
 async def preview(
     request: Request, form_id: int, session: SessionDep, authz: AuthzDep
@@ -246,6 +256,7 @@ async def preview(
         inputs=await field_inputs(session, None, definition["fields"], values),
         all_departments=departments,
         line=line,
+        handoff=handoff_text(definition.get("handoff"), names),
         people_url="/admin/edoc-forms/people",
     )
 

@@ -14,6 +14,8 @@
     {% for step in line %}<li><span class="tag blue">{{ step.kind }}</span> <strong>{{ step.label }}</strong> <span class="muted">{{ step.who }}</span></li>
     {% else %}<li class="muted">{{ "기안자 본인 완료" if definition.self_complete else "기안자가 결재선을 정합니다." }}</li>{% endfor %}
   </ol>
+  <h2>승인 후 전달</h2>
+  <p class="muted">{{ handoff }}</p>
   <div class="row"><button type="button" disabled>임시저장</button><button type="button" class="primary" disabled>상신</button></div>
 </section>
 <script src="{{ asset('edoc.js') }}" defer></script>

@@ -19,7 +19,7 @@
         <span><span class="tag edoc-{{ row.status }}">{{ row.status_label }}</span></span>
         <span class="mail-title">
           <span class="mail-subject">{{ row.title }}</span>
-          <span class="muted">{{ row.form_name }}{% if row.number %} · {{ row.number }}{% endif %}{% if row.waiting %} · 차례: {{ row.waiting|join(", ") }}{% endif %}</span>
+          <span class="muted">{{ row.form_name }}{% if row.number %} · {{ row.number }}{% endif %}{% if row.handoff %} · {{ row.handoff }}{% endif %}{% if row.waiting %} · 차례: {{ row.waiting|join(", ") }}{% endif %}</span>
         </span>
         <span class="mail-who">{{ row.drafter_name }}{% if row.department %} <small class="muted">{{ row.department }}</small>{% endif %}</span>
         <time class="muted">{{ row.at|time }}</time>

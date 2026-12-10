@@ -1,5 +1,7 @@
 {% extends "page.html" %}
 {% from "partials/flow_values.html" import flow_files %}
+{% from "partials/flow_fields.html" import people_picker %}
+{% from "partials/edoc_fields.html" import handoff_fields %}
 {% block title %}{{ post.title }} · 결재 · 바로채널{% endblock %}
 {% block main %}
 <main class="page-scroll"><div class="page">
@@ -52,12 +54,12 @@
   </dl>
   {% endif %}
   {% with v = {"attachments": attachments} %}{% include "partials/attachment_list.html" %}{% endwith %}
-  {% if is_drafter and (can_withdraw or edoc.status in ("draft", "rejected", "withdrawn")) %}
+  {% if is_drafter and (can_withdraw or can_redraft or edoc.status == "draft") %}
   <div class="row mail-actions">
     <span class="spacer"></span>
     {% if edoc.status == "draft" %}<a class="button" href="/edoc/{{ post.id }}/edit">이어서 쓰기</a>{% endif %}
     {% if can_withdraw %}<button class="danger" hx-post="/edoc/{{ post.id }}/withdraw" hx-confirm="이 문서를 회수할까요? 결재가 끝나고 기록이 남습니다.">회수</button>{% endif %}
-    {% if edoc.status in ("rejected", "withdrawn") %}<button class="primary" hx-post="/edoc/{{ post.id }}/redraft">다시 기안</button>{% endif %}
+    {% if can_redraft %}<button class="primary" hx-post="/edoc/{{ post.id }}/redraft">다시 기안</button>{% endif %}
   </div>
   {% endif %}
 </article>
@@ -72,6 +74,50 @@
       <button class="danger" name="action" value="reject">반려</button>
     </div>
   </form>
+</section>
+{% endif %}
+{% if sent %}
+<section class="section stack" aria-labelledby="handoff-title">
+  <h2 id="handoff-title">전달 <span class="tag edoc-{{ 'rejected' if sent.row.status == 'returned' else 'in_progress' if sent.row.status in ('waiting', 'processing') else 'approved' }}">{{ sent.status }}</span></h2>
+  <dl class="mail-people">
+    <dt>접수 부서</dt><dd>{{ sent.department or "없음" }}</dd>
+    {% if sent.row.status == "waiting" %}<dt>접수자</dt><dd>{{ sent.receivers|join(", ") }}</dd>{% endif %}
+    {% if sent.assignee %}<dt>담당</dt><dd>{{ sent.assignee }}</dd>{% endif %}
+    {% if sent.row.closed_at %}<dt>{{ sent.status }}</dt><dd><time>{{ sent.row.closed_at|time }}</time></dd>{% endif %}
+  </dl>
+  {% for old in sent.history %}<p class="flow-comment"><span class="muted">지난 반송 사유</span> {{ old.comment }}</p>{% endfor %}
+  {% if sent.row.comment %}<p class="{{ 'reject-reason' if sent.row.status == 'returned' else 'flow-comment' }}"><span class="muted">{{ "처리 결과" if sent.row.status == "done" else "반송 사유" }}</span> {{ sent.row.comment }}</p>{% endif %}
+  {% set vals = '{"handoff_id": "%d"}' % sent.row.id %}
+  {% if sent.can_accept %}<div class="row"><button class="primary" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{"action": "accept", "handoff_id": "{{ sent.row.id }}"}'>접수</button><span class="muted">접수하면 내가 맡아 처리합니다.</span></div>{% endif %}
+  {% if sent.can_finish or sent.can_return %}
+  <form class="stack" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{{ vals }}'>
+    <label>내용 <small class="muted">{{ "처리 결과는 선택, " if sent.can_finish }}반송할 때는 사유 필수</small><textarea name="comment" rows="2" maxlength="{{ comment_length }}"></textarea></label>
+    <div class="row">
+      {% if sent.can_finish %}<button class="primary" name="action" value="finish">처리 완료</button>{% endif %}
+      {% if sent.can_return %}<button class="danger" name="action" value="return">반송</button>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+  {% if sent.can_transfer %}
+  <details class="flow-open"><summary>다른 팀원에게 넘기기</summary>
+    <form class="stack" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{{ vals }}'>
+      <input type="hidden" name="action" value="transfer">
+      {{ people_picker("new_id", "/edoc/%d/team" % post.id, [], 1, "접수 부서의 팀원 찾기") }}
+      <div class="row"><button>넘기기</button></div>
+    </form>
+  </details>
+  {% endif %}
+  {% if resend %}
+  <form class="stack" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{{ vals }}'>
+    <p class="muted">보완할 설명과 파일은 대화에 올린 뒤 다시 보내세요. 내용을 바꿔야 하면 종료하고 다시 기안합니다.</p>
+    {{ handoff_fields(resend) }}
+    <div class="row">
+      <button class="primary" name="action" value="resend">다시 보내기</button>
+      <button type="button" class="danger" hx-post="/edoc/{{ post.id }}/handoff" hx-params="action,handoff_id" hx-vals='{"action": "end", "handoff_id": "{{ sent.row.id }}"}' hx-confirm="더 진행하지 않고 종료할까요?">종료</button>
+    </div>
+  </form>
+  <script src="{{ asset('edoc.js') }}" defer></script>
+  {% endif %}
 </section>
 {% endif %}
 {% if edoc.status != "draft" %}<div hidden data-auto-thread="/edoc/{{ post.id }}/thread"></div>{% endif %}

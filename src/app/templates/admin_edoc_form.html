@@ -26,7 +26,8 @@
   </section>
   <section class="section stack">
     <h2>승인 후 전달</h2>
-    <p class="muted">전달 없음(부서 내부 결재). 다른 부서로 전달하는 설정은 다음 단계에서 열립니다.</p>
+    <p class="muted">승인된 문서를 다른 부서가 접수해 처리하게 합니다. 소속의 기본 접수자에게 가고, 없으면 부서장이 받습니다.</p>
+    <div class="stack" data-part="handoff"></div>
   </section>
   <div class="row">
     <button type="button" hx-post="/admin/edoc-forms/{{ form.id }}/draft" hx-include="#edoc-editor" hx-swap="none">초안 저장</button>

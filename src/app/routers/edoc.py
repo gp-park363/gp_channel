@@ -29,6 +29,7 @@ from app.routers.posts import Files, check_upload_size, require_content, store_a
 from app.routers.suggest import save_revision
 from app.services import edoc as engine
 from app.services import edoc_forms as forms
+from app.services import edoc_handoff as handoff
 from app.services import suggest as suggestions
 from app.services.approvals import people_rows, search_people
 from app.services.audit import record_audit
@@ -38,6 +39,7 @@ from app.services.flow_rules import carry_values, dropped_labels
 from app.services.flow_views import field_inputs
 from app.services.navigation import build_navigation
 from app.services.org import team_ids
+from app.services.permissions import edoc_is_open
 from app.services.realtime import publish_counts
 
 router = APIRouter(tags=["edoc"], include_in_schema=False, dependencies=[Depends(current_user)])
@@ -188,7 +190,69 @@ async def form_page(
         fixed_references=await people_rows(session, definition["references"]),
         people_url=f"/edoc/forms/{form.id}/people",
         max_people=MAX_PEOPLE,
+        handoff=await handoff_form(
+            session,
+            definition.get("handoff"),
+            (edoc.plan.get("handoff") if edoc else None) or {},
+            f"/edoc/forms/{form.id}/receivers",
+        ),
     )
+
+
+async def handoff_form(session, setting: dict | None, plan: dict, url: str) -> dict | None:
+    """접수 부서와 접수자를 고르는 칸. 기안 화면과 다시 보내기가 함께 쓴다."""
+    if not setting:
+        return None
+    departments = handoff.choices(
+        setting, list(await session.scalars(select(Department).order_by(Department.name)))
+    )
+    fixed = setting["assign"] == "fixed"
+    chosen = departments[0].id if fixed and departments else plan.get("department_id")
+    return {
+        "departments": departments,
+        "fixed": fixed,
+        "department_id": chosen,
+        "pick_person": setting["pick_person"],
+        "people": plan.get("people") or [],
+        "url": url,
+    }
+
+
+def read_handoff(form, setting: dict | None) -> dict | None:
+    if not setting:
+        return None
+    chosen = form_ids([form.get("handoff_department")])
+    return {
+        "department_id": chosen[0] if chosen else None,
+        "people": form_ids(form.getlist("handoff_people")),
+    }
+
+
+async def receiver_rows(session, setting: dict | None, department_id: int) -> dict:
+    """그 부서의 기본 접수자 이름과, 접수자를 고를 수 있으면 팀원."""
+    if not setting:
+        raise not_found()
+    departments = list(await session.scalars(select(Department)))
+    if department_id not in {row.id for row in handoff.choices(setting, departments)}:
+        raise bad("고를 수 없는 접수 부서입니다.")
+    default = await people_rows(
+        session, sorted(await handoff.default_receivers(session, department_id))
+    )
+    team = []
+    if setting["pick_person"]:
+        team = await people_rows(session, sorted(await team_ids(session, department_id)))
+    return {
+        "default": [row["name"] for row in default],
+        "team": [{"id": row["id"], "name": row["name"]} for row in team],
+    }
+
+
+@router.get("/edoc/forms/{form_id}/receivers")
+async def form_receivers(
+    form_id: int, department_id: int, session: SessionDep, authz: AuthzDep
+) -> dict:
+    _, version = await usable_form(session, authz, form_id)
+    return await receiver_rows(session, version.definition.get("handoff"), department_id)
 
 
 @router.get("/edoc/new", response_class=HTMLResponse)
@@ -354,7 +418,11 @@ async def save(
     )
     if set(references) - found:
         raise EdocError("참조자에 없거나 비활성인 사용자가 있습니다.")
-    plan = {"line": read_line(submitted, version.definition), "references": references}
+    plan = {
+        "line": read_line(submitted, version.definition),
+        "references": references,
+        "handoff": read_handoff(submitted.form, version.definition.get("handoff")),
+    }
 
     for key, files in submitted.uploads.items():
         if files:
@@ -456,10 +524,19 @@ async def read(request: Request, post_id: int, session: SessionDep, authz: Authz
     source = None
     if edoc.source_post_id and (await authz.edoc_access(edoc.source_post_id)).read:
         source = await session.get(Edoc, edoc.source_post_id)
+    setting = version.definition.get("handoff")
+    sent = await handoff.view(session, edoc, user_id)
+    resend = None
+    if sent and sent.can_resend:
+        plan = edoc.plan.get("handoff") or {}
+        resend = await handoff_form(session, setting, plan, f"/edoc/{post_id}/receivers")
     return await page(
         request,
         authz,
         "edoc.html",
+        sent=sent,
+        resend=resend,
+        can_redraft=await can_redraft(session, edoc),
         post=post,
         edoc=edoc,
         form=form,
@@ -512,11 +589,19 @@ async def delete(post_id: int, session: SessionDep, authz: AuthzDep) -> Response
     return redirect("/edoc?box=draft")
 
 
+async def can_redraft(session, edoc: Edoc) -> bool:
+    """반려·회수되었거나, 승인된 뒤 전달을 종료한 문서."""
+    if edoc.status in ("rejected", "withdrawn"):
+        return True
+    last = await handoff.current(session, edoc.post_id)
+    return last is not None and last.status == "ended"
+
+
 @router.post("/edoc/{post_id}/redraft")
 async def redraft(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
-    """반려·회수된 문서를 복사해 임시저장으로 만든다."""
+    """끝난 문서를 복사해 임시저장으로 만든다."""
     source_post, source = await visible_edoc(session, authz, post_id)
-    if source.drafter_id != authz.user.id or source.status not in ("rejected", "withdrawn"):
+    if source.drafter_id != authz.user.id or not await can_redraft(session, source):
         raise HTTPException(status.HTTP_409_CONFLICT, "다시 기안할 수 있는 문서가 아닙니다.")
     form, old = await form_of(session, source)
     _, version = await usable_form(session, authz, form.id)
@@ -561,6 +646,67 @@ async def act(
     return redirect(f"/edoc/{post_id}")
 
 
+@router.get("/edoc/{post_id}/receivers")
+async def resend_receivers(
+    post_id: int, department_id: int, session: SessionDep, authz: AuthzDep
+) -> dict:
+    _, edoc = await visible_edoc(session, authz, post_id)
+    if edoc.drafter_id != authz.user.id:
+        raise not_found()
+    _, version = await form_of(session, edoc)
+    return await receiver_rows(session, version.definition.get("handoff"), department_id)
+
+
+@router.get("/edoc/{post_id}/team")
+async def handoff_team(
+    post_id: int, session: SessionDep, authz: AuthzDep, q: Search = ""
+) -> list[dict[str, object]]:
+    """담당자를 넘길 수 있는 접수 부서의 팀원."""
+    _, edoc = await visible_edoc(session, authz, post_id)
+    sent = await handoff.view(session, edoc, authz.user.id)
+    if sent is None or not sent.can_transfer:
+        raise not_found()
+    team = await team_ids(session, sent.row.department_id)
+    return await search_people(session, q, [sent.row.assignee_id or 0], team)
+
+
+@router.post("/edoc/{post_id}/handoff")
+async def act_on_handoff(
+    request: Request,
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    action: Annotated[str, Form(pattern="^(accept|return|finish|transfer|resend|end)$")],
+    handoff_id: Annotated[int, Form()],
+    comment: Annotated[str, Form(max_length=10_000)] = "",
+    new_id: Annotated[int | None, Form()] = None,
+) -> Response:
+    """전달받은 문서의 접수, 반송, 처리 완료, 넘기기와 기안자의 다시 보내기, 종료."""
+    await visible_edoc(session, authz, post_id)
+    user_id = authz.user.id
+    try:
+        edoc = await engine.lock_edoc(session, post_id)
+        if action == "accept":
+            await handoff.accept(session, edoc, handoff_id, user_id)
+        elif action == "return":
+            await handoff.send_back(session, edoc, handoff_id, user_id, comment)
+        elif action == "finish":
+            await handoff.finish(session, edoc, handoff_id, user_id, comment)
+        elif action == "transfer":
+            await handoff.transfer(session, edoc, handoff_id, user_id, new_id)
+        elif action == "end":
+            await handoff.end(session, edoc, handoff_id, user_id)
+        else:
+            _, version = await form_of(session, edoc)
+            setting = version.definition["handoff"]
+            plan = read_handoff(await request.form(), setting)
+            await handoff.resend(session, edoc, setting, handoff_id, user_id, plan)
+    except EdocError as error:
+        raise failed(error) from error
+    await session.commit()
+    return redirect(f"/edoc/{post_id}")
+
+
 @router.post("/edoc/{post_id}/withdraw")
 async def withdraw(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
     await visible_edoc(session, authz, post_id)
@@ -596,7 +742,7 @@ async def open_thread(session, authz, post_id: int) -> Post:
     """결재와 답글이 겹쳐도 끝난 뒤에 답글이 남지 않도록 문서 행을 잡고 본다."""
     post, _ = await visible_edoc(session, authz, post_id)
     edoc = await engine.lock_edoc(session, post_id)
-    if edoc.status != "in_progress":
+    if not await edoc_is_open(session, edoc):
         raise HTTPException(status.HTTP_409_CONFLICT, "끝난 문서의 대화는 읽기만 됩니다.")
     if not (await authz.edoc_access(post_id)).reply_write:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "참여자만 글을 쓸 수 있습니다.")

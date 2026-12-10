@@ -1,7 +1,7 @@
 {% extends "page.html" %}
 {% from "partials/icons.html" import icon %}
 {% from "partials/flow_fields.html" import people_picker %}
-{% from "partials/edoc_fields.html" import edoc_fields %}
+{% from "partials/edoc_fields.html" import edoc_fields, handoff_fields %}
 {% block title %}{{ form.name }} · 결재 · 바로채널{% endblock %}
 {% block content %}
 <a class="back" href="{{ '/edoc?box=draft' if post else '/edoc/new' }}">{{ icon("back") }}{{ "임시저장" if post else "양식 고르기" }}</a>
@@ -31,6 +31,7 @@
     <ol class="edoc-line-steps"></ol>
     {% if definition.allow_extra %}<div class="row"><button type="button" data-add-line="approve">+ 결재자</button><button type="button" data-add-line="agree">+ 합의자</button></div>{% endif %}
   </fieldset>
+  {% if handoff %}<h2>승인 후 전달</h2>{{ handoff_fields(handoff) }}{% endif %}
   <fieldset class="planner-group">
     <legend>참조자 <small class="muted">선택</small></legend>
     <p class="muted">상신된 뒤 문서를 읽고 대화에 참여합니다.{% if fixed_references %} 양식이 정한 참조자: {{ fixed_references|map(attribute="name")|join(", ") }}{% endif %}</p>
@@ -42,7 +43,7 @@
     <span class="spacer"></span>
     {% if post %}<button type="button" class="danger" hx-post="/edoc/{{ post.id }}/delete" hx-params="none" hx-confirm="임시저장한 문서를 지울까요?">지우기</button>{% endif %}
   </div>
-  <p class="muted">상신하면 내용이 잠깁니다. 첫 승인 전까지 회수할 수 있습니다.</p>
+  <p class="muted">상신하면 내용이 잠깁니다.{% if not definition.self_complete %} 첫 승인 전까지 회수할 수 있습니다.{% endif %}</p>
 </form>
 <script src="{{ asset('edoc.js') }}" defer></script>
 {% endblock %}

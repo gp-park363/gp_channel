@@ -53,6 +53,8 @@ ASSIGN_KINDS = {
 }
 PICK_SCOPES = {"all": "전체 사용자", "department": "기안 부서", "list": "명단"}
 PERSON_SCOPES = {"all": "전체 사용자", "department": "기안 부서", "listed": "특정 부서"}
+HANDOFF_KINDS = {"receive": "수신 처리"}
+HANDOFF_ASSIGNS = {"fixed": "양식에 정한 부서", "pick": "기안자가 선택"}
 VISIBILITIES = {
     "participants": "참여자만",
     "department": "승인된 뒤 기안 부서도",
@@ -89,6 +91,7 @@ def empty_definition(name: str, code: str) -> dict:
         "self_complete": False,
         "allow_extra": False,
         "references": [],
+        "handoff": None,
     }
 
 
@@ -185,6 +188,26 @@ def _clean_step(raw: object, keys: Keys, used: set[str]) -> dict:
     return step
 
 
+def _clean_handoff(raw: object) -> dict | None:
+    """승인 후 전달. 없으면 None이다."""
+    if not raw:
+        return None
+    if (
+        not isinstance(raw, Mapping)
+        or raw.get("kind") not in HANDOFF_KINDS
+        or raw.get("assign") not in HANDOFF_ASSIGNS
+    ):
+        raise EdocError("설정 형식이 맞지 않습니다.")
+    departments = _ids(raw.get("departments"), 100)
+    return {
+        "kind": raw["kind"],
+        "assign": raw["assign"],
+        # 고정이면 하나, 기안자가 선택하면 고를 수 있는 부서(비면 전체)
+        "departments": departments[:1] if raw["assign"] == "fixed" else departments,
+        "pick_person": bool(raw.get("pick_person")),
+    }
+
+
 def clean_definition(raw: object, earlier: Iterable[Mapping]) -> dict:
     """화면에서 온 양식을 정리한다. earlier는 이 양식의 이전 판과 초안이다."""
     if not isinstance(raw, Mapping):
@@ -225,6 +248,7 @@ def clean_definition(raw: object, earlier: Iterable[Mapping]) -> dict:
             "self_complete": bool(raw.get("self_complete")),
             "allow_extra": bool(raw.get("allow_extra")),
             "references": _ids(raw.get("references")),
+            "handoff": _clean_handoff(raw.get("handoff")),
         }
     except FlowError as error:
         raise EdocError(str(error)) from error
@@ -244,6 +268,11 @@ def check_publish(definition: Mapping, active: set[int], departments: set[int]) 
         raise EdocError("기안할 수 있는 소속에 없는 소속이 있습니다.")
     if set(definition["references"]) - active:
         raise EdocError("참조자에 비활성인 사용자가 있습니다.")
+    handoff = definition.get("handoff")
+    if handoff and handoff["assign"] == "fixed" and not handoff["departments"]:
+        raise EdocError("승인 후 전달: 접수 부서를 정해 주세요.")
+    if handoff and set(handoff["departments"]) - departments:
+        raise EdocError("승인 후 전달: 없는 부서가 있습니다.")
     steps = definition["steps"]
     if definition["self_complete"]:
         if steps or definition["allow_extra"]:
@@ -477,7 +506,7 @@ def arrange(steps: Sequence[LineStep]) -> list[LineStep]:
 
 
 def samples() -> list[dict]:
-    """부서 안에서 끝나는 양식 두 가지. 부서를 거쳐 가는 양식은 다음 단계에서 더한다."""
+    """부서 안에서 끝나는 양식과 다른 부서가 처리하는 양식. 연계 결재는 다음 단계에서 더한다."""
 
     def item(number: int, kind: str, label: str, required: bool = True, **extra: object) -> dict:
         return {"key": f"f{number}", "kind": kind, "label": label, "required": required, **extra}
@@ -504,6 +533,38 @@ def samples() -> list[dict]:
             "steps": [head, agree],
         },
         {
+            **empty_definition("구매요청서", "구매요청"),
+            "description": "필요한 물품을 구매부서에 요청합니다.",
+            "allow_extra": True,
+            "fields": [
+                item(
+                    1,
+                    "table",
+                    "구매 품목",
+                    help="금액은 수량에 추정 단가를 곱해 적어 주세요.",
+                    columns=[
+                        item(2, "text", "품목명"),
+                        item(3, "text", "규격", False),
+                        item(4, "number", "수량", unit="", min="1", max=None, decimals=0),
+                        item(5, "money", "추정 단가"),
+                        item(6, "money", "금액"),
+                    ],
+                ),
+                item(7, "money", "총 추정 금액"),
+                item(8, "date", "희망 납기일"),
+                item(9, "markdown", "사용 목적"),
+                item(10, "text", "예산 계정"),
+            ],
+            "steps": [agree, head],
+            # 연계 결재(구매품의서)가 열리기 전에는 구매부서가 접수해 처리한다.
+            "handoff": {
+                "kind": "receive",
+                "assign": "fixed",
+                "departments": [],
+                "pick_person": True,
+            },
+        },
+        {
             **empty_definition("지출결의서", "지출"),
             "description": "비용 지급 승인",
             "allow_extra": True,
@@ -525,5 +586,24 @@ def samples() -> list[dict]:
                 item(9, "file", "세금계산서·영수증"),
             ],
             "steps": [agree, head],
+        },
+        {
+            **empty_definition("경력증명서 신청", "증명"),
+            "description": "인사부서가 접수해 발급합니다. 발급한 파일은 올리지 않습니다.",
+            "fields": [
+                item(1, "select", "용도", options=["제출용", "금융기관", "비자", "기타"]),
+                item(2, "text", "제출처", False),
+                item(3, "number", "부수", unit="부", min="1", max="20", decimals=0),
+                item(4, "select", "주민등록번호 뒷자리", options=["표기하지 않음", "표기함"]),
+                item(5, "select", "받는 방법", options=["직접 수령", "메일", "등기우편"]),
+            ],
+            "steps": [],
+            "self_complete": True,
+            "handoff": {
+                "kind": "receive",
+                "assign": "fixed",
+                "departments": [],
+                "pick_person": False,
+            },
         },
     ]

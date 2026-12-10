@@ -20,6 +20,7 @@ from app.models import (
     ApprovalStep,
     Channel,
     Edoc,
+    EdocHandoff,
     EdocReference,
     EdocStep,
     EventAttendee,
@@ -55,6 +56,9 @@ KINDS = {
     "flow_returned": Kind("보완 요청이 왔습니다", "flow", 85),
     "edoc_turn": Kind("결재 차례입니다", "approval", 90),
     "edoc_result": Kind("결재가 끝났습니다", "approval_result", 70),
+    "edoc_receive": Kind("접수할 문서가 왔습니다", "approval", 80),
+    "edoc_returned": Kind("보낸 문서가 반송되었습니다", "approval_result", 75),
+    "edoc_done": Kind("신청한 문서의 처리가 끝났습니다", "approval_result", 60),
     "edoc_reference": Kind("참조 문서가 왔습니다", "approval_reference", 30),
     "approval_review": Kind("검토 요청이 왔습니다", "approval", 80),
     "approval_result": Kind("결재가 끝났습니다", "approval_result", 70),
@@ -349,6 +353,22 @@ async def edoc_pending(session: AsyncSession, kind: str, post_id: int, user_id: 
     if kind == "edoc_reference":
         row = await session.get(EdocReference, (post_id, user_id))
         return row is not None and row.read_at is None
+    if kind in ("edoc_receive", "edoc_returned", "edoc_done"):
+        row = await session.scalar(
+            select(EdocHandoff)
+            .where(EdocHandoff.post_id == post_id)
+            .order_by(EdocHandoff.id.desc())
+            .limit(1)
+        )
+        if row is None:
+            return False
+        if kind == "edoc_receive":
+            return row.status == "waiting" or (
+                row.status == "processing" and row.assignee_id == user_id
+            )
+        if kind == "edoc_returned":
+            return row.status == "returned"
+        return row.status == "done" and row.seen_at is None
     return edoc.status in ("approved", "rejected") and edoc.result_seen_at is None
 
 

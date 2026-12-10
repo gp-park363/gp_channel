@@ -152,7 +152,7 @@
     {% for row in list %}
     <li class="row">
       <a class="list-link" href="/edoc/{{ row.post_id }}">{{ row.title }}</a>
-      <span class="tag">{{ row.status_label }}</span>
+      <span class="tag">{{ row.handoff or row.status_label }}</span>
       <span class="spacer"></span>
       <span class="muted">{{ row.form_name }} · {{ row.drafter_name }}</span>
     </li>
@@ -177,7 +177,10 @@
 </section>
 {% endif %}
 {{ edoc_list("결재할 문서", edoc_turns, "결재할 문서가 없어요.") }}
+{{ edoc_list("접수할 문서", edoc_receives) }}
+{{ edoc_list("반송된 문서", edoc_returned) }}
 {{ edoc_list("결재 결과", edoc_results) }}
+{{ edoc_list("처리가 끝난 문서", edoc_handled) }}
 {{ edoc_list("새 참조 문서", edoc_references) }}
 {% if not approval_closed or turns %}{{ rows("결재 채널에서 처리할 결재", turns, "처리할 결재가 없어요.") }}{% endif %}
 {% if not approval_closed or reviews %}{{ rows("검토할 결재", reviews, "검토할 결재가 없어요.") }}{% endif %}

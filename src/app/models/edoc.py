@@ -28,6 +28,13 @@ EDOC_STATUSES = {
     "rejected": "반려",
     "withdrawn": "회수",
 }
+EDOC_HANDOFF_STATUSES = {
+    "waiting": "접수 대기",
+    "processing": "처리 중",
+    "done": "처리 완료",
+    "returned": "반송",
+    "ended": "종료",
+}
 EDOC_STEP_KINDS = {"approve": "결재", "agree": "합의"}
 
 
@@ -136,6 +143,49 @@ class EdocReference(Base):
     post_id: Mapped[int] = mapped_column(ForeignKey("edoc.post_id"), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True, index=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EdocHandoff(Base):
+    """승인된 문서를 다른 부서에 전달한 기록. 다시 보내면 행이 늘고 마지막 행이 지금 상태다."""
+
+    __tablename__ = "edoc_handoff"
+    __table_args__ = (
+        CheckConstraint("kind IN ('receive', 'next')", name="kind"),
+        CheckConstraint(
+            "status IN ('waiting', 'processing', 'done', 'returned', 'ended')", name="status"
+        ),
+        Index(
+            "ix_edoc_handoff_open",
+            "post_id",
+            unique=True,
+            postgresql_where=text("status IN ('waiting', 'processing')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("edoc.post_id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    # 보내려는데 부서가 이미 없어졌으면 비운 채 반송으로 남긴다.
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("department.id"))
+    status: Mapped[str] = mapped_column(String(20))
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"), index=True)
+    # 반송 사유 또는 처리 결과
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    # 기안자가 처리 완료를 본 때
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EdocHandoffTarget(Base):
+    """전달받은 사람. 보낼 때 복사하므로 나중에 기본 접수자가 바뀌어도 그대로다."""
+
+    __tablename__ = "edoc_handoff_target"
+
+    handoff_id: Mapped[int] = mapped_column(ForeignKey("edoc_handoff.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True, index=True)
 
 
 class EdocCounter(Base):

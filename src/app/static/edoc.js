@@ -82,6 +82,34 @@
   }
   document.querySelectorAll(".edoc-table").forEach(setupTable);
 
+  // 접수 부서를 고르면 기본 접수자와 고를 수 있는 팀원을 보여 준다.
+  document.querySelectorAll(".edoc-handoff").forEach((area) => {
+    const select = area.querySelector("select");
+    const note = area.querySelector("[data-default]");
+    const team = area.querySelector("[data-team]");
+    const chosen = new Set(JSON.parse(area.dataset.people));
+    let serial = 0;
+    async function load() {
+      serial += 1;
+      const current = serial;
+      const id = select ? select.value : area.dataset.department;
+      note.textContent = "";
+      team.hidden = true;
+      team.querySelector("div").replaceChildren();
+      if (!id) return;
+      const response = await fetch(`${area.dataset.url}?department_id=${id}`);
+      if (!response.ok || current !== serial) return;
+      const data = await response.json();
+      note.textContent = data.default.length ? `기본 접수자: ${data.default.join(", ")}` : "이 부서에는 접수자나 부서장이 없습니다.";
+      team.querySelector("div").replaceChildren(...data.team.map((one) =>
+        make("label", { className: "check" },
+          make("input", { type: "checkbox", name: "handoff_people", value: one.id, checked: chosen.has(one.id) }), one.name)));
+      team.hidden = !data.team.length;
+    }
+    if (select) select.addEventListener("change", () => { chosen.clear(); load(); });
+    load();
+  });
+
   // 결재선. 양식의 단계는 빼거나 서로 순서를 바꿀 수 없고, 더한 단계만 옮긴다.
   const box = document.querySelector(".edoc-line");
   if (!box) return;

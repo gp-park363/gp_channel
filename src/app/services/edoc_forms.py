@@ -22,6 +22,7 @@ from app.models import (
 from app.services.admin import is_admin_email
 from app.services.approvals import people_rows
 from app.services.audit import record_audit
+from app.services.edoc_handoff import default_receivers
 from app.services.edoc_rules import (
     EdocError,
     check_publish,
@@ -218,6 +219,14 @@ async def publish(session: AsyncSession, form: EdocForm, raw: object, actor_id: 
             if head is None:
                 raise EdocError(
                     f"'{step['label']}': {finder.names[step['department_id']]}에 부서장이 없습니다."
+                    " 조직 관리에서 먼저 지정해 주세요."
+                )
+    handoff = draft.definition["handoff"]
+    if handoff:
+        for one in handoff["departments"]:
+            if not await default_receivers(session, one):
+                raise EdocError(
+                    f"승인 후 전달: {finder.names[one]}에 접수자나 부서장이 없습니다."
                     " 조직 관리에서 먼저 지정해 주세요."
                 )
     latest = await session.scalar(

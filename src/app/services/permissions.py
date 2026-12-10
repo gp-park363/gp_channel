@@ -30,6 +30,8 @@ from app.models import (
     Channel,
     Department,
     Edoc,
+    EdocHandoff,
+    EdocHandoffTarget,
     EdocManager,
     EdocReference,
     EdocStep,
@@ -50,6 +52,7 @@ from app.models import (
     UserDepartment,
 )
 from app.services.admin import is_admin_email
+from app.services.org import HeadFinder
 
 PERMISSIONS = ("read", "write", "reply_read", "reply_write")
 Layer = Mapping[str, str | None]
@@ -371,7 +374,7 @@ async def suggest_viewers(session: AsyncSession, root_post_id: int) -> set[int]:
 
 
 async def edoc_participants(session: AsyncSession, post_id: int) -> set[int]:
-    """결재 문서의 참여자: 기안자와, 상신한 뒤의 결재자·합의자·참조자."""
+    """결재 문서의 참여자: 기안자와, 상신한 뒤의 결재자·합의자·참조자·접수자."""
     edoc = await session.get(Edoc, post_id)
     if edoc is None:
         return set()
@@ -381,10 +384,43 @@ async def edoc_participants(session: AsyncSession, post_id: int) -> set[int]:
             await session.scalars(
                 select(EdocStep.user_id)
                 .where(EdocStep.post_id == post_id)
-                .union(select(EdocReference.user_id).where(EdocReference.post_id == post_id))
+                .union(
+                    select(EdocReference.user_id).where(EdocReference.post_id == post_id),
+                    select(EdocHandoffTarget.user_id)
+                    .join(EdocHandoff, EdocHandoff.id == EdocHandoffTarget.handoff_id)
+                    .where(EdocHandoff.post_id == post_id),
+                    select(EdocHandoff.assignee_id).where(
+                        EdocHandoff.post_id == post_id, EdocHandoff.assignee_id.is_not(None)
+                    ),
+                )
             )
         )
+    if edoc.status == "approved":
+        # 전달받은 부서의 부서장도 본다.
+        places = set(
+            await session.scalars(
+                select(EdocHandoff.department_id).where(
+                    EdocHandoff.post_id == post_id, EdocHandoff.department_id.is_not(None)
+                )
+            )
+        )
+        if places:
+            finder = await HeadFinder.load(session)
+            people |= {head for one in places if (head := finder.find(one, 0)[0]) is not None}
     return people
+
+
+async def edoc_is_open(session: AsyncSession, edoc: Edoc) -> bool:
+    """대화를 쓸 수 있는가. 결재 중이거나, 승인된 뒤 전달이 아직 남아 있을 때다."""
+    if edoc.status != "approved":
+        return edoc.status == "in_progress"
+    last = await session.scalar(
+        select(EdocHandoff.status)
+        .where(EdocHandoff.post_id == edoc.post_id)
+        .order_by(EdocHandoff.id.desc())
+        .limit(1)
+    )
+    return last in ("waiting", "processing", "returned")
 
 
 MAIL_PARTICIPANT = ChannelAccess(read=True, write=False, reply_read=True, reply_write=True)
@@ -593,7 +629,9 @@ class Authorizer:
             return NO_ACCESS
         if self.user.id in await edoc_participants(self.session, root_post_id):
             return ChannelAccess(
-                read=True, reply_read=True, reply_write=edoc.status == "in_progress"
+                read=True,
+                reply_read=True,
+                reply_write=await edoc_is_open(self.session, edoc),
             )
         if edoc.status != "approved" or edoc.visibility == "participants":
             return NO_ACCESS

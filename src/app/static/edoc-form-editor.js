@@ -179,19 +179,50 @@
     return row;
   }
 
+  // 고른 소속의 번호를 target[name]에 담는 체크 목록
+  function departmentChecks(target, name) {
+    return data.departments.map((row) => {
+      const box = make("input", { type: "checkbox", checked: target[name].includes(row.id) });
+      box.addEventListener("change", () => {
+        target[name] = target[name].filter((one) => one !== row.id);
+        if (box.checked) target[name].push(row.id);
+        changed();
+      });
+      return make("label", { className: "check" }, box, row.name);
+    });
+  }
+
+  function drawHandoff() {
+    const area = part("handoff");
+    const kind = make("select", {}, make("option", { value: "", textContent: "전달 없음(부서 내부 결재)" }),
+      make("option", { value: "receive", textContent: "수신 처리(다른 부서가 접수)" }));
+    kind.value = definition.handoff ? definition.handoff.kind : "";
+    kind.addEventListener("change", () => {
+      definition.handoff = kind.value ? { kind: kind.value, assign: "fixed", departments: [], pick_person: false } : null;
+      changed();
+      drawHandoff();
+    });
+    area.replaceChildren(labeled("전달 방식", kind));
+    const handoff = definition.handoff;
+    if (!handoff) return;
+    area.append(labeled("접수 부서", choice(handoff, "assign", "접수 부서를 정하는 방법", data.handoffAssigns, () => { handoff.departments = []; drawHandoff(); })));
+    if (handoff.assign === "fixed") {
+      const target = { department_id: handoff.departments[0] };
+      const select = departmentChoice(target, "접수 부서");
+      select.addEventListener("change", () => { handoff.departments = select.value ? [Number(select.value)] : []; });
+      area.append(select);
+    } else {
+      area.append(make("details", { open: handoff.departments.length > 0 },
+        make("summary", { textContent: "고를 수 있는 부서 (고르지 않으면 전체)" }), ...departmentChecks(handoff, "departments")));
+    }
+    area.append(check(handoff, "pick_person", "기안자가 접수자를 고를 수 있음"));
+  }
+
   function drawBasic() {
     const departments = make("details", {}, make("summary", { textContent: "기안할 수 있는 소속" }));
     const names = data.departments.filter((row) => definition.departments.includes(row.id)).map((row) => row.name);
     departments.append(make("p", { className: "muted", textContent: "고르지 않으면 모두 기안합니다. 고른 소속의 하위 소속도 기안할 수 있습니다." }),
-      ...data.departments.map((row) => {
-        const box = make("input", { type: "checkbox", checked: definition.departments.includes(row.id) });
-        box.addEventListener("change", () => {
-          definition.departments = definition.departments.filter((one) => one !== row.id);
-          if (box.checked) definition.departments.push(row.id);
-          changed();
-        });
-        return make("label", { className: "check" }, box, row.name);
-      }));
+      ...departmentChecks(definition, "departments"));
     departments.open = names.length > 0;
     part("basic").replaceChildren(
       labeled("이름", textInput(definition, "name", "양식 이름", { maxLength: 100 })),
@@ -245,5 +276,6 @@
   form.addEventListener("submit", (event) => event.preventDefault());
   window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault(); });
   drawBasic();
+  drawHandoff();
   draw();
 })();

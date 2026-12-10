@@ -36,3 +36,18 @@
 {% endif %}
 {% endfor %}
 {% endmacro %}
+{% macro handoff_fields(handoff) %}
+<div class="stack edoc-handoff" data-url="{{ handoff.url }}" data-people='{{ handoff.people|tojson }}' data-department="{{ handoff.department_id or '' }}">
+  {% if handoff.fixed %}<p>접수 부서: <strong>{{ handoff.departments|map(attribute="name")|join("") }}</strong></p>
+  {% else %}
+  <label><span>접수 부서 <b class="required">필수</b></span>
+    <select name="handoff_department" required>
+      <option value="">고르세요</option>
+      {% for row in handoff.departments %}<option value="{{ row.id }}"{% if row.id == handoff.department_id %} selected{% endif %}>{{ row.name }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <p class="muted" data-default aria-live="polite"></p>
+  <fieldset class="flow-options" data-team hidden><legend>접수자 <small class="muted">고르지 않으면 기본 접수자에게 갑니다</small></legend><div></div></fieldset>
+</div>
+{% endmacro %}

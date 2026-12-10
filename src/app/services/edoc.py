@@ -7,13 +7,15 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.markdown import render_markdown
 from app.core.templating import LOCAL_TZ
 from app.models import (
+    EDOC_HANDOFF_STATUSES,
     EDOC_STATUSES,
     Attachment,
     Department,
@@ -21,12 +23,14 @@ from app.models import (
     EdocCounter,
     EdocForm,
     EdocFormVersion,
+    EdocHandoff,
+    EdocHandoffTarget,
     EdocReference,
     EdocStep,
     Post,
     User,
 )
-from app.services import notify
+from app.services import edoc_handoff, notify
 from app.services.approvals import people_rows
 from app.services.audit import record_audit
 from app.services.edoc_forms import allowed_departments, published_version
@@ -46,6 +50,7 @@ PAGE_SIZE = 50
 COMMENT_LENGTH = 1000
 BOXES = {
     "turn": "결재할 문서",
+    "receive": "접수할 문서",
     "mine": "내가 올린 문서",
     "done": "처리한 문서",
     "reference": "참조 문서",
@@ -342,6 +347,13 @@ async def _close(session: AsyncSession, edoc: Edoc, status: str, now: datetime) 
     edoc.retain_until = retain_until(now, version.definition["retention_years"])
 
 
+async def _send(session: AsyncSession, edoc: Edoc, actor_id: int) -> None:
+    """승인된 문서를 양식이 정한 대로 다른 부서에 보낸다."""
+    version = await session.get(EdocFormVersion, edoc.version_id)
+    if handoff := version.definition.get("handoff"):
+        await edoc_handoff.start(session, edoc, handoff, actor_id)
+
+
 async def submit(session: AsyncSession, edoc: Edoc, post: Post, drafter: User) -> None:
     """결재선을 사람으로 풀어 복사하고 첫 단계를 시작한다."""
     if edoc.status != "draft":
@@ -360,6 +372,8 @@ async def submit(session: AsyncSession, edoc: Edoc, post: Post, drafter: User) -
     if not definition["self_complete"] and not any(step.kind == "approve" for step in line):
         raise EdocError("결재할 사람이 없습니다. 결재선을 확인해 주세요.")
 
+    if handoff := definition.get("handoff"):
+        await edoc_handoff.check_plan(session, handoff, edoc.plan.get("handoff") or {})
     people = {one for step in line for one in step.people} | {drafter.id}
     references = {*definition["references"], *edoc.plan.get("references", [])} - people
     active = set(
@@ -396,6 +410,8 @@ async def submit(session: AsyncSession, edoc: Edoc, post: Post, drafter: User) -
     if line:
         await notify.enqueue(session, "edoc_turn", edoc.post_id, line[0].people, drafter.id)
     await notify.enqueue(session, "edoc_reference", edoc.post_id, references, drafter.id)
+    if not line:
+        await _send(session, edoc, drafter.id)
     await publish_counts(session, await edoc_participants(session, edoc.post_id))
 
 
@@ -458,6 +474,7 @@ async def act(
                 await notify.enqueue(session, "edoc_turn", edoc.post_id, people, user_id)
             else:
                 await _close(session, edoc, "approved", now)
+                await _send(session, edoc, user_id)
                 await notify.enqueue(
                     session, "edoc_result", edoc.post_id, [edoc.drafter_id], user_id
                 )
@@ -497,6 +514,8 @@ async def mark_seen(session: AsyncSession, edoc: Edoc, user_id: int) -> bool:
     ):
         edoc.result_seen_at = now
         changed = True
+    if edoc.drafter_id == user_id and edoc.status == "approved":
+        changed = await edoc_handoff.mark_seen(session, edoc) or changed
     return changed
 
 
@@ -516,6 +535,35 @@ class EdocRow:
     at: datetime
     # 지금 차례인 사람
     waiting: list[str] = field(default_factory=list)
+    # 승인 뒤 전달의 상태
+    handoff: str = ""
+
+
+def _handoff(*conditions):
+    return exists().where(EdocHandoff.post_id == Edoc.post_id, *conditions)
+
+
+def _latest_handoff(status: str, *conditions):
+    """마지막으로 보낸 전달이 이 상태인가."""
+    newer = aliased(EdocHandoff)
+    return _handoff(
+        EdocHandoff.status == status,
+        ~exists().where(newer.post_id == Edoc.post_id, newer.id > EdocHandoff.id),
+        *conditions,
+    )
+
+
+def _receiving(user_id: int):
+    """내가 접수하거나 처리할 차례."""
+    mine = exists().where(
+        EdocHandoffTarget.handoff_id == EdocHandoff.id, EdocHandoffTarget.user_id == user_id
+    )
+    return _handoff(
+        or_(
+            and_(EdocHandoff.status == "waiting", mine),
+            and_(EdocHandoff.status == "processing", EdocHandoff.assignee_id == user_id),
+        )
+    )
 
 
 def _turn(user_id: int):
@@ -527,17 +575,40 @@ def _turn(user_id: int):
     )
 
 
-def _box(box: str, user_id: int) -> list:
+def _box(box: str, user_id: int, headed: Sequence[int] = ()) -> list:
     if box == "turn":
         return [Edoc.status == "in_progress", _turn(user_id)]
+    if box == "to_receive":
+        return [_receiving(user_id)]
+    if box == "receive":
+        # 부서장은 팀원이 맡은 것까지 본다.
+        under = _handoff(
+            EdocHandoff.status.in_(("waiting", "processing")),
+            EdocHandoff.department_id.in_(headed),
+        )
+        return [or_(_receiving(user_id), under)]
+    if box == "returned":
+        return [Edoc.drafter_id == user_id, _latest_handoff("returned")]
+    if box == "handled":
+        return [
+            Edoc.drafter_id == user_id,
+            _latest_handoff("done", EdocHandoff.seen_at.is_(None)),
+        ]
     if box == "mine":
         return [Edoc.status != "draft", Edoc.drafter_id == user_id]
     if box == "done":
         return [
-            exists().where(
-                EdocStep.post_id == Edoc.post_id,
-                EdocStep.user_id == user_id,
-                EdocStep.status != "waiting",
+            or_(
+                exists().where(
+                    EdocStep.post_id == Edoc.post_id,
+                    EdocStep.user_id == user_id,
+                    EdocStep.status != "waiting",
+                ),
+                _handoff(
+                    EdocHandoff.status.in_(("done", "returned")),
+                    or_(EdocHandoff.assignee_id == user_id, EdocHandoff.closed_by == user_id),
+                    EdocHandoff.closed_by.is_not(None),
+                ),
             )
         ]
     if box in ("reference", "unread_reference"):
@@ -557,6 +628,10 @@ def _box(box: str, user_id: int) -> list:
 async def box_rows(
     session: AsyncSession, box: str, user_id: int, *, q: str = "", page: int = 1
 ) -> tuple[list[EdocRow], bool]:
+    headed: list[int] = []
+    if box == "receive":
+        finder = await HeadFinder.load(session)
+        headed = [one for one in finder.parents if finder.find(one, 0)[0] == user_id]
     at = func.coalesce(Edoc.submitted_at, Post.edited_at, Post.created_at)
     query = (
         select(Edoc, Post.title, EdocForm.name, User.name, Department.name, at)
@@ -565,7 +640,7 @@ async def box_rows(
         .join(EdocForm, EdocForm.id == EdocFormVersion.form_id)
         .join(User, User.id == Edoc.drafter_id)
         .outerjoin(Department, Department.id == Edoc.department_id)
-        .where(Post.deleted_at.is_(None), *_box(box, user_id))
+        .where(Post.deleted_at.is_(None), *_box(box, user_id, headed))
     )
     if q.strip():
         query = query.where(
@@ -576,7 +651,7 @@ async def box_rows(
             )
         )
     # 결재할 문서는 오래 기다린 것부터, 나머지는 새 것부터 보여 준다.
-    order = at.asc() if box == "turn" else at.desc()
+    order = at.asc() if box in ("turn", "receive", "to_receive") else at.desc()
     rows = (
         await session.execute(
             query.order_by(order, Edoc.post_id)
@@ -599,6 +674,15 @@ async def box_rows(
         .order_by(EdocStep.id)
     ):
         waiting.setdefault(post_id, []).append(name)
+    sent = dict(
+        (
+            await session.execute(
+                select(EdocHandoff.post_id, EdocHandoff.status)
+                .where(EdocHandoff.post_id.in_([row[0].post_id for row in shown]))
+                .order_by(EdocHandoff.id)
+            )
+        ).all()
+    )
     return [
         EdocRow(
             post_id=edoc.post_id,
@@ -611,24 +695,29 @@ async def box_rows(
             department=department or "",
             at=when,
             waiting=waiting.get(edoc.post_id, []),
+            handoff=EDOC_HANDOFF_STATUSES.get(sent.get(edoc.post_id, ""), ""),
         )
         for edoc, title, form_name, drafter, department, when in shown
     ], len(rows) > PAGE_SIZE
 
 
 async def waiting_count(session: AsyncSession, user_id: int) -> int:
-    """메뉴 배지와 내 할 일에 더할 개수. 결재할 문서, 안 본 결과, 안 본 참조 문서다."""
-    total = 0
-    for box in ("turn", "result", "unread_reference"):
-        total += (
-            await session.scalar(
-                select(func.count())
-                .select_from(Edoc)
-                .join(Post, Post.id == Edoc.post_id)
-                .where(Post.deleted_at.is_(None), *_box(box, user_id))
+    """메뉴 배지와 내 할 일에 더할 개수. 결재·접수할 문서, 반송, 안 본 결과와 참조다.
+
+    한 문서가 여러 이유로 걸려도 한 번만 센다.
+    """
+    boxes = ("turn", "to_receive", "returned", "handled", "result", "unread_reference")
+    return (
+        await session.scalar(
+            select(func.count())
+            .select_from(Edoc)
+            .join(Post, Post.id == Edoc.post_id)
+            .where(
+                Post.deleted_at.is_(None),
+                or_(*(and_(*_box(box, user_id)) for box in boxes)),
             )
-        ) or 0
-    return total
+        )
+    ) or 0
 
 
 # 멈춘 결재(결재 관리자) ------------------------------------------------------------------------

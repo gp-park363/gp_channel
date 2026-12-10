@@ -24,6 +24,7 @@ from app.models import (
     Edoc,
     EdocForm,
     EdocFormVersion,
+    EdocHandoff,
     EdocManager,
     EdocReference,
     EdocStep,
@@ -393,12 +394,12 @@ def test_samples_load_once_and_publish(office) -> None:
     assert admin.post("/admin/edoc-forms/samples").status_code == 409
     for form in rows_of(select(EdocForm)):
         version = one_of(select(EdocFormVersion).where(EdocFormVersion.form_id == form.id))
-        ok(
-            admin.post(
-                f"/admin/edoc-forms/{form.id}/publish",
-                data={"data": json.dumps(version.definition)},
-            )
-        )
+        url, data = f"/admin/edoc-forms/{form.id}/publish", version.definition
+        if data["handoff"]:
+            # 접수 부서를 맞춰야 발행된다.
+            assert admin.post(url, data={"data": json.dumps(data)}).status_code == 400
+            data["handoff"]["departments"] = [office.team.id]
+        ok(admin.post(url, data={"data": json.dumps(data)}))
 
 
 def test_form_is_limited_to_departments(office) -> None:
@@ -946,3 +947,253 @@ def test_closed_approval_channel_leaves_no_todo(office, monkeypatch) -> None:
     page = browser(office.kim).get("/todo").text
     assert "결재 채널에서 처리할 결재" not in page and "결재할 문서" in page
     assert browser(office.kim).get(f"/channels/{channel.id}").status_code in (403, 404)
+
+
+# 다른 부서에 전달 ------------------------------------------------------------------------------
+
+
+class Desk(Office):
+    """인사팀(부서장 문, 접수자 한·정)이 더 있다."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hr = add_department("인사팀")
+        self.moon, self.han, self.jung = add_user("문"), add_user("한"), add_user("정")
+        for user in (self.moon, self.han, self.jung):
+            join(user, self.hr)
+        set_head(self.hr, self.moon)
+        for user in (self.han, self.jung):
+            run(_add(DepartmentReceiver(department_id=self.hr.id, user_id=user.id)))
+
+    def form(self, **fields) -> EdocForm:
+        setting = {
+            "kind": "receive",
+            "assign": "fixed",
+            "departments": [self.hr.id],
+            "pick_person": False,
+        }
+        return add_form(handoff={**setting, **fields.pop("handoff", {})}, **fields)
+
+    def sent(self, **fields) -> int:
+        """승인까지 끝나 인사팀에 도착한 문서."""
+        post_id = submitted(browser(self.kim), self.form(**fields))
+        ok(act(browser(self.park), post_id))
+        return post_id
+
+
+@pytest.fixture
+def desk() -> Desk:
+    return Desk()
+
+
+def handoff(post_id: int) -> EdocHandoff:
+    return rows_of(
+        select(EdocHandoff).where(EdocHandoff.post_id == post_id).order_by(EdocHandoff.id)
+    )[-1]
+
+
+def move(who, post_id: int, action: str, handoff_id=None, **fields):
+    return who.post(
+        f"/edoc/{post_id}/handoff",
+        data={"action": action, "handoff_id": handoff_id or handoff(post_id).id, **fields},
+    )
+
+
+def test_receiver_accepts_and_finishes(desk) -> None:
+    kim, han, jung = browser(desk.kim), browser(desk.han), browser(desk.jung)
+    post_id = submitted(kim, desk.form())
+    assert han.get(f"/edoc/{post_id}").status_code == 404
+    assert not rows_of(select(EdocHandoff))
+    ok(act(browser(desk.park), post_id))
+    assert handoff(post_id).status == "waiting"
+    assert [counts(one) for one in (desk.han, desk.jung, desk.moon, desk.lee)] == [1, 1, 0, 0]
+    for who in (han, jung):
+        assert "노트북 구매" in who.get("/todo").text
+        assert "노트북 구매" in who.get("/edoc?box=receive").text
+    assert move(kim, post_id, "accept").status_code == 409
+    assert move(han, post_id, "finish").status_code == 409
+    ok(move(han, post_id, "accept"))
+    assert move(jung, post_id, "accept").status_code == 409
+    assert [counts(one) for one in (desk.han, desk.jung)] == [1, 0]
+    assert jung.get(f"/edoc/{post_id}").status_code == 200
+    assert move(jung, post_id, "finish").status_code == 409
+    # 전달이 남아 있는 동안은 대화가 열려 있다.
+    ok(kim.post(f"/edoc/{post_id}/replies", data={"body": "급합니다"}))
+    kim.get(f"/edoc/{post_id}")
+    ok(move(han, post_id, "finish", comment="발급했습니다"))
+    assert handoff(post_id).status == "done"
+    assert counts(desk.kim) == 1
+    assert "처리가 끝난 문서" in kim.get("/todo").text
+    assert "발급했습니다" in kim.get(f"/edoc/{post_id}").text
+    assert counts(desk.kim) == 0
+    assert "노트북 구매" in han.get("/edoc?box=done").text
+    assert "노트북 구매" not in jung.get("/edoc?box=done").text
+    assert kim.post(f"/edoc/{post_id}/replies", data={"body": "네"}).status_code == 409
+    actions = {row.action for row in rows_of(select(AuditLog))}
+    assert {"edoc.send", "edoc.accept", "edoc.finish"} <= actions
+    assert admin_browser(desk.admin).get(f"/edoc/{post_id}").status_code == 404
+
+
+def test_returned_document_is_resent_or_ended(desk) -> None:
+    kim, han = browser(desk.kim), browser(desk.han)
+    post_id = desk.sent()
+    first = handoff(post_id).id
+    assert move(han, post_id, "return").status_code == 400
+    ok(move(han, post_id, "return", comment="제출처를 적어 주세요"))
+    kim.get(f"/edoc/{post_id}")
+    assert counts(desk.kim) == 1
+    assert "반송된 문서" in kim.get("/todo").text
+    assert "제출처를 적어 주세요" in kim.get(f"/edoc/{post_id}").text
+    assert kim.post(f"/edoc/{post_id}/redraft").status_code == 409
+    assert move(han, post_id, "resend").status_code == 409
+    ok(kim.post(f"/edoc/{post_id}/replies", data={"body": "은행입니다"}))
+    ok(move(kim, post_id, "resend"))
+    assert handoff(post_id).status == "waiting" and handoff(post_id).id != first
+    assert move(han, post_id, "accept", handoff_id=first).status_code == 409
+    assert counts(desk.kim) == 0
+    ok(move(han, post_id, "accept"))
+    ok(move(han, post_id, "return", comment="다시"))
+    ok(move(kim, post_id, "end"))
+    assert handoff(post_id).status == "ended"
+    assert counts(desk.kim) == 0
+    assert edoc(post_id).status == "approved"
+    assert "HX-Redirect" in kim.post(f"/edoc/{post_id}/redraft").headers
+
+
+def test_transfer_stays_in_department(desk) -> None:
+    post_id = desk.sent()
+    han, moon, jung = browser(desk.han), browser(desk.moon), browser(desk.jung)
+    assert move(han, post_id, "transfer", new_id=desk.jung.id).status_code == 409
+    ok(move(han, post_id, "accept"))
+    for wrong in (desk.lee, desk.han, desk.kim):
+        assert move(han, post_id, "transfer", new_id=wrong.id).status_code == 400
+    ok(move(han, post_id, "transfer", new_id=desk.jung.id))
+    assert handoff(post_id).assignee_id == desk.jung.id
+    assert move(han, post_id, "finish").status_code == 409
+    assert han.get(f"/edoc/{post_id}").status_code == 200
+    # 부서장은 접수자가 아니어도 문서를 보고 넘길 수 있다.
+    assert "노트북 구매" in moon.get("/edoc?box=receive").text
+    names = [row["name"] for row in moon.get(f"/edoc/{post_id}/team?q=").json()]
+    assert sorted(names) == ["문", "한"]
+    ok(move(moon, post_id, "transfer", new_id=desk.moon.id))
+    ok(move(moon, post_id, "finish"))
+    assert jung.get(f"/edoc/{post_id}/team?q=").status_code == 404
+
+
+def test_head_assigns_waiting_document(desk) -> None:
+    post_id = desk.sent()
+    ok(move(browser(desk.moon), post_id, "transfer", new_id=desk.jung.id))
+    assert handoff(post_id).status == "processing"
+    assert counts(desk.han) == 0 and counts(desk.jung) == 1
+
+
+def test_drafter_picks_department_and_person(desk) -> None:
+    form = desk.form(handoff={"assign": "pick", "departments": [desk.hr.id], "pick_person": True})
+    kim = browser(desk.kim)
+    page = kim.get(f"/edoc/new/{form.id}").text
+    assert "handoff_department" in page and "인사팀" in page
+    rows = kim.get(f"/edoc/forms/{form.id}/receivers?department_id={desk.hr.id}").json()
+    assert sorted(rows["default"]) == ["정", "한"] and len(rows["team"]) == 3
+    url = f"/edoc/forms/{form.id}/receivers?department_id={desk.hq.id}"
+    assert kim.get(url).status_code == 400
+    for bad in (
+        {},
+        {"handoff_department": desk.hq.id},
+        {"handoff_department": desk.hr.id, "handoff_people": desk.lee.id},
+    ):
+        assert draft(kim, form, **bad).status_code == 400, bad
+    post_id = submitted(kim, form, handoff_department=desk.hr.id, handoff_people=desk.moon.id)
+    ok(act(browser(desk.park), post_id))
+    assert counts(desk.moon) == 1 and counts(desk.han) == 0
+    assert browser(desk.han).get(f"/edoc/{post_id}").status_code == 404
+
+
+def test_head_receives_without_receivers_and_lost_receiver_returns(desk) -> None:
+    from sqlalchemy import delete
+
+    change(delete(DepartmentReceiver))
+    form = desk.form()
+    kim, park = browser(desk.kim), browser(desk.park)
+    post_id = submitted(kim, form)
+    ok(act(park, post_id))
+    assert counts(desk.moon) == 1
+    second = submitted(kim, form)
+    set_head(desk.hr, None)
+    assert draft(kim, form).status_code == 400
+    ok(act(park, second))
+    row = handoff(second)
+    assert edoc(second).status == "approved"
+    assert row.status == "returned" and "접수자나 부서장이 없습니다" in row.comment
+    assert move(kim, second, "resend").status_code == 400
+    set_head(desk.hr, desk.han)
+    ok(move(kim, second, "resend"))
+    assert counts(desk.han) >= 1
+
+
+def test_drafter_takes_back_document_nobody_can_handle(desk) -> None:
+    kim = browser(desk.kim)
+    post_id = desk.sent()
+    ok(move(browser(desk.han), post_id, "accept"))
+    assert move(kim, post_id, "end").status_code == 409
+    deactivate(desk.han)
+    assert move(kim, post_id, "end").status_code == 409
+    set_head(desk.hr, None)
+    ok(move(kim, post_id, "resend"))
+    assert handoff(post_id).status == "waiting" and counts(desk.jung) == 1
+
+
+def test_self_complete_request_goes_straight_to_receivers(desk) -> None:
+    form = desk.form(steps=[], self_complete=True)
+    post_id = submitted(browser(desk.kim), form)
+    assert edoc(post_id).status == "approved" and counts(desk.han) == 1
+
+
+def test_purchase_request_sample_goes_to_purchasing(desk) -> None:
+    data = next(one for one in rules.samples() if one["name"] == "구매요청서")
+    data["handoff"]["departments"] = [desk.hr.id]
+    form = add_form(**rules.clean_definition(data, []))
+    items = [{"f2": "노트북", "f3": "14인치", "f4": "2", "f5": "1500000", "f6": "3,000,000"}]
+    kim = browser(desk.kim)
+    fields = {
+        "v_f1": json.dumps(items),
+        "v_f7": "3,000,000",
+        "v_f8": "2026-12-31",
+        "v_f9": "신규 입사자 지급",
+        "v_f10": "비품비",
+    }
+    for key in fields:
+        assert draft(kim, form, **{**fields, key: ""}).status_code == 400, key
+    items[0]["f4"] = "0"
+    assert draft(kim, form, **{**fields, "v_f1": json.dumps(items)}).status_code == 400
+    post_id = submitted(kim, form, **fields)
+    ok(act(browser(desk.park), post_id))
+    page = browser(desk.han).get(f"/edoc/{post_id}").text
+    assert "14인치" in page and "3,000,000원" in page and "접수" in page
+
+
+def test_old_form_without_handoff_setting_still_works(desk) -> None:
+    form = add_form()
+    version = one_of(select(EdocFormVersion))
+    data = dict(version.definition)
+    data.pop("handoff")
+    change(update(EdocFormVersion).values(definition=data))
+    post_id = submitted(browser(desk.kim), form)
+    ok(act(browser(desk.park), post_id))
+    assert not rows_of(select(EdocHandoff))
+    admin = admin_browser(desk.admin)
+    assert admin.get(f"/admin/edoc-forms/{form.id}").status_code == 200
+    assert admin.get(f"/admin/edoc-forms/{form.id}/preview").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [{"kind": "x"}, {"assign": "x"}, {"departments": []}, {"departments": [999]}],
+)
+def test_handoff_settings_are_checked(desk, setting) -> None:
+    admin = admin_browser(desk.admin)
+    url = admin.post("/admin/edoc-forms", data={"name": "a", "code": "A"}).headers["HX-Redirect"]
+    base = {"kind": "receive", "assign": "fixed", "departments": [desk.hr.id]}
+    raw = definition(handoff={**base, **setting})
+    assert admin.post(f"{url}/publish", data={"data": json.dumps(raw)}).status_code == 400
+    raw["handoff"] = base
+    ok(admin.post(f"{url}/publish", data={"data": json.dumps(raw)}))
