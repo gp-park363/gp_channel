@@ -924,3 +924,4 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .edoc-new { color: var(--accent-soft-text); font-size: 13px; font-weight: 700; white-space: nowrap; }
 .thread-open [data-edoc-view] .edoc-new { display: none; }
 .edoc-link .mail-dot, #edoc-tabs .mail-dot { display: inline-block; vertical-align: middle; }
+.suggest-reply-edit form { position: relative; }

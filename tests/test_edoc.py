@@ -28,7 +28,9 @@ from app.models import (
     EdocManager,
     EdocReference,
     EdocStep,
+    MentionAck,
     Post,
+    PushOutbox,
     User,
 )
 from app.services import edoc_rules as rules
@@ -1709,3 +1711,99 @@ def test_open_visibility_readers_are_not_told_of_replies(chain) -> None:
     assert browser(chain.outsider).get(f"/edoc/{post_id}").status_code == 200
     assert counts(chain.outsider) == 0
     assert counts(chain.park) == 1
+
+
+# 대화의 @멘션 ----------------------------------------------------------------------------------
+
+
+def names_in(who, post_id: int, query: str = "") -> list[str]:
+    response = who.get(f"/edoc/{post_id}/mention-candidates?q={query}")
+    ok(response)
+    return [row["insert"] for row in response.json()]
+
+
+def todo(user) -> int:
+    async def load():
+        return (await count_state(user.id)).todo
+
+    return run(load())
+
+
+def test_mention_candidates_are_participants_only(chain) -> None:
+    kim, park = browser(chain.kim), browser(chain.park)
+    post_id = submitted(kim, chain.request)
+    assert names_in(kim, post_id) == [chain.park.name]
+    assert names_in(kim, post_id, chain.outsider.name) == []
+    assert browser(chain.outsider).get(f"/edoc/{post_id}/mention-candidates").status_code == 404
+    assert (
+        f'data-mentions="/edoc/{post_id}/mention-candidates"'
+        in park.get(f"/edoc/{post_id}/thread").text
+    )
+    # 접수 부서로 전달되면 접수자도 부를 수 있다.
+    ok(act(park, post_id))
+    assert chain.han.name in names_in(kim, post_id)
+    # 같은 이름이 또 있으면 번호를 붙인다.
+    run(_add(User(name=chain.park.name, email="same@test.local", password_hash="x")))
+    assert f"{chain.park.name}#{chain.park.id}" in names_in(kim, post_id)
+
+
+def test_mention_asks_to_confirm_and_sends_push(chain) -> None:
+    kim, park = browser(chain.kim), browser(chain.park)
+    post_id = submitted(kim, chain.request)
+    before = todo(chain.park)
+    ok(kim.post(f"/edoc/{post_id}/replies", data={"body": f"@{chain.park.name} 확인해 주세요"}))
+    reply_id = max(row.id for row in rows_of(select(Post)))
+    row = one_of(select(MentionAck))
+    assert (row.post_id, row.user_id, row.acked_at) == (reply_id, chain.park.id, None)
+    sent = rows_of(select(PushOutbox).where(PushOutbox.kind == "mention"))
+    assert [(one.post_id, one.user_id) for one in sent] == [(reply_id, chain.park.id)]
+    assert todo(chain.park) == before + 1
+    page = park.get("/todo").text
+    assert f'href="/edoc/{post_id}#post-{reply_id}"' in page
+    url = f"/edoc/replies/{reply_id}/ack"
+    assert f'hx-post="{url}"' in park.get(f"/edoc/{post_id}/thread").text
+    mine = kim.get(f"/edoc/{post_id}/thread").text
+    assert "0/1 확인" in mine and url not in mine
+    assert kim.post(url).status_code == 403
+    assert browser(chain.outsider).post(url).status_code == 404
+    seen = marker(chain.kim)
+    response = park.post(url)
+    ok(response)
+    assert "1/1 확인" in response.text and url not in response.text
+    assert todo(chain.park) == before
+    assert marker(chain.kim) != seen
+
+
+def test_mention_outside_document_is_refused(chain) -> None:
+    kim = browser(chain.kim)
+    post_id = submitted(kim, chain.request)
+    posts = len(rows_of(select(Post)))
+    response = kim.post(f"/edoc/{post_id}/replies", data={"body": f"@{chain.outsider.name} 보세요"})
+    assert response.status_code == 400
+    assert "멘션할 수 없습니다" in response.json()["detail"]
+    assert len(rows_of(select(Post))) == posts
+    assert rows_of(select(MentionAck)) == []
+
+
+def test_mention_follows_edit_delete_and_closing(chain) -> None:
+    kim, park = browser(chain.kim), browser(chain.park)
+    post_id = submitted(kim, chain.request)
+    base = todo(chain.park)
+    ok(kim.post(f"/edoc/{post_id}/replies", data={"body": "그냥 글"}))
+    reply_id = max(row.id for row in rows_of(select(Post)))
+    edit = f"/edoc/replies/{reply_id}/edit"
+    ok(kim.post(edit, data={"body": f"@{chain.park.name} 봐 주세요"}))
+    assert todo(chain.park) == base + 1
+    ok(kim.post(edit, data={"body": "다시 그냥 글"}))
+    assert todo(chain.park) == base
+    ok(kim.post(edit, data={"body": f"@{chain.park.name} 봐 주세요"}))
+    ok(kim.post(f"/edoc/replies/{reply_id}/delete"))
+    assert todo(chain.park) == base
+    # 회수되어 대화가 닫혀도 받은 멘션은 확인할 수 있다.
+    ok(kim.post(f"/edoc/{post_id}/replies", data={"body": f"@{chain.park.name} 회수할게요"}))
+    reply_id = max(row.id for row in rows_of(select(Post)))
+    ok(kim.post(f"/edoc/{post_id}/withdraw"))
+    response = park.post(f"/edoc/replies/{reply_id}/ack")
+    ok(response)
+    assert "1/1 확인" in response.text
+    assert todo(chain.park) == 0

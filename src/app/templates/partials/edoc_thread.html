@@ -16,7 +16,7 @@
 <form class="composer js-reset" hx-post="/edoc/{{ post.id }}/replies" hx-encoding="multipart/form-data"
       hx-target="#thread-list" hx-swap="beforeend">
   {% include "partials/md_toolbar.html" %}
-  <textarea name="body" rows="2" maxlength="50000" placeholder="메시지를 입력해 주세요 (Shift+Enter로 보내기)" aria-label="내용 (마크다운 지원)"></textarea>
+  <textarea name="body" rows="2" maxlength="50000" placeholder="메시지를 입력해 주세요 (Shift+Enter로 보내기)" aria-label="내용 (마크다운 지원)" data-mentions="/edoc/{{ post.id }}/mention-candidates"></textarea>
   <div class="composer-preview" aria-label="미리보기" data-preview-pane hidden></div>
   <div class="composer-actions">
     {% include "partials/file_picker.html" %}

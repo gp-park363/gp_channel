@@ -206,7 +206,7 @@
   {% for channel, v in items %}
   <article class="card" id="todo-{{ v.post.id }}">
     <header>
-      <a href="/channels/{{ channel.id }}"># {{ channel.name }}</a>
+      <a href="{% if channel.type == 'edoc' %}/edoc/{{ v.post.parent_post_id or v.post.id }}#post-{{ v.post.id }}{% else %}/channels/{{ channel.id }}{% endif %}"># {{ channel.name }}</a>
       <strong>{{ v.author_name }}</strong>
       <time>{{ v.post.created_at|time }}</time>
       {% if v.post.edited_at %}<span class="muted">수정됨</span>{% endif %}

@@ -13,6 +13,7 @@ from app.models import (
     EdocHandoffTarget,
     EdocReference,
     EdocStep,
+    MentionAck,
     Post,
     ThreadRead,
     UserDepartment,
@@ -129,7 +130,14 @@ async def activity_marker(session: AsyncSession, me: int) -> str:
     reads = select(func.coalesce(func.sum(ThreadRead.last_reply_id), 0)).where(
         ThreadRead.user_id == me, ThreadRead.post_id.in_(select(roots.c.id))
     )
+    # 멘션한 사람이 읽음 확인을 하면 답글의 확인 수가 바뀐다.
+    acks = (
+        select(func.count(), func.count(MentionAck.acked_at))
+        .join(Post, Post.id == MentionAck.post_id)
+        .where(Post.parent_post_id.in_(select(roots.c.id)))
+    )
     total, newest, changed = (await session.execute(posts)).one()
     stamp = changed.timestamp() if changed else 0
     numbers = [await session.scalar(one) for one in (steps, states, handoffs, reads)]
+    numbers += (await session.execute(acks)).one()
     return ":".join(str(one) for one in (total, newest or 0, f"{stamp:.3f}", *numbers))

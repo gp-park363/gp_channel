@@ -7,11 +7,19 @@
   </header>
   <div class="body">{{ r.body_html|safe }}</div>
   {% with v = r %}{% include "partials/attachment_list.html" %}{% endwith %}
+  {% set ack = acks.get(r.post.id) %}
+  {% if ack %}
+  <details class="ack-status">
+    <summary>{{ ack.total - ack.pending|length }}/{{ ack.total }} 확인</summary>
+    <p class="muted">{% if ack.pending %}미확인: {{ ack.pending|join(", ") }}{% else %}모두 확인했습니다.{% endif %}</p>
+  </details>
+  {% if me in ack.waiting_ids %}<button class="primary ack-button" hx-post="/edoc/replies/{{ r.post.id }}/ack" hx-target="#post-{{ r.post.id }}" hx-swap="outerHTML">읽음 확인</button>{% endif %}
+  {% endif %}
   {% if can_reply and r.post.author_id == me %}
   <details class="suggest-reply-edit">
     <summary class="link">고치기</summary>
     <form class="stack" hx-post="/edoc/replies/{{ r.post.id }}/edit" hx-target="#post-{{ r.post.id }}" hx-swap="outerHTML">
-      <textarea name="body" rows="3" maxlength="50000" aria-label="답글 고치기">{{ r.post.body_md }}</textarea>
+      <textarea name="body" rows="3" maxlength="50000" aria-label="답글 고치기" data-mentions="/edoc/{{ r.post.parent_post_id }}/mention-candidates">{{ r.post.body_md }}</textarea>
       <div class="row"><button class="primary">저장</button>
         <button type="button" class="link danger" hx-post="/edoc/replies/{{ r.post.id }}/delete" hx-target="#post-{{ r.post.id }}" hx-swap="outerHTML" hx-confirm="이 답글을 지울까요?">지우기</button></div>
     </form>

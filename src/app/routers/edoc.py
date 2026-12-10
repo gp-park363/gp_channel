@@ -1,12 +1,13 @@
 """전자결재 화면(edoc_channel.md 10절). 결재함, 기안, 문서와 쓰레드, 처리."""
 
 import json
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, Response
-from sqlalchemy import select
+from sqlalchemy import select, update
 from starlette.datastructures import UploadFile
 
 from app.core.config import get_settings
@@ -21,11 +22,19 @@ from app.models import (
     Edoc,
     EdocForm,
     EdocFormVersion,
+    MentionAck,
     Post,
     User,
 )
 from app.routers.flows import Submitted, read_form
-from app.routers.posts import Files, check_upload_size, require_content, store_attachments
+from app.routers.posts import (
+    MENTION_CANDIDATES,
+    Files,
+    apply_mentions,
+    check_upload_size,
+    require_content,
+    store_attachments,
+)
 from app.routers.suggest import save_revision
 from app.services import edoc as engine
 from app.services import edoc_forms as forms
@@ -39,7 +48,7 @@ from app.services.flow_rules import carry_values, dropped_labels
 from app.services.flow_views import field_inputs
 from app.services.navigation import build_navigation
 from app.services.org import team_ids
-from app.services.permissions import edoc_is_open
+from app.services.permissions import edoc_is_open, edoc_participants
 from app.services.realtime import publish_counts
 from app.services.thread_reads import mark_read, new_reply_counts
 
@@ -786,6 +795,7 @@ async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResp
         statuses=EDOC_STATUSES,
         author_name=author.name if author else "",
         replies=await suggestions.replies(session, post, set()),
+        acks=await reply_acks(session, post_id),
         can_reply=access.reply_write,
         me=authz.user.id,
     )
@@ -805,7 +815,112 @@ async def open_thread(session, authz, post_id: int) -> Post:
 async def reply_fragment(session, authz, post: Post, reply_id: int) -> HTMLResponse:
     views = await suggestions.replies(session, post, set())
     view = next(item for item in views if item.post.id == reply_id)
-    return fragment("partials/edoc_reply.html", r=view, can_reply=True, me=authz.user.id)
+    return fragment(
+        "partials/edoc_reply.html",
+        post=post,
+        r=view,
+        acks=await reply_acks(session, post.id),
+        can_reply=(await authz.edoc_access(post.id)).reply_write,
+        me=authz.user.id,
+    )
+
+
+@dataclass
+class ReplyAcks:
+    """답글에서 멘션한 사람들의 읽음 확인."""
+
+    total: int = 0
+    pending: list[str] = field(default_factory=list)
+    waiting_ids: set[int] = field(default_factory=set)
+
+
+async def reply_acks(session, post_id: int) -> dict[int, ReplyAcks]:
+    rows = await session.execute(
+        select(MentionAck.post_id, User.id, User.name, MentionAck.acked_at)
+        .join(User, User.id == MentionAck.user_id)
+        .join(Post, Post.id == MentionAck.post_id)
+        .where(Post.parent_post_id == post_id)
+        .order_by(User.name)
+    )
+    found: dict[int, ReplyAcks] = {}
+    for reply_id, user_id, name, acked_at in rows:
+        acks = found.setdefault(reply_id, ReplyAcks())
+        acks.total += 1
+        if acked_at is None:
+            acks.pending.append(name)
+            acks.waiting_ids.add(user_id)
+    return found
+
+
+@router.get("/edoc/{post_id}/mention-candidates")
+async def mention_candidates(
+    post_id: int, session: SessionDep, authz: AuthzDep, q: Search = ""
+) -> list[dict[str, object]]:
+    """@ 자동완성. 이 문서를 볼 수 있는 참여자만 나온다."""
+    await visible_edoc(session, authz, post_id)
+    if not (await authz.edoc_access(post_id)).reply_write:
+        raise not_found()
+    ids = await edoc_participants(session, post_id) - {authz.user.id}
+    users = list(
+        await session.scalars(
+            select(User)
+            .where(
+                User.id.in_(ids), User.status == "active", User.name.contains(q, autoescape=True)
+            )
+            .order_by(User.name, User.id)
+            .limit(MENTION_CANDIDATES)
+        )
+    )
+    # 같은 이름의 사용자나 소속이 또 있으면 번호를 붙여 구분한다(mentions.find_mentions).
+    names = [row.name for row in users]
+    same = list(
+        await session.scalars(
+            select(User.name).where(User.status == "active", User.name.in_(names))
+        )
+    )
+    same += await session.scalars(select(Department.name).where(Department.name.in_(names)))
+    return [
+        {
+            "label": row.name,
+            "detail": row.email,
+            "insert": f"{row.name}#{row.id}" if same.count(row.name) > 1 else row.name,
+            "disabled": False,
+        }
+        for row in users
+    ]
+
+
+@router.post("/edoc/replies/{reply_id}/ack", response_class=HTMLResponse)
+async def acknowledge(reply_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
+    """멘션의 읽음 확인. 끝난 문서의 답글도 확인할 수 있다."""
+    found = await session.get(Post, reply_id)
+    if found is None or found.parent_post_id is None or found.deleted_at is not None:
+        raise not_found()
+    post, _ = await visible_edoc(session, authz, found.parent_post_id)
+    if await session.get(MentionAck, (found.id, authz.user.id)) is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "읽음 확인 대상이 아닙니다.")
+    acked = await session.scalar(
+        update(MentionAck)
+        .where(
+            MentionAck.post_id == found.id,
+            MentionAck.user_id == authz.user.id,
+            MentionAck.acked_at.is_(None),
+        )
+        .values(acked_at=datetime.now(UTC))
+        .returning(MentionAck.user_id)
+    )
+    if acked is not None:
+        record_audit(
+            session,
+            actor_id=authz.user.id,
+            action="mention.ack",
+            target_type="post",
+            target_id=found.id,
+            channel_id=found.channel_id,
+        )
+        await handoff.announce(session, post.id, [authz.user.id])
+    await session.commit()
+    return await reply_fragment(session, authz, post, found.id)
 
 
 @router.post(
@@ -828,6 +943,7 @@ async def reply(
     )
     session.add(created)
     await session.flush()
+    await apply_mentions(session, created, post, await session.get(Channel, post.channel_id))
     await store_attachments(session, created, files)
     # 내가 쓰면서 앞의 답글도 본 것으로 한다.
     await mark_read(session, authz.user.id, post.id)
@@ -863,6 +979,7 @@ async def edit_reply(
         await save_revision(session, found, authz.user.id)
         found.body_md = body
         found.edited_at = datetime.now(UTC)
+        await apply_mentions(session, found, post, await session.get(Channel, post.channel_id))
         await handoff.announce(session, post.id)
     await session.commit()
     return await reply_fragment(session, authz, post, found.id)
@@ -881,6 +998,11 @@ async def delete_reply(reply_id: int, session: SessionDep, authz: AuthzDep) -> H
         target_id=found.id,
         channel_id=found.channel_id,
     )
-    await handoff.announce(session, post.id)
+    pending = await session.scalars(
+        select(MentionAck.user_id).where(
+            MentionAck.post_id == found.id, MentionAck.acked_at.is_(None)
+        )
+    )
+    await handoff.announce(session, post.id, list(pending))
     await session.commit()
     return HTMLResponse("")
