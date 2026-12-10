@@ -920,3 +920,7 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
   .edoc-table-scroll td input, .edoc-table-scroll td select { flex: 1; min-width: 0; width: auto; }
   .edoc-table-scroll td button { margin-left: auto; }
 }
+/* 새 답글 표시. 대화 창을 열어 두면 문서 제목 옆의 표시는 감춘다. */
+.edoc-new { color: var(--accent-soft-text); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.thread-open [data-edoc-view] .edoc-new { display: none; }
+.edoc-link .mail-dot, #edoc-tabs .mail-dot { display: inline-block; vertical-align: middle; }

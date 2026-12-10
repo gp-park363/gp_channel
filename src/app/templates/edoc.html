@@ -5,13 +5,13 @@
 {% block title %}{{ post.title }} · 결재 · 바로채널{% endblock %}
 {% block main %}
 <main class="page-scroll"><div class="page">
-{% include "partials/edoc_head.html" %}
+{% with reading = true %}{% include "partials/edoc_head.html" %}{% endwith %}
 {# 바뀌면 app.js가 아래 두 칸을 새로 그린다. 쓰던 의견이 있으면 처리 칸은 그대로 두고 알린다. #}
 <div data-edoc-view>
 {% include "partials/edoc_chain.html" %}
 <article class="section mail-view">
   <header class="stack mail-header">
-    <h2 class="mail-view-title"><span class="tag edoc-{{ edoc.status }}">{{ statuses[edoc.status] }}</span> {{ post.title }}{% if edoc.status != "draft" %} <a class="muted suggest-replies" href="#reply" hx-get="/edoc/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}</a>{% endif %}</h2>
+    <h2 class="mail-view-title"><span class="tag edoc-{{ edoc.status }}">{{ statuses[edoc.status] }}</span> {{ post.title }}{% if edoc.status != "draft" %} <a class="muted suggest-replies" href="#reply" hx-get="/edoc/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}{% if new_replies %} <b class="edoc-new">새 글 {{ new_replies }}</b>{% endif %}</a>{% endif %}</h2>
     <dl class="mail-people">
       <dt>양식</dt><dd>{{ definition.name }}</dd>
       {% if edoc.number %}<dt>문서번호</dt><dd>{{ edoc.number }}</dd>{% endif %}

@@ -28,6 +28,7 @@ from app.models import (
     EdocReference,
     EdocStep,
     Post,
+    ThreadRead,
     User,
 )
 from app.services import edoc_handoff, notify
@@ -43,6 +44,7 @@ from app.services.edoc_rules import (
     totals,
 )
 from app.services.org import HeadFinder, team_ids
+from app.services.thread_reads import baseline, new_reply_counts
 
 PAGE_SIZE = 50
 COMMENT_LENGTH = 1000
@@ -538,6 +540,9 @@ class EdocRow:
     waiting: list[str] = field(default_factory=list)
     # 승인 뒤 전달의 상태
     handoff: str = ""
+    replies: int = 0
+    # 내가 대화를 마지막으로 본 뒤 남이 단 답글
+    new_replies: int = 0
 
 
 def _handoff(*conditions):
@@ -684,6 +689,17 @@ async def box_rows(
         .order_by(EdocStep.id)
     ):
         waiting.setdefault(post_id, []).append(name)
+    ids = [row[0].post_id for row in shown]
+    replies = dict(
+        (
+            await session.execute(
+                select(Post.parent_post_id, func.count())
+                .where(Post.parent_post_id.in_(ids), Post.deleted_at.is_(None))
+                .group_by(Post.parent_post_id)
+            )
+        ).all()
+    )
+    fresh = await new_reply_counts(session, ids, user_id)
     sent = dict(
         (
             await session.execute(
@@ -706,28 +722,77 @@ async def box_rows(
             at=when,
             waiting=waiting.get(edoc.post_id, []),
             handoff=EDOC_HANDOFF_STATUSES.get(sent.get(edoc.post_id, ""), ""),
+            replies=replies.get(edoc.post_id, 0),
+            new_replies=fresh.get(edoc.post_id, 0),
         )
         for edoc, title, form_name, drafter, department, when in shown
     ], len(rows) > PAGE_SIZE
 
 
-async def waiting_count(session: AsyncSession, user_id: int) -> int:
-    """메뉴 배지와 내 할 일에 더할 개수. 결재·접수할 문서, 반송, 안 본 결과와 참조다.
+# 내 할 일에 올라오는 묶음
+WAITING_BOXES = ("turn", "to_receive", "returned", "handled", "result", "unread_reference")
+# 새 답글을 알리는 묶음. 열람 범위가 넓어 읽기만 하는 문서의 답글은 알리지 않는다.
+MY_BOXES = ("turn", "to_receive", "mine", "done", "reference")
 
-    한 문서가 여러 이유로 걸려도 한 번만 센다.
-    """
-    boxes = ("turn", "to_receive", "returned", "handled", "result", "unread_reference")
+
+def _any_box(boxes: Iterable[str], user_id: int):
+    return or_(*(and_(*_box(box, user_id)) for box in boxes))
+
+
+def _has_new_reply(user_id: int, start: int):
+    """내가 대화를 마지막으로 본 뒤 남이 단 답글이 있는가(thread_reads와 같은 기준)."""
+    reply = aliased(Post)
+    last_read = (
+        select(ThreadRead.last_reply_id)
+        .where(ThreadRead.user_id == user_id, ThreadRead.post_id == reply.parent_post_id)
+        .correlate(reply)
+        .scalar_subquery()
+    )
+    return exists().where(
+        reply.parent_post_id == Edoc.post_id,
+        reply.deleted_at.is_(None),
+        reply.author_id != user_id,
+        reply.id > func.coalesce(last_read, start),
+    )
+
+
+async def _count(session: AsyncSession, condition) -> int:
     return (
         await session.scalar(
             select(func.count())
             .select_from(Edoc)
             .join(Post, Post.id == Edoc.post_id)
-            .where(
-                Post.deleted_at.is_(None),
-                or_(*(and_(*_box(box, user_id)) for box in boxes)),
-            )
+            .where(Post.deleted_at.is_(None), condition)
         )
     ) or 0
+
+
+async def waiting_count(session: AsyncSession, user_id: int) -> int:
+    """내 할 일에 더할 개수. 결재·접수할 문서, 반송, 안 본 결과와 참조다.
+
+    한 문서가 여러 이유로 걸려도 한 번만 센다.
+    """
+    return await _count(session, _any_box(WAITING_BOXES, user_id))
+
+
+async def badge_count(session: AsyncSession, user_id: int) -> int:
+    """메뉴 배지. 할 일에 올라온 문서에 새 답글이 있는 문서를 더한다."""
+    start = await baseline(session)
+    unread = and_(_any_box(MY_BOXES, user_id), _has_new_reply(user_id, start))
+    return await _count(session, or_(_any_box(WAITING_BOXES, user_id), unread))
+
+
+async def unread_boxes(session: AsyncSession, user_id: int) -> set[str]:
+    """새 답글이 있는 문서가 든 결재함."""
+    start = await baseline(session)
+    finder = await HeadFinder.load(session)
+    headed = [one for one in finder.parents if finder.find(one, 0)[0] == user_id]
+    found = set()
+    for box in BOXES:
+        rule = and_(*_box(box, user_id, headed), _has_new_reply(user_id, start))
+        if await _count(session, rule):
+            found.add(box)
+    return found
 
 
 # 멈춘 결재(결재 관리자) ------------------------------------------------------------------------

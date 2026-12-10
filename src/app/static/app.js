@@ -266,7 +266,16 @@
   });
   document.body.addEventListener("htmx:sendError", () => showToast("서버에 연결하지 못했습니다."));
   // 서버가 HX-Trigger로 보낸 안내 문구(예: 메일을 휴지통으로 옮김)
-  document.body.addEventListener("baro-toast", (event) => showToast(event.detail.value));
+  // 다른 화면으로 옮기는 응답이면 문구가 바로 사라지므로 옮긴 뒤에 보여 준다.
+  document.body.addEventListener("baro-toast", (event) => {
+    if (redirecting) sessionStorage.setItem("baro-toast", event.detail.value);
+    else showToast(event.detail.value);
+  });
+  const leftToast = sessionStorage.getItem("baro-toast");
+  if (leftToast) {
+    sessionStorage.removeItem("baro-toast");
+    showToast(leftToast);
+  }
 
   document.body.addEventListener("htmx:afterRequest", (event) => {
     const form = event.detail.elt;
@@ -625,7 +634,7 @@
     });
     // 안 읽은 건의 수와 건의 변화 표시(suggest_channel.md). 바뀌면 열린 건의 화면만 새로 그린다.
     source.addEventListener("suggest", (event) => showCount(document.querySelectorAll(".js-suggest-count"), Number(event.data)));
-    // 결재할 문서, 안 본 결과와 참조 문서 수(edoc_channel.md)
+    // 결재할 문서, 안 본 결과와 참조, 새 답글이 있는 문서 수(edoc_channel.md)
     source.addEventListener("edoc", (event) => showCount(document.querySelectorAll(".js-edoc-count"), Number(event.data)));
     // 결재 문서의 변화 표시. 바뀌면 열린 결재 화면과 결재함만 새로 그린다. 처음 값은 기준으로 둔다.
     let edocActivity = null;
@@ -2061,7 +2070,10 @@
     const { status, page } = await fetchPage(location.href);
     if (status === 404 && view) { location.href = "/edoc"; return; }
     if (!page) return;
-    if (list) swapIn(list, page.getElementById("edoc-list"));
+    if (list) {
+      swapIn(list, page.getElementById("edoc-list"));
+      swapIn(document.getElementById("edoc-tabs"), page.getElementById("edoc-tabs"));
+    }
     if (!view) return;
     const freshView = page.querySelector("[data-edoc-view]");
     if (freshView && freshView.textContent !== view.textContent) swapIn(view, freshView);

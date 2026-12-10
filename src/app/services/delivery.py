@@ -16,6 +16,7 @@ from app.services.approvals import (
     unread_notices,
 )
 from app.services.dispatch import receiving_for
+from app.services.edoc import badge_count as edoc_badge_count
 from app.services.edoc import stalled as edoc_stalled
 from app.services.edoc import waiting_count as edoc_waiting_count
 from app.services.edoc_views import activity_marker as edoc_activity_marker
@@ -99,7 +100,7 @@ class CountState:
     # 안 읽은 건의 수와 건의 변화 표시(suggest_channel.md)
     suggest: int = 0
     suggest_activity: str = ""
-    # 결재할 문서, 안 본 결과와 참조 문서 수(edoc_channel.md)
+    # 결재할 문서, 안 본 결과와 참조, 새 답글이 있는 문서 수(edoc_channel.md)
     edoc: int = 0
     # 결재 문서의 변화 표시. 바뀌면 열린 결재 화면을 새로 그린다.
     edoc_activity: str = ""
@@ -121,7 +122,7 @@ async def count_state(user_id: int, version: int | None = None) -> CountState | 
         manager = await authz.is_suggest_manager()
         suggest = await suggest_unread_count(session, user_id, manager)
         suggest_activity = await suggest_activity_marker(session, user_id, manager)
-        edoc = await edoc_waiting_count(session, user_id)
+        edoc = await edoc_badge_count(session, user_id)
         edoc_activity = await edoc_activity_marker(session, user_id)
     watched = frozenset(channel.id for item in navigation for channel in item.channels)
     return CountState(

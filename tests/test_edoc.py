@@ -1494,6 +1494,18 @@ def test_purchase_samples_run_from_request_to_order(chain) -> None:
     }
 
 
+def test_withdraw_tells_and_document_page_has_no_draft_button(office) -> None:
+    kim = browser(office.kim)
+    post_id = submitted(kim, add_form())
+    assert 'href="/edoc/new"' in kim.get("/edoc").text
+    page = kim.get(f"/edoc/{post_id}").text
+    assert 'href="/edoc/new"' not in page and "이 문서를 회수할까요?" in page
+    response = kim.post(f"/edoc/{post_id}/withdraw")
+    ok(response)
+    told = json.loads(response.headers["HX-Trigger"])
+    assert told == {"baro-toast": "문서를 회수했습니다."}
+
+
 # 통합 검색과 화면 갱신 -------------------------------------------------------------------------
 
 
@@ -1640,3 +1652,60 @@ def test_document_page_has_parts_to_refresh(chain) -> None:
     assert "data-edoc-view" in page and 'class="button primary edoc-jump"' in page
     assert "edoc-jump" not in browser(chain.kim).get(f"/edoc/{post_id}").text
     assert 'id="edoc-list"' in browser(chain.park).get("/edoc").text
+
+
+# 답글 새 글 표시 --------------------------------------------------------------------------------
+
+
+def test_new_replies_are_marked_until_thread_is_opened(chain) -> None:
+    kim, park = browser(chain.kim), browser(chain.park)
+    post_id = submitted(kim, chain.request)
+    quiet = kim.get("/edoc?box=mine").text
+    assert "edoc-new" not in quiet and "mail-dot" not in quiet
+    assert counts(chain.kim) == 0
+    ok(park.post(f"/edoc/{post_id}/replies", data={"body": "하나"}))
+    ok(park.post(f"/edoc/{post_id}/replies", data={"body": "둘"}))
+    page = kim.get("/edoc?box=mine").text
+    assert "mail-row unread" in page and "답글 2" in page and "새 글 2" in page
+    # 다른 결재함을 보고 있어도 탭에 표시가 남는다.
+    assert "새 답글 있음" in kim.get("/edoc?box=turn").text
+    assert "새 글 2" in kim.get(f"/edoc/{post_id}").text
+    # 메뉴 배지에는 더하고, 내 할 일에는 더하지 않는다.
+    assert counts(chain.kim) == 1
+
+    async def todo():
+        return (await count_state(chain.kim.id)).todo
+
+    assert run(todo()) == 0
+    # 쓴 사람과 무관한 사람에게는 뜨지 않는다. 박팀장의 1건은 결재 차례다.
+    assert "새 글" not in park.get("/edoc?box=turn").text
+    assert (counts(chain.park), counts(chain.outsider)) == (1, 0)
+    # 문서를 여는 것만으로는 남고, 대화를 열면 사라진다.
+    assert counts(chain.kim) == 1
+    before = marker(chain.kim)
+    ok(kim.get(f"/edoc/{post_id}/thread"))
+    assert counts(chain.kim) == 0 and marker(chain.kim) != before
+    page = kim.get("/edoc?box=mine").text
+    assert "mail-row unread" not in page and "답글 2" in page
+
+
+def test_replying_reads_and_deleted_reply_is_not_new(chain) -> None:
+    kim, park = browser(chain.kim), browser(chain.park)
+    post_id = submitted(kim, chain.request)
+    ok(kim.post(f"/edoc/{post_id}/replies", data={"body": "하나"}))
+    assert "새 글 1" in park.get("/edoc?box=turn").text
+    ok(park.post(f"/edoc/{post_id}/replies", data={"body": "답"}))
+    assert "새 글" not in park.get("/edoc?box=turn").text
+    reply_id = max(row.id for row in rows_of(select(Post)))
+    assert counts(chain.kim) == 1
+    ok(park.post(f"/edoc/replies/{reply_id}/delete"))
+    assert counts(chain.kim) == 0
+
+
+def test_open_visibility_readers_are_not_told_of_replies(chain) -> None:
+    post_id = chain.accepted()
+    change(update(Edoc).where(Edoc.post_id == post_id).values(visibility="all"))
+    ok(browser(chain.kim).post(f"/edoc/{post_id}/replies", data={"body": "문의"}))
+    assert browser(chain.outsider).get(f"/edoc/{post_id}").status_code == 200
+    assert counts(chain.outsider) == 0
+    assert counts(chain.park) == 1

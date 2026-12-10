@@ -14,6 +14,7 @@ from app.models import (
     EdocReference,
     EdocStep,
     Post,
+    ThreadRead,
     UserDepartment,
 )
 from app.services.org import HeadFinder
@@ -124,7 +125,11 @@ async def activity_marker(session: AsyncSession, me: int) -> str:
     handoffs = select(digest(EdocHandoff.id, EdocHandoff.status, EdocHandoff.assignee_id)).where(
         EdocHandoff.post_id.in_(select(family.c.id))
     )
+    # 다른 화면에서 대화를 읽으면 새 답글 표시도 지운다.
+    reads = select(func.coalesce(func.sum(ThreadRead.last_reply_id), 0)).where(
+        ThreadRead.user_id == me, ThreadRead.post_id.in_(select(roots.c.id))
+    )
     total, newest, changed = (await session.execute(posts)).one()
     stamp = changed.timestamp() if changed else 0
-    numbers = [await session.scalar(one) for one in (steps, states, handoffs)]
+    numbers = [await session.scalar(one) for one in (steps, states, handoffs, reads)]
     return ":".join(str(one) for one in (total, newest or 0, f"{stamp:.3f}", *numbers))

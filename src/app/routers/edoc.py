@@ -41,6 +41,7 @@ from app.services.navigation import build_navigation
 from app.services.org import team_ids
 from app.services.permissions import edoc_is_open
 from app.services.realtime import publish_counts
+from app.services.thread_reads import mark_read, new_reply_counts
 
 router = APIRouter(tags=["edoc"], include_in_schema=False, dependencies=[Depends(current_user)])
 
@@ -106,6 +107,7 @@ async def index(
         page_no=page_no,
         box=box,
         boxes=engine.BOXES,
+        unread_boxes=await engine.unread_boxes(session, authz.user.id),
         q=q,
     )
 
@@ -564,6 +566,7 @@ async def read(request: Request, post_id: int, session: SessionDep, authz: Authz
         is_drafter=edoc.drafter_id == user_id,
         source=source,
         reply_count=await suggestions.reply_count(session, post_id),
+        new_replies=(await new_reply_counts(session, [post_id], user_id)).get(post_id, 0),
         comment_length=engine.COMMENT_LENGTH,
     )
 
@@ -758,7 +761,9 @@ async def withdraw(post_id: int, session: SessionDep, authz: AuthzDep) -> Respon
     except EdocError as error:
         raise failed(error) from error
     await session.commit()
-    return redirect(f"/edoc/{post_id}")
+    response = redirect(f"/edoc/{post_id}")
+    response.headers["HX-Trigger"] = json.dumps({"baro-toast": "문서를 회수했습니다."})
+    return response
 
 
 # 대화 ------------------------------------------------------------------------------------------
@@ -766,7 +771,12 @@ async def withdraw(post_id: int, session: SessionDep, authz: AuthzDep) -> Respon
 
 @router.get("/edoc/{post_id}/thread", response_class=HTMLResponse)
 async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
+    """쓰레드 창에 넣을 대화. 열면 마지막 답글까지 읽은 것으로 한다."""
     post, edoc = await visible_edoc(session, authz, post_id)
+    if await new_reply_counts(session, [post_id], authz.user.id):
+        await mark_read(session, authz.user.id, post_id)
+        await publish_counts(session, [authz.user.id])
+        await session.commit()
     access = await authz.edoc_access(post_id)
     author = await session.get(User, post.author_id)
     return fragment(
@@ -819,6 +829,8 @@ async def reply(
     session.add(created)
     await session.flush()
     await store_attachments(session, created, files)
+    # 내가 쓰면서 앞의 답글도 본 것으로 한다.
+    await mark_read(session, authz.user.id, post.id)
     await handoff.announce(session, post.id)
     await session.commit()
     return await reply_fragment(session, authz, post, created.id)
