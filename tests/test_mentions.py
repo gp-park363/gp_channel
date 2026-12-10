@@ -382,6 +382,7 @@ def test_count_stream_sends_on_connect_and_on_change(space) -> None:
         assert (await anext(stream)).startswith("event: suggest-activity\n")
         # 결재할 문서 수도 처음에 한 번 보낸다(edoc_channel.md).
         assert await anext(stream) == "event: edoc\ndata: 0\n\n"
+        assert (await anext(stream)).startswith("event: edoc-activity\n")
         waiting = asyncio.create_task(anext(stream))
         await asyncio.sleep(0)
         async with SessionLocal() as session:

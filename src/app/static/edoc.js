@@ -31,6 +31,12 @@
     const foot = make("tfoot");
     const numeric = (column) => column.kind === "number" || column.kind === "money";
     if (!rows.length) rows.push({});
+    // 좁은 화면은 행을 세로로 펼치므로 칸마다 이름을 붙인다.
+    function labeled(column, props, ...children) {
+      const node = make("td", props, ...children);
+      node.dataset.label = column.label + (column.unit ? ` (${column.unit})` : "") + (column.required && children.length ? " *" : "");
+      return node;
+    }
 
     function store() {
       hidden.value = JSON.stringify(rows);
@@ -39,7 +45,7 @@
         if (!numeric(column)) return make("td", { textContent: index === 0 ? "합계" : "" });
         // 소수가 있으면 자릿수 오차가 보이지 않게 반올림한다. 저장되는 합계는 서버가 낸다.
         const sum = rows.reduce((total, row) => total + (Number(String(row[column.key] || "").replace(/,/g, "")) || 0), 0);
-        return make("td", { className: "num", textContent: sum.toLocaleString("ko-KR", { maximumFractionDigits: 6 }) });
+        return labeled(column, { className: "num", textContent: sum.toLocaleString("ko-KR", { maximumFractionDigits: 6 }) });
       });
       foot.replaceChildren(make("tr", {}, ...cells, make("td")));
     }
@@ -59,7 +65,7 @@
       const save = () => { row[column.key] = input.value; store(); };
       input.addEventListener("input", save);
       input.addEventListener("change", save);
-      return make("td", {}, input);
+      return labeled(column, {}, input);
     }
 
     function draw() {

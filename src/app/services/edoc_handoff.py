@@ -114,9 +114,17 @@ def _audit(session: AsyncSession, row: EdocHandoff, actor_id: int, action: str, 
     )
 
 
-async def _changed(session: AsyncSession, post_id: int, extra=()) -> None:
+async def announce(session: AsyncSession, post_id: int, extra=()) -> None:
+    """문서를 보는 사람들에게 알린다. 앞 문서의 화면에도 이 문서의 상태가 나온다."""
     await session.flush()
-    await publish_counts(session, await edoc_participants(session, post_id) | set(extra))
+    people, seen = set(extra), set()
+    current_id: int | None = post_id
+    while current_id is not None and current_id not in seen:
+        seen.add(current_id)
+        people |= await edoc_participants(session, current_id)
+        edoc = await session.get(Edoc, current_id)
+        current_id = edoc.previous_post_id if edoc else None
+    await publish_counts(session, people)
 
 
 async def start(session: AsyncSession, edoc: Edoc, setting: Mapping, actor_id: int) -> None:
@@ -142,7 +150,7 @@ async def start(session: AsyncSession, edoc: Edoc, setting: Mapping, actor_id: i
         await notify.enqueue(session, "edoc_receive", edoc.post_id, people, actor_id)
     else:
         await notify.enqueue(session, "edoc_returned", edoc.post_id, [edoc.drafter_id], None)
-    await _changed(session, edoc.post_id)
+    await announce(session, edoc.post_id)
 
 
 # 할 수 있는 일 ---------------------------------------------------------------------------------
@@ -246,7 +254,7 @@ async def complete_previous(session: AsyncSession, edoc: Edoc, actor_id: int) ->
     _audit(session, row, actor_id, "finish")
     await session.flush()
     await notify.enqueue(session, "edoc_done", previous.post_id, [previous.drafter_id], actor_id)
-    await _changed(session, previous.post_id)
+    await announce(session, previous.post_id)
 
 
 # 묶음의 진행 -----------------------------------------------------------------------------------
@@ -391,7 +399,7 @@ async def accept(session: AsyncSession, edoc: Edoc, handoff_id: int, user_id: in
     row.assignee_id = user_id
     row.accepted_at = datetime.now(UTC)
     _audit(session, row, user_id, "accept")
-    await _changed(session, edoc.post_id)
+    await announce(session, edoc.post_id)
 
 
 async def send_back(
@@ -404,7 +412,7 @@ async def send_back(
     row.closed_by = user_id
     _audit(session, row, user_id, "return")
     await notify.enqueue(session, "edoc_returned", edoc.post_id, [edoc.drafter_id], user_id)
-    await _changed(session, edoc.post_id)
+    await announce(session, edoc.post_id)
 
 
 async def finish(
@@ -419,7 +427,7 @@ async def finish(
         row.seen_at = row.closed_at
     _audit(session, row, user_id, "finish")
     await notify.enqueue(session, "edoc_done", edoc.post_id, [edoc.drafter_id], user_id)
-    await _changed(session, edoc.post_id)
+    await announce(session, edoc.post_id)
 
 
 async def transfer(
@@ -441,7 +449,7 @@ async def transfer(
     _audit(session, row, user_id, "transfer", old_user_id=old_id, user_id=new_id)
     await session.flush()
     await notify.enqueue(session, "edoc_receive", edoc.post_id, [new_id], user_id)
-    await _changed(session, edoc.post_id)
+    await announce(session, edoc.post_id)
 
 
 async def resend(
@@ -468,7 +476,7 @@ async def end(session: AsyncSession, edoc: Edoc, handoff_id: int, user_id: int) 
     row.closed_at = datetime.now(UTC)
     row.closed_by = user_id
     _audit(session, row, user_id, "end")
-    await _changed(session, edoc.post_id)
+    await announce(session, edoc.post_id)
 
 
 async def mark_seen(session: AsyncSession, edoc: Edoc) -> bool:

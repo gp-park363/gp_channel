@@ -903,3 +903,20 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .edoc-chain li + li::before { color: var(--text-3); content: "→"; font-size: 14px; left: -22px; position: absolute; top: 50%; transform: translateY(-50%); }
 .edoc-chain li.is-current { border-color: var(--accent); }
 .edoc-chain li.is-planned { opacity: .6; }
+[data-edoc-view] .edoc-jump, .edoc-stale[hidden] { display: none; }
+.edoc-stale { background: var(--accent-soft); border-radius: var(--radius-sm); color: var(--accent-soft-text); margin: 0 0 12px; padding: 10px 14px; }
+@media (max-width: 720px) {
+  /* 긴 문서를 읽는 동안 처리 칸으로 바로 가는 단추를 아래에 붙여 둔다. */
+  [data-edoc-view] .edoc-jump { bottom: 12px; box-shadow: var(--shadow); display: block; margin: 12px 0; text-align: center; position: sticky; width: 100%; z-index: 2; }
+  [data-edoc-actions] form > .row > button { flex: 1; }
+  /* 표는 옆으로 밀지 않고 한 행을 한 묶음으로 세워서 보여 준다. */
+  .edoc-table-scroll table, .edoc-table-scroll tbody, .edoc-table-scroll tfoot, .edoc-table-scroll tr { display: block; }
+  .edoc-table-scroll thead { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; width: 1px; }
+  .edoc-table-scroll tr { background: var(--fill); border-radius: var(--radius-sm); margin-bottom: 8px; padding: 8px 12px; }
+  .edoc-table-scroll td { align-items: center; border: 0; display: flex; gap: 12px; justify-content: space-between; overflow-wrap: anywhere; padding: 4px 0; }
+  .edoc-table-scroll td:empty { display: none; }
+  .edoc-table-scroll td[data-label]::before { color: var(--text-3); content: attr(data-label); flex: 0 0 84px; font-size: 13px; font-weight: 400; text-align: left; white-space: normal; }
+  .edoc-table .edoc-table-scroll tbody tr { background: none; border: 1.5px solid var(--fill-strong); }
+  .edoc-table-scroll td input, .edoc-table-scroll td select { flex: 1; min-width: 0; width: auto; }
+  .edoc-table-scroll td button { margin-left: auto; }
+}

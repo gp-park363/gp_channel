@@ -63,6 +63,7 @@ async def count_stream(user_id: int, version: int | None = None) -> AsyncGenerat
     sent_suggest: int | None = None
     sent_suggest_activity: str | None = None
     sent_edoc: int | None = None
+    sent_edoc_activity: str | None = None
     try:
         while True:
             state = await uninterrupted(count_state(user_id, version))
@@ -99,6 +100,10 @@ async def count_stream(user_id: int, version: int | None = None) -> AsyncGenerat
                 sent_edoc = state.edoc
                 changed = True
                 yield format_event("edoc", str(state.edoc))
+            if state.edoc_activity != sent_edoc_activity:
+                sent_edoc_activity = state.edoc_activity
+                changed = True
+                yield format_event("edoc-activity", state.edoc_activity)
             if not changed:
                 yield ": ping\n\n"
             try:

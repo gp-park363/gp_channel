@@ -7,7 +7,8 @@ from sqlalchemy import and_, false, or_, select
 from sqlalchemy.orm import aliased
 
 from app.core.markdown import plain_summary
-from app.models import Approval, Channel, Post, User, WorkspaceGroup
+from app.models import Approval, Channel, Edoc, Post, User, WorkspaceGroup
+from app.services.edoc_views import search_condition as edoc_search
 from app.services.mail import find_mail_channel, search_condition
 from app.services.permissions import Authorizer
 from app.services.suggest import find_suggest_channel
@@ -66,7 +67,11 @@ async def search_posts(
         await find_suggest_channel(session) if group_id is None and channel_id is None else None
     )
     manager = await authz.is_suggest_manager() if suggest else False
-    if not (read or write_only or mail or suggest):
+    # 결재 문서도 문서마다 참여자로 판정한다(edoc_channel.md).
+    edoc = (
+        await edoc_search(session, me, parent) if group_id is None and channel_id is None else None
+    )
+    if not (read or write_only or mail or suggest) and edoc is None:
         return []
 
     approval = aliased(Approval)
@@ -82,11 +87,12 @@ async def search_posts(
         ),
     )
     rows = await session.execute(
-        select(Post, Channel.name, User.name, approval.title, parent.id, Channel.type)
+        select(Post, Channel.name, User.name, approval.title, parent.id, Channel.type, Edoc.number)
         .join(Channel, Channel.id == Post.channel_id)
         .join(User, User.id == Post.author_id)
         .outerjoin(parent, parent.id == Post.parent_post_id)
         .outerjoin(approval, approval.post_id == Post.id)
+        .outerjoin(Edoc, Edoc.post_id == Post.id)
         .where(
             Post.deleted_at.is_(None),
             or_(Post.is_draft.is_(False), Post.author_id == me),
@@ -97,18 +103,20 @@ async def search_posts(
                 and_(Post.channel_id == suggest.id, suggest_search(me, manager, parent))
                 if suggest
                 else false(),
+                and_(Channel.type == "edoc", edoc) if edoc is not None else false(),
             ),
             or_(
                 Post.body_md.icontains(query, autoescape=True),
                 Post.title.icontains(query, autoescape=True),
                 approval.title.icontains(query, autoescape=True),
+                Edoc.number.icontains(query, autoescape=True),
             ),
         )
         .order_by(Post.id.desc())
         .limit(RESULT_LIMIT)
     )
     results = []
-    for post, channel_name, author_name, approval_title, parent_id, channel_type in rows:
+    for post, channel_name, author_name, approval_title, parent_id, channel_type, number in rows:
         root = parent_id or post.id
         # 답글의 원글이 결재면 /posts/{id}가 결재 화면으로 넘겨 준다.
         page = f"/approvals/{root}" if approval_title else f"/posts/{root}"
@@ -116,13 +124,15 @@ async def search_posts(
             page = f"/mail/{root}"
         if channel_type == "suggest":
             page = f"/suggest/{root}"
+        if channel_type == "edoc":
+            page = f"/edoc/{root}"
         results.append(
             SearchResult(
                 href=page if parent_id is None else f"{page}#post-{post.id}",
                 channel_name=channel_name,
                 author_name=author_name,
                 created_at=post.created_at,
-                title=approval_title or post.title,
+                title=approval_title or (f"{post.title} ({number})" if number else post.title),
                 snippet=snippet(post.body_md, query),
                 is_reply=parent_id is not None,
             )

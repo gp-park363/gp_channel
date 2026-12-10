@@ -6,6 +6,8 @@
 {% block main %}
 <main class="page-scroll"><div class="page">
 {% include "partials/edoc_head.html" %}
+{# 바뀌면 app.js가 아래 두 칸을 새로 그린다. 쓰던 의견이 있으면 처리 칸은 그대로 두고 알린다. #}
+<div data-edoc-view>
 {% include "partials/edoc_chain.html" %}
 <article class="section mail-view">
   <header class="stack mail-header">
@@ -46,8 +48,8 @@
       {% elif value.kind == "table" %}
       <dd class="edoc-table-scroll"><table>
         <thead><tr>{% for column in value.columns %}<th scope="col"{% if column.kind in ("number", "money") %} class="num"{% endif %}>{{ column.label }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for row in value.rows %}<tr>{% for cell in row %}<td{% if value.columns[loop.index0].kind in ("number", "money") %} class="num"{% endif %}>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
-        {% if value.totals %}<tfoot><tr>{% for cell in value.totals %}<td{% if cell %} class="num"{% endif %}>{% if loop.first and not cell %}합계{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr></tfoot>{% endif %}
+        <tbody>{% for row in value.rows %}<tr>{% for cell in row %}<td data-label="{{ value.columns[loop.index0].label }}"{% if value.columns[loop.index0].kind in ("number", "money") %} class="num"{% endif %}>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        {% if value.totals %}<tfoot><tr>{% for cell in value.totals %}<td{% if cell %} class="num" data-label="{{ value.columns[loop.index0].label }}"{% endif %}>{% if loop.first and not cell %}합계{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr></tfoot>{% endif %}
       </table></dd>
       {% else %}<dd>{{ value.text }}</dd>{% endif %}
     </div>
@@ -64,6 +66,10 @@
   </div>
   {% endif %}
 </article>
+{% if mine or (sent and sent.can_accept) %}<a class="button primary edoc-jump" href="#{{ 'act-title' if mine else 'handoff-title' }}">{{ ("합의하기" if mine.kind == "agree" else "결재하기") if mine else "접수하기" }}</a>{% endif %}
+</div>
+<p class="edoc-stale" role="status" hidden>그사이 문서의 상태가 바뀌었습니다. <a href="/edoc/{{ post.id }}">새로 보기</a></p>
+<div data-edoc-actions data-state="{{ [edoc.status, mine.step_no if mine, sent.row.id if sent, sent.row.status if sent, sent.row.assignee_id if sent, sent.can_accept if sent, sent.can_next if sent, sent.draft_id if sent, sent.can_return if sent, sent.can_transfer if sent]|join(':') }}">
 {% if mine %}
 <section class="section stack" aria-labelledby="act-title">
   <h2 id="act-title">{{ "합의" if mine.kind == "agree" else "결재" }}할 차례입니다</h2>
@@ -122,6 +128,7 @@
   {% endif %}
 </section>
 {% endif %}
+</div>
 {% if edoc.status != "draft" %}<div hidden data-auto-thread="/edoc/{{ post.id }}/thread"></div>{% endif %}
 </div></main>
 {% include "partials/thread_pane.html" %}

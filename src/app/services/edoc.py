@@ -43,8 +43,6 @@ from app.services.edoc_rules import (
     totals,
 )
 from app.services.org import HeadFinder, team_ids
-from app.services.permissions import edoc_participants
-from app.services.realtime import publish_counts
 
 PAGE_SIZE = 50
 COMMENT_LENGTH = 1000
@@ -415,7 +413,7 @@ async def submit(session: AsyncSession, edoc: Edoc, post: Post, drafter: User) -
     await notify.enqueue(session, "edoc_reference", edoc.post_id, references, drafter.id)
     if not line:
         await _send(session, edoc, drafter.id)
-    await publish_counts(session, await edoc_participants(session, edoc.post_id))
+    await edoc_handoff.announce(session, edoc.post_id)
 
 
 def my_turn(edoc: Edoc, steps: Iterable[EdocStep], user_id: int) -> EdocStep | None:
@@ -482,7 +480,7 @@ async def act(
                     session, "edoc_result", edoc.post_id, [edoc.drafter_id], user_id
                 )
     await session.flush()
-    await publish_counts(session, await edoc_participants(session, edoc.post_id))
+    await edoc_handoff.announce(session, edoc.post_id)
 
 
 async def withdraw(session: AsyncSession, edoc: Edoc, user_id: int) -> None:
@@ -492,7 +490,7 @@ async def withdraw(session: AsyncSession, edoc: Edoc, user_id: int) -> None:
     await _close(session, edoc, "withdrawn", datetime.now(UTC))
     audit(session, edoc, user_id, "withdraw")
     await session.flush()
-    await publish_counts(session, await edoc_participants(session, edoc.post_id))
+    await edoc_handoff.announce(session, edoc.post_id)
 
 
 async def mark_seen(session: AsyncSession, edoc: Edoc, user_id: int) -> bool:
@@ -803,5 +801,5 @@ async def replace_person(
     )
     if step.step_no == edoc.current_step:
         await notify.enqueue(session, "edoc_turn", edoc.post_id, [new.id], actor_id)
-    await publish_counts(session, await edoc_participants(session, edoc.post_id))
+    await edoc_handoff.announce(session, edoc.post_id)
     return edoc

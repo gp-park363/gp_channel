@@ -819,6 +819,7 @@ async def reply(
     session.add(created)
     await session.flush()
     await store_attachments(session, created, files)
+    await handoff.announce(session, post.id)
     await session.commit()
     return await reply_fragment(session, authz, post, created.id)
 
@@ -850,13 +851,14 @@ async def edit_reply(
         await save_revision(session, found, authz.user.id)
         found.body_md = body
         found.edited_at = datetime.now(UTC)
+        await handoff.announce(session, post.id)
     await session.commit()
     return await reply_fragment(session, authz, post, found.id)
 
 
 @router.post("/edoc/replies/{reply_id}/delete", response_class=HTMLResponse)
 async def delete_reply(reply_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
-    _, found = await own_reply(session, authz, reply_id)
+    post, found = await own_reply(session, authz, reply_id)
     found.deleted_at = datetime.now(UTC)
     found.deleted_by = authz.user.id
     record_audit(
@@ -867,5 +869,6 @@ async def delete_reply(reply_id: int, session: SessionDep, authz: AuthzDep) -> H
         target_id=found.id,
         channel_id=found.channel_id,
     )
+    await handoff.announce(session, post.id)
     await session.commit()
     return HTMLResponse("")

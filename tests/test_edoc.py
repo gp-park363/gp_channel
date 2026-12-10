@@ -32,8 +32,10 @@ from app.models import (
     User,
 )
 from app.services import edoc_rules as rules
+from app.services import edoc_views
 from app.services.delivery import count_state
 from app.services.edoc_rules import EdocError, LineStep
+from app.services.permissions import Authorizer
 from tests.conftest import (
     _add,
     add_channel,
@@ -1490,3 +1492,151 @@ def test_purchase_samples_run_from_request_to_order(chain) -> None:
         "f9": "3000000",
         "f10": "비품비",
     }
+
+
+# 통합 검색과 화면 갱신 -------------------------------------------------------------------------
+
+
+def found(who, query: str) -> str:
+    return who.get(f"/search?q={query}").text
+
+
+def test_search_finds_readable_documents(chain) -> None:
+    kim, han, out = browser(chain.kim), browser(chain.han), browser(chain.outsider)
+    post_id = submitted(kim, chain.request, title="비품 신청", v_f1="모니터암")
+    ok(kim.post(f"/edoc/{post_id}/replies", data={"body": "거치대 포함"}))
+    number = edoc(post_id).number
+    park = browser(chain.park)
+    for query in ("비품", "모니터암", number):
+        page = found(park, query)
+        assert f'href="/edoc/{post_id}"' in page and number in page, query
+        for who in (han, out, admin_browser(chain.admin)):
+            assert f"/edoc/{post_id}" not in found(who, query), query
+    assert f'href="/edoc/{post_id}#post-' in found(park, "거치대")
+    assert f"/edoc/{post_id}" not in found(out, "거치대")
+    # 범위를 좁힌 검색에는 나오지 않는다.
+    assert f"/edoc/{post_id}" not in park.get("/search?q=비품&channel_id=1").text
+    # 임시저장은 기안자만, 지운 뒤에는 아무도 찾지 못한다.
+    ok(draft(kim, chain.pay, action="draft", title="숨은 문서"))
+    assert "숨은 문서" in found(kim, "숨은")
+    assert "숨은 문서" not in found(park, "숨은")
+    ok(kim.post(f"/edoc/{latest_id()}/delete"))
+    assert "숨은 문서" not in found(kim, "숨은")
+
+
+def latest_id() -> int:
+    return max(row.post_id for row in rows_of(select(Edoc)))
+
+
+def test_readable_ids_match_access_of_each_document(chain) -> None:
+    kim, han, moon = browser(chain.kim), browser(chain.han), browser(chain.moon)
+    users = rows_of(select(User).where(User.status == "active"))
+
+    def compare() -> set[tuple[str, int]]:
+        async def load():
+            listed, allowed = set(), set()
+            async with SessionLocal() as session:
+                ids = list(await session.scalars(select(Edoc.post_id)))
+                for one in users:
+                    user = await session.get(User, one.id)
+                    query = await edoc_views.readable_ids(session, user.id)
+                    listed |= {(user.name, i) for i in await session.scalars(query)}
+                    authz = Authorizer(session, user)
+                    allowed |= {(user.name, i) for i in ids if (await authz.edoc_access(i)).read}
+            return listed, allowed
+
+        listed, allowed = run(load())
+        assert listed == allowed
+        return listed
+
+    # 초안, 결재 중, 전달, 처리, 이어진 초안·결재 중·반려·승인을 차례로 견준다.
+    ok(draft(kim, chain.request, action="draft"))
+    compare()
+    data = definition(
+        name="구매품의", code="PO", fields=[NOTE], steps=[pick_step()], allow_extra=True
+    )
+    publish_form(chain.order, {**data, "handoff": None}, 2)
+    post_id = chain.accepted()
+    compare()
+    new_id = next_draft(han, post_id)
+    seen = compare()
+    assert (chain.lee.name, post_id) not in seen
+    fields = {
+        "url": f"/edoc/{new_id}/edit",
+        "line": [{"key": "s1", "people": [chain.lee.id]}],
+        "references": chain.outsider.id,
+    }
+    ok(draft(han, chain.order, **fields))
+    seen = compare()
+    assert (chain.lee.name, post_id) in seen
+    assert (chain.outsider.name, post_id) not in seen
+    ok(act(browser(chain.lee), new_id, "reject", "사유"))
+    compare()
+    for visibility in ("department", "all"):
+        change(update(Edoc).where(Edoc.post_id == post_id).values(visibility=visibility))
+        compare()
+    assert moon.get(f"/edoc/{post_id}").status_code == 200
+
+
+def marker(user) -> str:
+    async def load():
+        return (await count_state(user.id)).edoc_activity
+
+    return run(load())
+
+
+def test_activity_marker_follows_changes(chain) -> None:
+    kim, park, han, moon = (browser(one) for one in (chain.kim, chain.park, chain.han, chain.moon))
+    out = marker(chain.outsider)
+    post_id = submitted(kim, chain.request)
+    last = {"kim": marker(chain.kim)}
+
+    def changed(user=None) -> bool:
+        user = user or chain.kim
+        before, last["kim"] = last["kim"], marker(user)
+        return before != last["kim"]
+
+    ok(kim.get(f"/edoc/{post_id}"))
+    assert not changed()
+    ok(park.post(f"/edoc/{post_id}/replies", data={"body": "확인"}))
+    assert changed()
+    reply_id = max(row.id for row in rows_of(select(Post)))
+    ok(park.post(f"/edoc/replies/{reply_id}/edit", data={"body": "수정"}))
+    assert changed()
+    ok(park.post(f"/edoc/replies/{reply_id}/delete"))
+    assert changed()
+    ok(act(park, post_id))
+    assert changed()
+    ok(move(han, post_id, "accept"))
+    assert changed()
+    # 볼 수 없는 뒤 문서라도 상태는 앞 문서 화면에 나오므로 새로 그린다. 그 대화는 아니다.
+    new_id = chain.follow(post_id)
+    assert changed()
+    ok(han.post(f"/edoc/{new_id}/replies", data={"body": "뒤 문서 대화"}))
+    assert not changed()
+    ok(act(moon, new_id))
+    assert changed()
+    assert marker(chain.outsider) == out
+
+
+def test_reply_and_next_document_notify_viewers(chain, monkeypatch) -> None:
+    told: list[set[int]] = []
+
+    async def record(_session, user_ids) -> None:
+        told.append(set(user_ids))
+
+    post_id = chain.accepted()
+    monkeypatch.setattr("app.services.edoc_handoff.publish_counts", record)
+    ok(browser(chain.kim).post(f"/edoc/{post_id}/replies", data={"body": "급합니다"}))
+    assert {chain.kim.id, chain.park.id, chain.han.id} <= told[-1]
+    assert chain.outsider.id not in told[-1]
+    chain.follow(post_id)
+    assert chain.kim.id in told[-1] and chain.moon.id in told[-1]
+
+
+def test_document_page_has_parts_to_refresh(chain) -> None:
+    post_id = submitted(browser(chain.kim), chain.request)
+    page = browser(chain.park).get(f"/edoc/{post_id}").text
+    assert "data-edoc-view" in page and 'class="button primary edoc-jump"' in page
+    assert "edoc-jump" not in browser(chain.kim).get(f"/edoc/{post_id}").text
+    assert 'id="edoc-list"' in browser(chain.park).get("/edoc").text

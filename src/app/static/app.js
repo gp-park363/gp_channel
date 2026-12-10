@@ -627,6 +627,13 @@
     source.addEventListener("suggest", (event) => showCount(document.querySelectorAll(".js-suggest-count"), Number(event.data)));
     // 결재할 문서, 안 본 결과와 참조 문서 수(edoc_channel.md)
     source.addEventListener("edoc", (event) => showCount(document.querySelectorAll(".js-edoc-count"), Number(event.data)));
+    // 결재 문서의 변화 표시. 바뀌면 열린 결재 화면과 결재함만 새로 그린다. 처음 값은 기준으로 둔다.
+    let edocActivity = null;
+    source.addEventListener("edoc-activity", (event) => {
+      const changed = edocActivity !== null && edocActivity !== event.data;
+      edocActivity = event.data;
+      if (changed) refreshEdoc();
+    });
     let suggestActivity = null;
     source.addEventListener("suggest-activity", (event) => {
       const changed = suggestActivity !== null && suggestActivity !== event.data;
@@ -2025,25 +2032,54 @@
     htmx.process(fresh);
   }
 
-  async function refreshSuggest() {
-    const head = document.querySelector("#thread [data-suggest-thread]");
-    if (head) {
-      const { status, page } = await fetchPage(`/suggest/${head.dataset.suggestThread}/thread`);
-      const pane = document.getElementById("thread");
-      if (status === 404) closeThread();
-      else if (page && pane) {
-        const hadForm = Boolean(pane.querySelector("form.composer"));
-        const hasForm = Boolean(page.querySelector("form.composer"));
-        const list = document.getElementById("thread-list");
-        if (hadForm !== hasForm) {
-          pane.replaceChildren(...page.body.childNodes);
-          htmx.process(pane);
-        } else if (list && !busy(list)) {
-          swapIn(list, page.getElementById("thread-list"));
-          swapIn(pane.querySelector(".thread-root"), page.querySelector(".thread-root"));
-        }
+  // 오른쪽 대화 창. 쓰던 글은 그대로 두고 목록만 바꾼다.
+  async function refreshSideThread(url) {
+    const { status, page } = await fetchPage(url);
+    const pane = document.getElementById("thread");
+    if (status === 404) closeThread();
+    else if (page && pane) {
+      const hadForm = Boolean(pane.querySelector("form.composer"));
+      const hasForm = Boolean(page.querySelector("form.composer"));
+      const list = document.getElementById("thread-list");
+      if (hadForm !== hasForm) {
+        pane.replaceChildren(...page.body.childNodes);
+        htmx.process(pane);
+      } else if (list && !busy(list)) {
+        swapIn(list, page.getElementById("thread-list"));
+        swapIn(pane.querySelector(".thread-root"), page.querySelector(".thread-root"));
       }
     }
+  }
+
+  // 결재: 결재함, 문서, 처리 칸, 대화. 의견을 쓰는 중이면 처리 칸은 두고 바뀌었다고 알린다.
+  async function refreshEdoc() {
+    const head = document.querySelector("#thread [data-edoc-thread]");
+    if (head) await refreshSideThread(`/edoc/${head.dataset.edocThread}/thread`);
+    const list = document.getElementById("edoc-list");
+    const view = document.querySelector("[data-edoc-view]");
+    if (!list && !view) return;
+    const { status, page } = await fetchPage(location.href);
+    if (status === 404 && view) { location.href = "/edoc"; return; }
+    if (!page) return;
+    if (list) swapIn(list, page.getElementById("edoc-list"));
+    if (!view) return;
+    const freshView = page.querySelector("[data-edoc-view]");
+    if (freshView && freshView.textContent !== view.textContent) swapIn(view, freshView);
+    const actions = document.querySelector("[data-edoc-actions]");
+    const fresh = page.querySelector("[data-edoc-actions]");
+    if (!actions || !fresh || actions.dataset.state === fresh.dataset.state) return;
+    const writing = busy(actions) || [...actions.querySelectorAll("textarea")].some((one) => one.value.trim());
+    // 접수 부서를 고르는 칸은 edoc.js가 화면을 열 때 준비하므로 바꿔 끼우지 않는다.
+    if (writing || actions.querySelector(".edoc-handoff") || fresh.querySelector(".edoc-handoff")) {
+      document.querySelector(".edoc-stale").hidden = false;
+    } else {
+      swapIn(actions, fresh);
+    }
+  }
+
+  async function refreshSuggest() {
+    const head = document.querySelector("#thread [data-suggest-thread]");
+    if (head) await refreshSideThread(`/suggest/${head.dataset.suggestThread}/thread`);
     const list = document.getElementById("suggest-list");
     const view = document.querySelector("[data-suggest-view]");
     if (!list && !view) return;
