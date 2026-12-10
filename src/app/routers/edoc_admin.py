@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.core.db import SessionDep
 from app.core.deps import AdminUser, AuthzDep, current_user, require_admin
+from app.core.markdown import render_markdown
 from app.models import Department, EdocForm
 from app.routers.edoc import Search, failed, page, redirect
 from app.services import edoc as engine
@@ -150,6 +151,7 @@ async def editor(
                 "steps": rules.MAX_STEPS,
                 "options": MAX_OPTIONS,
                 "people": rules.MAX_PEOPLE,
+                "guide": rules.MAX_GUIDE,
             },
         },
     )
@@ -267,6 +269,7 @@ async def preview(
         active_tab="more",
         form=form,
         definition=definition,
+        guide_html=render_markdown(definition.get("guide", "")),
         inputs=await field_inputs(session, None, definition["fields"], values),
         all_departments=departments,
         line=line,

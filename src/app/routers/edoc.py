@@ -13,6 +13,7 @@ from starlette.datastructures import UploadFile
 from app.core.config import get_settings
 from app.core.db import SessionDep
 from app.core.deps import AuthzDep, current_user
+from app.core.markdown import render_markdown
 from app.core.templating import fragment, templates
 from app.models import (
     EDOC_STATUSES,
@@ -206,6 +207,7 @@ async def form_page(
         form=form,
         version=version,
         definition=definition,
+        guide_html=render_markdown(definition.get("guide", "")),
         post=post,
         departments=departments,
         department_id=department_id,

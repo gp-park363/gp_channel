@@ -931,6 +931,10 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .edoc-round { border-left: 3px solid var(--fill-strong); margin: 4px 0 10px 4px; padding-left: 14px; }
 .edoc-rounds .edoc-round h3 { color: var(--text); font-size: 15px; margin: 0; padding: 0; }
 .edoc-round-steps { font-size: 14px; list-style: none; margin: 0; padding: 0; }
+.edoc-form-tabs [role=tab] { font-size: 16px; min-height: 46px; padding: 0 18px; }
+/* 양식의 작성 안내 */
+.edoc-guide { background: var(--accent-soft); border-radius: var(--radius-sm); font-size: 15px; padding: 14px 18px; }
+.edoc-title-help { font-size: 14px; margin: -6px 0 0; white-space: normal; }
 .edoc-manage { justify-content: center; margin: 4px 12px; text-align: center; }
 @media (min-width: 801px) {
   #edoc-tabs, .edoc-head-actions { display: none; }
@@ -939,7 +943,6 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 /* 기안 화면은 PC에서 넓게 쓴다. */
 @media (min-width: 801px) {
   .page:has(#edoc-form) { max-width: 1200px; }
-  #edoc-form .flow-field textarea { min-height: 260px; }
 }
 /* 머리(기본 정보)와 내용을 나눠 보인다. 기안 화면은 칸을 나누고, 문서는 머리를 옅은 상자에 담는다. */
 /* 숨긴 입력란(absolute)이 화면 밖으로 나가 바깥 스크롤이 생기지 않게 한다. */

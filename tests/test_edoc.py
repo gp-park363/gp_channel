@@ -359,6 +359,41 @@ def test_form_is_created_published_and_used(office) -> None:
     assert {"edoc.form_publish", "edoc.form_active"} <= actions
 
 
+def test_form_shows_title_help_and_guide(office) -> None:
+    admin, kim = admin_browser(office.admin), browser(office.kim)
+    url = admin.post("/admin/edoc-forms", data={"name": "휴가", "code": "V"}).headers["HX-Redirect"]
+    raw = definition(
+        title_help="예: 연차 <12/14>", guide="- 3일 전까지\r\n- **진단서** 첨부<script>x</script>"
+    )
+    ok(admin.post(f"{url}/publish", data={"data": json.dumps(raw)}))
+    form = one_of(select(EdocForm))
+    for page in (kim.get(f"/edoc/new/{form.id}").text, admin.get(f"{url}/preview").text):
+        assert "예: 연차 &lt;12/14&gt;" in page
+        assert "<li>3일 전까지</li>" in page and "<strong>진단서</strong>" in page
+        assert "<script>x" not in page
+    # 문서에는 나오지 않는다.
+    # 작성 안내는 기본 정보 탭 안에 있다.
+    basic = kim.get(f"/edoc/new/{form.id}").text.split('data-panel="basic"')[1]
+    assert "3일 전까지" in basic.split('data-panel="body"')[0]
+    key = one_of(select(EdocFormVersion)).definition["fields"][0]["key"]
+    post_id = submitted(kim, form, **{f"v_{key}": "내용"})
+    assert "3일 전까지" not in kim.get(f"/edoc/{post_id}").text
+    for bad in ({"title_help": "가" * 201}, {"guide": "가" * 5001}, {"guide": 1}):
+        data = {"data": json.dumps({**raw, **bad})}
+        assert admin.post(f"{url}/draft", data=data).status_code == 400
+    # 안내가 없는 예전 양식도 그대로 열린다.
+    old = definition(code="OLD")
+    for key in ("title_help", "guide"):
+        old.pop(key)
+    legacy = EdocForm(name="예전", code="OLD")
+    run(_add(legacy))
+    publish_form(legacy, old, 1)
+    page = kim.get(f"/edoc/new/{legacy.id}")
+    assert page.status_code == 200 and "작성 안내" not in page.text
+    assert admin.get(f"/admin/edoc-forms/{legacy.id}").status_code == 200
+    assert admin.get(f"/admin/edoc-forms/{legacy.id}/preview").status_code == 200
+
+
 @pytest.mark.parametrize(
     "fields",
     [

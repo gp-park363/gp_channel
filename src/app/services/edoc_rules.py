@@ -67,6 +67,7 @@ MAX_FIELDS = 30
 MAX_COLUMNS = 10
 MAX_ROWS = 100
 MAX_STEPS = 12
+MAX_GUIDE = 5_000
 MAX_LINE = 20
 MAX_TABLE_JSON = 200_000
 CODE = re.compile(r"^[0-9A-Z가-힣]{1,10}$")
@@ -85,6 +86,8 @@ def empty_definition(name: str, code: str) -> dict:
         "name": name,
         "code": code,
         "description": "",
+        "title_help": "",
+        "guide": "",
         "departments": [],
         "retention_years": 5,
         "visibility": "participants",
@@ -299,6 +302,18 @@ def _pass_rows(source: Mapping, target: Mapping, rows: Sequence[Mapping]) -> lis
     return found
 
 
+def _clean_guide(value: object) -> str:
+    """기안 화면 위에 보여 줄 작성 안내(마크다운). 줄바꿈을 살린다."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise EdocError("설정 형식이 맞지 않습니다.")
+    value = value.replace("\r\n", "\n").strip()
+    if len(value) > MAX_GUIDE:
+        raise EdocError(f"작성 안내: {MAX_GUIDE:,}자까지 쓸 수 있습니다.")
+    return value
+
+
 def clean_definition(raw: object, earlier: Iterable[Mapping]) -> dict:
     """화면에서 온 양식을 정리한다. earlier는 이 양식의 이전 판과 초안이다."""
     if not isinstance(raw, Mapping):
@@ -332,6 +347,8 @@ def clean_definition(raw: object, earlier: Iterable[Mapping]) -> dict:
             "name": name,
             "code": clean_code(code),
             "description": clean_text(raw, "description", 200, "설명"),
+            "title_help": clean_text(raw, "title_help", 200, "제목 도움말"),
+            "guide": _clean_guide(raw.get("guide")),
             "departments": _ids(raw.get("departments"), 100),
             "retention_years": years,
             "visibility": visibility,

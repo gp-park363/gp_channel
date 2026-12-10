@@ -279,6 +279,15 @@
       departments);
   }
 
+  function drawGuide() {
+    const guide = make("textarea", { value: definition.guide || "", rows: 6, maxLength: limits.guide });
+    guide.placeholder = "작성할 때 주의할 점이나 준비할 서류를 적어 주세요. 예:\n- 사용 예정일 3일 전까지 올려 주세요.\n- **진단서**가 필요한 경우 첨부해 주세요.";
+    guide.addEventListener("input", () => { definition.guide = guide.value; changed(); });
+    part("guide").replaceChildren(
+      labeled("제목 도움말", textInput(definition, "title_help", "제목 아래에 보입니다 (선택). 예: 연차 신청 (12/14~12/15)", { maxLength: 200 })),
+      labeled("작성 시 주의사항 (선택, 마크다운 사용 가능)", guide));
+  }
+
   function draw() {
     part("fields").replaceChildren(...definition.fields.map(fieldRow));
     part("steps").replaceChildren(...definition.steps.map(stepRow));
@@ -322,6 +331,7 @@
   form.addEventListener("submit", (event) => event.preventDefault());
   window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault(); });
   drawBasic();
+  drawGuide();
   drawHandoff();
   draw();
 })();

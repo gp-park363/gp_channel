@@ -4,9 +4,14 @@
 {% for row in inputs %}
 {% set spec = row.spec %}
 {% set name = "v_" ~ spec.key %}
-{% if spec.kind in ("money", "period", "department", "table") %}
+{% if spec.kind in ("markdown", "money", "period", "department", "table") %}
 <div class="flow-field">
-  {% if spec.kind == "money" %}
+  {% if spec.kind == "markdown" %}
+  {# 서식 단추와 미리보기 없이 글만 적는다. 줄바꿈은 문서에 그대로 나온다. #}
+  <label><span>{{ mark(spec) }}</span>
+    <textarea name="{{ name }}" rows="3" maxlength="10000"{% if spec.required %} required{% endif %}>{{ row.value or "" }}</textarea>
+  </label>
+  {% elif spec.kind == "money" %}
   <label><span>{{ mark(spec) }}</span>
     <span class="edoc-money"><input name="{{ name }}" inputmode="numeric" maxlength="30" data-money value="{{ row.value or '' }}"{% if spec.required %} required{% endif %}> 원</span>
   </label>

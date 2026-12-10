@@ -8,6 +8,8 @@
 <p class="muted">저장한 초안의 기안 화면입니다. 여기서 입력한 값은 저장되지 않습니다.</p>
 <section class="section stack">
   <label><span>제목 <b class="required">필수</b></span> <input maxlength="200"></label>
+  {% if definition.title_help %}<p class="muted edoc-title-help">{{ definition.title_help }}</p>{% endif %}
+  {% if guide_html %}<div class="edoc-guide" role="note" aria-label="작성 안내"><strong>작성 안내</strong><div class="body markdown">{{ guide_html|safe }}</div></div>{% endif %}
   {{ edoc_fields(inputs, people_url, all_departments) }}
   <h2>결재선</h2>
   <ol class="edoc-line-steps">

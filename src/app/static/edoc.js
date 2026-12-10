@@ -9,6 +9,26 @@
     return node;
   }
 
+  // 기안 화면의 탭(app.js). 빠뜨린 필수 항목이 다른 탭에 있으면 그 탭을 먼저 연다.
+  const draft = document.getElementById("edoc-form");
+  if (draft) {
+    let shown = false;
+    draft.addEventListener("invalid", (event) => {
+      if (shown) return;
+      shown = true;
+      setTimeout(() => { shown = false; });
+      const panel = event.target.closest("[data-panel]");
+      if (panel && panel.hidden) draft.querySelector(`[data-tab="${panel.dataset.panel}"]`).click();
+    }, true);
+    draft.addEventListener("click", (event) => {
+      const go = event.target.closest("[data-goto-tab]");
+      if (!go) return;
+      const tab = draft.querySelector(`[data-tab="${go.dataset.gotoTab}"]`);
+      tab.focus({ preventScroll: true });
+      tab.scrollIntoView({ block: "center" });
+    });
+  }
+
   // 금액: 숫자만 남기고 천 단위 쉼표를 넣는다.
   function comma(text) {
     const sign = text.trim().startsWith("-") ? "-" : "";
