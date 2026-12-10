@@ -76,6 +76,16 @@ def redirect(url: str) -> Response:
 
 
 async def page(request: Request, authz, template: str, **context) -> HTMLResponse:
+    # 왼쪽 결재함 목록(edoc_sidebar.html)은 결재 화면에만 있고 양식 관리에는 없다.
+    if template.startswith("edoc"):
+        unread, counts = await engine.box_marks(authz.session, authz.user.id)
+        context = {
+            "box": None,
+            "boxes": engine.BOXES,
+            "unread_boxes": unread,
+            "box_counts": counts,
+            **context,
+        }
     return templates.TemplateResponse(
         request,
         template,
@@ -115,8 +125,6 @@ async def index(
         has_more=has_more,
         page_no=page_no,
         box=box,
-        boxes=engine.BOXES,
-        unread_boxes=await engine.unread_boxes(session, authz.user.id),
         q=q,
     )
 
@@ -193,6 +201,7 @@ async def form_page(
         request,
         authz,
         "edoc_form.html",
+        box="draft" if post else None,
         form=form,
         version=version,
         definition=definition,
@@ -525,7 +534,13 @@ async def form_of(session, edoc: Edoc) -> tuple[EdocForm, EdocFormVersion]:
 
 
 @router.get("/edoc/{post_id}", response_class=HTMLResponse)
-async def read(request: Request, post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+async def read(
+    request: Request,
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    box: Annotated[str, Query(max_length=20)] = "",
+) -> Response:
     post, edoc = await visible_edoc(session, authz, post_id)
     user_id = authz.user.id
     if await engine.mark_seen(session, edoc, user_id):
@@ -553,6 +568,8 @@ async def read(request: Request, post_id: int, session: SessionDep, authz: Authz
         request,
         authz,
         "edoc.html",
+        reading=True,
+        box=box if box in engine.BOXES else None,
         sent=sent,
         chain=await chain_of(session, authz, edoc),
         resend=resend,

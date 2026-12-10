@@ -1,9 +1,10 @@
-{% extends "page.html" %}
+{% extends "edoc_page.html" %}
+{% from "partials/edoc_boxes.html" import box_marks %}
 {% block title %}{{ boxes[box] }} · 결재 · 바로채널{% endblock %}
 {% block content %}
 {% include "partials/edoc_head.html" %}
 <nav class="flow-tabs" id="edoc-tabs" aria-label="결재함">
-  {% for key, label in boxes.items() %}<a class="button chip{% if key == box %} mine{% endif %}" href="/edoc?box={{ key }}"{% if key == box %} aria-current="page"{% endif %}>{{ label }}{% if key in unread_boxes %} <i class="mail-dot" aria-hidden="true"></i><span class="sr-only">새 답글 있음</span>{% endif %}</a>{% endfor %}
+  {% for key, label in boxes.items() %}<a class="button chip{% if key == box %} mine{% endif %}" href="/edoc?box={{ key }}"{% if key == box %} aria-current="page"{% endif %}>{{ label }}{{ box_marks(key, box_counts, unread_boxes) }}</a>{% endfor %}
 </nav>
 <form class="row mail-filter" method="get" action="/edoc" role="search">
   <input type="hidden" name="box" value="{{ box }}">
@@ -15,11 +16,11 @@
   <ul class="list mail-list" id="edoc-list">
     {% for row in rows %}
     <li class="mail-row{% if row.new_replies %} unread{% endif %}">
-      <a class="mail-link edoc-link" href="/edoc/{{ row.post_id }}{% if row.status == 'draft' %}/edit{% endif %}">
+      <a class="mail-link edoc-link" href="/edoc/{{ row.post_id }}{% if row.status == 'draft' %}/edit{% else %}?box={{ box }}{% endif %}">
         <span><span class="tag edoc-{{ row.status }}">{{ row.status_label }}</span></span>
         <span class="mail-title">
           <span class="mail-subject">{% if row.new_replies %}<i class="mail-dot" aria-hidden="true"></i> {% endif %}{{ row.title }}</span>
-          <span class="muted">{{ row.form_name }}{% if row.number %} · {{ row.number }}{% endif %}{% if row.handoff %} · {{ row.handoff }}{% endif %}{% if row.waiting %} · 차례: {{ row.waiting|join(", ") }}{% endif %}{% if row.replies %} · 💬 답글 {{ row.replies }}{% endif %}{% if row.new_replies %} <b class="edoc-new">새 글 {{ row.new_replies }}</b>{% endif %}</span>
+          <span class="muted">{{ row.form_name }}{% if row.number %} · {{ row.number }}{% endif %}{% if row.handoff %} · {{ row.handoff }}{% if row.assignee %}(담당 {{ row.assignee }}){% endif %}{% endif %}{% if row.waiting %} · 차례: {{ row.waiting|join(", ") }}{% endif %}{% if row.replies %} · 💬 답글 {{ row.replies }}{% endif %}{% if row.new_replies %} <b class="edoc-new">새 글 {{ row.new_replies }}</b>{% endif %}</span>
         </span>
         <span class="mail-who">{{ row.drafter_name }}{% if row.department %} <small class="muted">{{ row.department }}</small>{% endif %}</span>
         <time class="muted">{{ row.at|time }}</time>

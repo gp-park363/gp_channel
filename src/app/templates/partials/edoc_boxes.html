@@ -1,0 +1,2 @@
+{# 결재함 하나의 이름 뒤에 붙는 표시. 사이드바와 좁은 화면의 탭이 함께 쓴다. #}
+{% macro box_marks(key, counts, unread) %}{% if key in unread %} <i class="mail-dot" aria-hidden="true"></i><span class="sr-only">새 답글 있음</span>{% endif %}{% if counts[key] %} <span class="{{ 'muted' if key == 'draft' else 'unread-badge' }}">{{ counts[key] }}</span>{% endif %}{% endmacro %}

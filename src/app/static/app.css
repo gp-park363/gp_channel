@@ -924,6 +924,10 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .edoc-new { color: var(--accent-soft-text); font-size: 13px; font-weight: 700; white-space: nowrap; }
 .thread-open [data-edoc-view] .edoc-new { display: none; }
 .edoc-link .mail-dot, #edoc-tabs .mail-dot { display: inline-block; vertical-align: middle; }
+.edoc-manage { justify-content: center; margin: 4px 12px; text-align: center; }
+@media (min-width: 801px) {
+  #edoc-tabs, .edoc-head-actions { display: none; }
+}
 .suggest-reply-edit form { position: relative; }
 /* 기안 화면은 PC에서 넓게 쓴다. */
 @media (min-width: 801px) {
@@ -931,7 +935,8 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
   #edoc-form .flow-field textarea { min-height: 260px; }
 }
 /* 머리(기본 정보)와 내용을 나눠 보인다. 기안 화면은 칸을 나누고, 문서는 머리를 옅은 상자에 담는다. */
-#edoc-form { gap: 16px; }
+/* 숨긴 입력란(absolute)이 화면 밖으로 나가 바깥 스크롤이 생기지 않게 한다. */
+#edoc-form { gap: 16px; position: relative; }
 #edoc-form .section > h2, .edoc-part { border-bottom: 2px solid var(--fill-strong); font-size: 17px; font-weight: 700; margin: 0; padding-bottom: 10px; }
 #edoc-form .edoc-basic { border-top: 4px solid var(--accent); }
 #edoc-form h3 { font-size: 15px; margin: 8px 0 0; }

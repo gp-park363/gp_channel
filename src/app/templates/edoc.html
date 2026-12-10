@@ -1,11 +1,10 @@
-{% extends "page.html" %}
+{% extends "edoc_page.html" %}
 {% from "partials/flow_values.html" import flow_files %}
 {% from "partials/flow_fields.html" import people_picker %}
 {% from "partials/edoc_fields.html" import handoff_fields %}
 {% block title %}{{ post.title }} · 결재 · 바로채널{% endblock %}
-{% block main %}
-<main class="page-scroll"><div class="page">
-{% with reading = true %}{% include "partials/edoc_head.html" %}{% endwith %}
+{% block content %}
+{% include "partials/edoc_head.html" %}
 {# 바뀌면 app.js가 아래 두 칸을 새로 그린다. 쓰던 의견이 있으면 처리 칸은 그대로 두고 알린다. #}
 <div data-edoc-view>
 {% include "partials/edoc_chain.html" %}
@@ -98,6 +97,7 @@
   {% if sent.row.comment %}<p class="{{ 'reject-reason' if sent.row.status == 'returned' else 'flow-comment' }}"><span class="muted">{{ "처리 결과" if sent.row.status == "done" else "반송 사유" }}</span> {{ sent.row.comment }}</p>{% endif %}
   {% set vals = '{"handoff_id": "%d"}' % sent.row.id %}
   {% if sent.can_accept %}<div class="row"><button class="primary" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{"action": "accept", "handoff_id": "{{ sent.row.id }}"}'>접수</button><span class="muted">접수하면 내가 맡아 처리합니다.</span></div>{% endif %}
+  {% if sent.taken and not sent.can_return %}<p class="muted" role="status">{{ sent.assignee }} 님이 접수해 처리하고 있습니다. 따로 처리하지 않아도 됩니다.</p>{% endif %}
   {% if sent.can_next %}<div class="row"><button class="primary" hx-post="/edoc/{{ post.id }}/next">{{ "쓰던 " ~ sent.next_form ~ " 이어 쓰기" if sent.draft_id else sent.next_form ~ " 기안" }}</button><span class="muted">다음 문서가 승인되면 처리가 끝납니다.</span></div>{% endif %}
   {% if sent.can_finish or sent.can_return %}
   <form class="stack" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{{ vals }}'>
@@ -132,6 +132,4 @@
 {% endif %}
 </div>
 {% if edoc.status != "draft" %}<div hidden data-auto-thread="/edoc/{{ post.id }}/thread"></div>{% endif %}
-</div></main>
-{% include "partials/thread_pane.html" %}
 {% endblock %}

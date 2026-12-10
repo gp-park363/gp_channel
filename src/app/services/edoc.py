@@ -51,6 +51,7 @@ COMMENT_LENGTH = 1000
 BOXES = {
     "turn": "결재할 문서",
     "receive": "접수할 문서",
+    "received": "접수한 문서",
     "mine": "내가 올린 문서",
     "done": "처리한 문서",
     "reference": "참조 문서",
@@ -540,6 +541,8 @@ class EdocRow:
     waiting: list[str] = field(default_factory=list)
     # 승인 뒤 전달의 상태
     handoff: str = ""
+    # 접수해 맡은 사람
+    assignee: str = ""
     replies: int = 0
     # 내가 대화를 마지막으로 본 뒤 남이 단 답글
     new_replies: int = 0
@@ -559,15 +562,19 @@ def _latest_handoff(status: str, *conditions):
     )
 
 
+def _targeted(user_id: int):
+    """나에게 온 전달."""
+    return exists().where(
+        EdocHandoffTarget.handoff_id == EdocHandoff.id, EdocHandoffTarget.user_id == user_id
+    )
+
+
 def _receiving(user_id: int):
     """내가 접수하거나 처리할 차례."""
     following = aliased(Edoc)
-    mine = exists().where(
-        EdocHandoffTarget.handoff_id == EdocHandoff.id, EdocHandoffTarget.user_id == user_id
-    )
     return _handoff(
         or_(
-            and_(EdocHandoff.status == "waiting", mine),
+            and_(EdocHandoff.status == "waiting", _targeted(user_id)),
             and_(
                 EdocHandoff.status == "processing",
                 EdocHandoff.assignee_id == user_id,
@@ -596,12 +603,27 @@ def _box(box: str, user_id: int, headed: Sequence[int] = ()) -> list:
     if box == "to_receive":
         return [_receiving(user_id)]
     if box == "receive":
-        # 부서장은 팀원이 맡은 것까지 본다.
-        under = _handoff(
-            EdocHandoff.status.in_(("waiting", "processing")),
-            EdocHandoff.department_id.in_(headed),
-        )
-        return [or_(_receiving(user_id), under)]
+        # 누군가 접수하면 빠진다. 부서장은 자기가 접수자가 아니어도 본다.
+        return [
+            _handoff(
+                EdocHandoff.status == "waiting",
+                or_(_targeted(user_id), EdocHandoff.department_id.in_(headed)),
+            )
+        ]
+    if box == "received":
+        # 내가 맡은 것과, 함께 받았거나 내 부서에 온 것 가운데 동료가 맡은 것.
+        return [
+            _handoff(
+                EdocHandoff.accepted_at.is_not(None),
+                or_(
+                    EdocHandoff.assignee_id == user_id,
+                    _targeted(user_id),
+                    EdocHandoff.department_id.in_(headed),
+                ),
+            )
+        ]
+    if box == "accepted":
+        return [_handoff(EdocHandoff.accepted_at.is_not(None), EdocHandoff.assignee_id == user_id)]
     if box == "returned":
         return [Edoc.drafter_id == user_id, _latest_handoff("returned")]
     if box == "handled":
@@ -644,7 +666,7 @@ async def box_rows(
     session: AsyncSession, box: str, user_id: int, *, q: str = "", page: int = 1
 ) -> tuple[list[EdocRow], bool]:
     headed: list[int] = []
-    if box == "receive":
+    if box in ("receive", "received"):
         finder = await HeadFinder.load(session)
         headed = [one for one in finder.parents if finder.find(one, 0)[0] == user_id]
     at = func.coalesce(Edoc.submitted_at, Post.edited_at, Post.created_at)
@@ -700,15 +722,15 @@ async def box_rows(
         ).all()
     )
     fresh = await new_reply_counts(session, ids, user_id)
-    sent = dict(
-        (
-            await session.execute(
-                select(EdocHandoff.post_id, EdocHandoff.status)
-                .where(EdocHandoff.post_id.in_([row[0].post_id for row in shown]))
-                .order_by(EdocHandoff.id)
-            )
-        ).all()
-    )
+    sent = {
+        post_id: (state, name or "")
+        for post_id, state, name in await session.execute(
+            select(EdocHandoff.post_id, EdocHandoff.status, User.name)
+            .outerjoin(User, User.id == EdocHandoff.assignee_id)
+            .where(EdocHandoff.post_id.in_(ids))
+            .order_by(EdocHandoff.id)
+        )
+    }
     return [
         EdocRow(
             post_id=edoc.post_id,
@@ -721,7 +743,8 @@ async def box_rows(
             department=department or "",
             at=when,
             waiting=waiting.get(edoc.post_id, []),
-            handoff=EDOC_HANDOFF_STATUSES.get(sent.get(edoc.post_id, ""), ""),
+            handoff=EDOC_HANDOFF_STATUSES.get(sent.get(edoc.post_id, ("", ""))[0], ""),
+            assignee=sent.get(edoc.post_id, ("", ""))[1],
             replies=replies.get(edoc.post_id, 0),
             new_replies=fresh.get(edoc.post_id, 0),
         )
@@ -732,7 +755,7 @@ async def box_rows(
 # 내 할 일에 올라오는 묶음
 WAITING_BOXES = ("turn", "to_receive", "returned", "handled", "result", "unread_reference")
 # 새 답글을 알리는 묶음. 열람 범위가 넓어 읽기만 하는 문서의 답글은 알리지 않는다.
-MY_BOXES = ("turn", "to_receive", "mine", "done", "reference")
+MY_BOXES = ("turn", "to_receive", "accepted", "mine", "done", "reference")
 
 
 def _any_box(boxes: Iterable[str], user_id: int):
@@ -782,17 +805,26 @@ async def badge_count(session: AsyncSession, user_id: int) -> int:
     return await _count(session, or_(_any_box(WAITING_BOXES, user_id), unread))
 
 
-async def unread_boxes(session: AsyncSession, user_id: int) -> set[str]:
-    """새 답글이 있는 문서가 든 결재함."""
+async def box_marks(session: AsyncSession, user_id: int) -> tuple[set[str], dict[str, int]]:
+    """결재함 목록의 표시: 새 답글이 있는 결재함, 처리할 것(임시저장은 전체)의 개수."""
     start = await baseline(session)
     finder = await HeadFinder.load(session)
     headed = [one for one in finder.parents if finder.find(one, 0)[0] == user_id]
     found = set()
     for box in BOXES:
-        rule = and_(*_box(box, user_id, headed), _has_new_reply(user_id, start))
+        # 동료가 맡은 문서의 답글은 알리지 않는다.
+        mine = "accepted" if box == "received" else box
+        rule = and_(*_box(mine, user_id, headed), _has_new_reply(user_id, start))
         if await _count(session, rule):
             found.add(box)
-    return found
+    counts = {
+        box: await _count(session, and_(*_box(box, user_id, headed)))
+        for box in ("turn", "receive", "draft")
+    }
+    # 접수한 문서는 내가 처리할 차례인 것만 센다.
+    mine = and_(*_box("accepted", user_id), *_box("to_receive", user_id))
+    counts["received"] = await _count(session, mine)
+    return found, counts
 
 
 # 멈춘 결재(결재 관리자) ------------------------------------------------------------------------

@@ -170,6 +170,8 @@ class HandoffView:
     can_return: bool = False
     can_finish: bool = False
     can_transfer: bool = False
+    # 함께 받은 다른 사람이 이미 접수했다.
+    taken: bool = False
     # 연계 결재에서 다음 문서를 기안한다. 쓰던 임시저장이 있으면 그 번호가 draft_id다.
     can_next: bool = False
     draft_id: int | None = None
@@ -340,7 +342,10 @@ async def view(session: AsyncSession, edoc: Edoc, user_id: int) -> HandoffView |
     head = await head_of(session, row.department_id) if row.department_id else None
     waiting, processing = row.status == "waiting", row.status == "processing"
     receives = user_id in targets or user_id == head
-    owns = row.assignee_id == user_id or user_id == head
+    mine = processing and row.assignee_id == user_id
+    # 누군가 접수한 뒤에는 그 사람만 처리한다. 부서장은 담당자를 바꿀 수 있고,
+    # 담당자가 비활성이면 대신 반송할 수 있다.
+    leads = processing and user_id == head
     # 받을 사람이 모두 비활성이 되어 아무도 처리할 수 없는 경우
     stuck = head is None and (
         (waiting and not any(one.is_active for one in targets.values()))
@@ -356,7 +361,7 @@ async def view(session: AsyncSession, edoc: Edoc, user_id: int) -> HandoffView |
     form = await next_form(session, edoc) if linked else None
     return HandoffView(
         row=row,
-        can_next=linked and processing and row.assignee_id == user_id and not busy,
+        can_next=linked and mine and not busy,
         draft_id=drafts[-1] if drafts else None,
         next_form=form.name if form else "",
         status=EDOC_HANDOFF_STATUSES[row.status],
@@ -365,9 +370,11 @@ async def view(session: AsyncSession, edoc: Edoc, user_id: int) -> HandoffView |
         assignee=assignee.name if assignee else "",
         history=[one for one in rows[:-1] if one.comment],
         can_accept=waiting and receives,
-        can_return=not busy and ((waiting and receives) or (processing and owns)),
-        can_finish=not linked and processing and row.assignee_id == user_id,
-        can_transfer=not busy and ((processing and owns) or (waiting and user_id == head)),
+        can_return=not busy
+        and ((waiting and receives) or mine or (leads and not assignee.is_active)),
+        can_finish=not linked and mine,
+        can_transfer=not busy and (mine or leads or (waiting and user_id == head)),
+        taken=processing and not mine and receives,
         can_resend=edoc.drafter_id == user_id
         and (row.status == "returned" or (stuck and not busy)),
     )
@@ -377,6 +384,15 @@ async def _require(
     session: AsyncSession, edoc: Edoc, handoff_id: int, user_id: int, right: str
 ) -> EdocHandoff:
     found = await view(session, edoc, user_id)
+    # 거의 동시에 눌러 다른 사람이 먼저 접수한 경우. 문서 행을 잠그므로 한 명만 접수된다.
+    if (
+        found is not None
+        and found.row.id == handoff_id
+        and found.taken
+        and right in ("can_accept", "can_return")
+        and not getattr(found, right)
+    ):
+        raise EdocError(f"이미 {found.assignee} 님이 접수했습니다.", stale=True)
     if found is None or found.row.id != handoff_id or not getattr(found, right):
         raise EdocError(
             "이미 처리되었거나 할 수 없는 동작입니다. 화면을 새로 고쳐 주세요.", stale=True

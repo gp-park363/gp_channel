@@ -1,0 +1,7 @@
+{# 결재 화면의 틀. 메일처럼 왼쪽에 결재함, 가운데에 목록·문서, 오른쪽에 대화 창을 둔다. #}
+{% extends "layout.html" %}
+{% block main %}
+{% include "partials/edoc_sidebar.html" %}
+<main class="page-scroll"><div class="page">{% block content %}{% endblock %}</div></main>
+{% include "partials/thread_pane.html" %}
+{% endblock %}

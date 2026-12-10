@@ -1,5 +1,5 @@
-{# 결재 화면 머리. #}
-<div class="mail-head">
-  <h1><a class="suggest-home" href="/edoc">결재</a></h1>
-  <span class="row">{% if is_manager %}<a class="button" href="/admin/edoc-forms">양식 관리</a>{% endif %}{% if not reading %}<a class="button primary" href="/edoc/new">기안하기</a>{% endif %}</span>
+{# 결재 화면의 제목. 넓은 화면은 단추를 사이드바(edoc_sidebar.html)에 두고, 좁은 화면만 여기에 보여 준다. #}
+<div class="mail-head edoc-head">
+  <h1>{% if reading %}<a class="suggest-home" href="/edoc{% if box %}?box={{ box }}{% endif %}">{{ boxes[box] if box else "결재" }}</a>{% else %}{{ boxes[box] if box else "기안하기" }}{% endif %}</h1>
+  <span class="row edoc-head-actions">{% if is_manager %}<a class="button" href="/admin/edoc-forms">양식 관리</a>{% endif %}{% if not reading %}<a class="button primary" href="/edoc/new">기안하기</a>{% endif %}</span>
 </div>

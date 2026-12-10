@@ -2066,10 +2066,12 @@
     if (head) await refreshSideThread(`/edoc/${head.dataset.edocThread}/thread`);
     const list = document.getElementById("edoc-list");
     const view = document.querySelector("[data-edoc-view]");
-    if (!list && !view) return;
+    const boxes = document.getElementById("edoc-boxes");
+    if (!list && !view && !boxes) return;
     const { status, page } = await fetchPage(location.href);
     if (status === 404 && view) { location.href = "/edoc"; return; }
     if (!page) return;
+    if (boxes) swapIn(boxes, page.getElementById("edoc-boxes"));
     if (list) {
       swapIn(list, page.getElementById("edoc-list"));
       swapIn(document.getElementById("edoc-tabs"), page.getElementById("edoc-tabs"));

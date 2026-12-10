@@ -1077,12 +1077,70 @@ def test_transfer_stays_in_department(desk) -> None:
     assert move(han, post_id, "finish").status_code == 409
     assert han.get(f"/edoc/{post_id}").status_code == 200
     # 부서장은 접수자가 아니어도 문서를 보고 넘길 수 있다.
-    assert "노트북 구매" in moon.get("/edoc?box=receive").text
+    assert "노트북 구매" in moon.get("/edoc?box=received").text
     names = [row["name"] for row in moon.get(f"/edoc/{post_id}/team?q=").json()]
     assert sorted(names) == ["문", "한"]
     ok(move(moon, post_id, "transfer", new_id=desk.moon.id))
     ok(move(moon, post_id, "finish"))
     assert jung.get(f"/edoc/{post_id}/team?q=").status_code == 404
+
+
+def test_accepted_document_is_handled_by_one_person(desk) -> None:
+    post_id = desk.sent()
+    han, jung, moon = browser(desk.han), browser(desk.jung), browser(desk.moon)
+    for who in (han, jung, moon):
+        assert "노트북 구매" in who.get("/edoc?box=receive").text
+        assert "노트북 구매" not in who.get("/edoc?box=received").text
+    ok(move(han, post_id, "accept"))
+    for who in (han, jung, moon):
+        assert "노트북 구매" not in who.get("/edoc?box=receive").text
+        assert "처리 중(담당 한)" in who.get("/edoc?box=received").text
+    assert "노트북 구매" in han.get("/todo").text
+    assert "노트북 구매" not in jung.get("/todo").text
+    for who in (jung, moon):
+        page = who.get(f"/edoc/{post_id}").text
+        assert "한 님이 접수해 처리하고 있습니다" in page
+        assert 'value="return"' not in page
+        for action in ("accept", "return"):
+            refused = move(who, post_id, action, comment="중복")
+            assert refused.status_code == 409 and "이미 한 님이 접수했습니다" in refused.text
+        assert move(who, post_id, "finish").status_code == 409
+    ok(move(han, post_id, "finish"))
+    for who in (han, jung, moon):
+        assert "처리 완료(담당 한)" in who.get("/edoc?box=received").text
+    for who in (browser(desk.kim), browser(desk.lee)):
+        assert "노트북 구매" not in who.get("/edoc?box=received").text
+
+
+def test_head_returns_document_of_inactive_assignee(desk) -> None:
+    post_id = desk.sent()
+    ok(move(browser(desk.han), post_id, "accept"))
+    deactivate(desk.han)
+    ok(move(browser(desk.moon), post_id, "return", comment="담당자가 없습니다"))
+    assert handoff(post_id).status == "returned"
+
+
+def test_concurrent_accept_takes_one(desk) -> None:
+    from app.services import edoc as engine
+    from app.services import edoc_handoff
+
+    post_id = desk.sent()
+    one = handoff(post_id).id
+
+    async def attempt(user_id):
+        async with SessionLocal() as session:
+            try:
+                document = await engine.lock_edoc(session, post_id)
+                await edoc_handoff.accept(session, document, one, user_id)
+                await session.commit()
+            except EdocError:
+                return False
+            return True
+
+    async def race():
+        return await asyncio.gather(attempt(desk.han.id), attempt(desk.jung.id))
+
+    assert sorted(run(race())) == [False, True]
 
 
 def test_head_assigns_waiting_document(desk) -> None:
