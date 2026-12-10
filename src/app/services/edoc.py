@@ -348,7 +348,9 @@ async def _close(session: AsyncSession, edoc: Edoc, status: str, now: datetime) 
 
 
 async def _send(session: AsyncSession, edoc: Edoc, actor_id: int) -> None:
-    """승인된 문서를 양식이 정한 대로 다른 부서에 보낸다."""
+    """승인된 문서를 양식이 정한 대로 다른 부서에 보내고, 앞 문서가 있으면 그 전달을 끝낸다."""
+    await session.flush()
+    await edoc_handoff.complete_previous(session, edoc, actor_id)
     version = await session.get(EdocFormVersion, edoc.version_id)
     if handoff := version.definition.get("handoff"):
         await edoc_handoff.start(session, edoc, handoff, actor_id)
@@ -358,6 +360,7 @@ async def submit(session: AsyncSession, edoc: Edoc, post: Post, drafter: User) -
     """결재선을 사람으로 풀어 복사하고 첫 단계를 시작한다."""
     if edoc.status != "draft":
         raise EdocError("이미 상신한 문서입니다.", stale=True)
+    await edoc_handoff.check_continue(session, edoc)
     definition = (await current_version(session, edoc)).definition
     allowed = [row.id for row in await allowed_departments(session, definition, drafter.id)]
     if edoc.department_id not in allowed and (allowed or definition["departments"]):
@@ -548,20 +551,29 @@ def _latest_handoff(status: str, *conditions):
     newer = aliased(EdocHandoff)
     return _handoff(
         EdocHandoff.status == status,
-        ~exists().where(newer.post_id == Edoc.post_id, newer.id > EdocHandoff.id),
+        ~exists().where(newer.post_id == EdocHandoff.post_id, newer.id > EdocHandoff.id),
         *conditions,
     )
 
 
 def _receiving(user_id: int):
     """내가 접수하거나 처리할 차례."""
+    following = aliased(Edoc)
     mine = exists().where(
         EdocHandoffTarget.handoff_id == EdocHandoff.id, EdocHandoffTarget.user_id == user_id
     )
     return _handoff(
         or_(
             and_(EdocHandoff.status == "waiting", mine),
-            and_(EdocHandoff.status == "processing", EdocHandoff.assignee_id == user_id),
+            and_(
+                EdocHandoff.status == "processing",
+                EdocHandoff.assignee_id == user_id,
+                # 다음 문서가 결재 중이면 기다리는 것 말고 할 일이 없다.
+                ~exists().where(
+                    following.previous_post_id == EdocHandoff.post_id,
+                    following.status == "in_progress",
+                ),
+            ),
         )
     )
 

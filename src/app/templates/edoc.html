@@ -6,6 +6,7 @@
 {% block main %}
 <main class="page-scroll"><div class="page">
 {% include "partials/edoc_head.html" %}
+{% include "partials/edoc_chain.html" %}
 <article class="section mail-view">
   <header class="stack mail-header">
     <h2 class="mail-view-title"><span class="tag edoc-{{ edoc.status }}">{{ statuses[edoc.status] }}</span> {{ post.title }}{% if edoc.status != "draft" %} <a class="muted suggest-replies" href="#reply" hx-get="/edoc/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}</a>{% endif %}</h2>
@@ -89,6 +90,7 @@
   {% if sent.row.comment %}<p class="{{ 'reject-reason' if sent.row.status == 'returned' else 'flow-comment' }}"><span class="muted">{{ "처리 결과" if sent.row.status == "done" else "반송 사유" }}</span> {{ sent.row.comment }}</p>{% endif %}
   {% set vals = '{"handoff_id": "%d"}' % sent.row.id %}
   {% if sent.can_accept %}<div class="row"><button class="primary" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{"action": "accept", "handoff_id": "{{ sent.row.id }}"}'>접수</button><span class="muted">접수하면 내가 맡아 처리합니다.</span></div>{% endif %}
+  {% if sent.can_next %}<div class="row"><button class="primary" hx-post="/edoc/{{ post.id }}/next">{{ "쓰던 " ~ sent.next_form ~ " 이어 쓰기" if sent.draft_id else sent.next_form ~ " 기안" }}</button><span class="muted">다음 문서가 승인되면 처리가 끝납니다.</span></div>{% endif %}
   {% if sent.can_finish or sent.can_return %}
   <form class="stack" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{{ vals }}'>
     <label>내용 <small class="muted">{{ "처리 결과는 선택, " if sent.can_finish }}반송할 때는 사유 필수</small><textarea name="comment" rows="2" maxlength="{{ comment_length }}"></textarea></label>

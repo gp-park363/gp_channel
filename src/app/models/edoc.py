@@ -108,6 +108,8 @@ class Edoc(Base):
     plan: Mapped[dict] = mapped_column(JSONB, default=dict)
     # 다시 기안의 원본.
     source_post_id: Mapped[int | None] = mapped_column(ForeignKey("post.id"))
+    # 연계 결재의 앞 문서. 앞 문서를 접수한 사람이 이어서 기안한 것이다.
+    previous_post_id: Mapped[int | None] = mapped_column(ForeignKey("post.id"), index=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retain_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

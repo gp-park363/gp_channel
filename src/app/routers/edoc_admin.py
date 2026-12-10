@@ -141,6 +141,9 @@ async def editor(
             "personScopes": rules.PERSON_SCOPES,
             "visibilities": rules.VISIBILITIES,
             "handoffAssigns": rules.HANDOFF_ASSIGNS,
+            "handoffKinds": rules.HANDOFF_KINDS,
+            "unmappedKinds": sorted(rules.UNMAPPED_KINDS),
+            "nextForms": await forms.next_choices(session, form),
             "limits": {
                 "fields": rules.MAX_FIELDS,
                 "columns": rules.MAX_COLUMNS,
@@ -214,13 +217,24 @@ async def delete_form(form_id: int, session: SessionDep, authz: AuthzDep) -> Res
     return redirect("/admin/edoc-forms")
 
 
-def handoff_text(setting: dict | None, names: dict[int, str]) -> str:
+async def next_name(session, definition: dict) -> str:
+    """연계 결재의 다음 양식 이름."""
+    setting = definition.get("handoff")
+    if not setting or setting["kind"] != "next":
+        return ""
+    form = await session.get(EdocForm, setting["next_form_id"] or 0)
+    return form.name if form else "양식을 정하지 않음"
+
+
+def handoff_text(setting: dict | None, names: dict[int, str], following: str) -> str:
     if not setting:
         return "전달 없음(부서 내부 결재)"
     places = ", ".join(names.get(one, "") for one in setting["departments"])
+    kind = rules.HANDOFF_KINDS[setting["kind"]]
+    tail = f" → {following}" if following else ""
     if setting["assign"] == "fixed":
-        return f"수신 처리 → {places or '부서를 정하지 않음'}"
-    return f"수신 처리 → 기안자가 선택({places or '전체 부서'})"
+        return f"{kind} → {places or '부서를 정하지 않음'}{tail}"
+    return f"{kind} → 기안자가 선택({places or '전체 부서'}){tail}"
 
 
 @router.get("/admin/edoc-forms/{form_id}/preview", response_class=HTMLResponse)
@@ -256,7 +270,9 @@ async def preview(
         inputs=await field_inputs(session, None, definition["fields"], values),
         all_departments=departments,
         line=line,
-        handoff=handoff_text(definition.get("handoff"), names),
+        handoff=handoff_text(
+            definition.get("handoff"), names, await next_name(session, definition)
+        ),
         people_url="/admin/edoc-forms/people",
     )
 

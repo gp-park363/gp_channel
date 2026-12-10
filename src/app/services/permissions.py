@@ -396,6 +396,7 @@ async def edoc_participants(session: AsyncSession, post_id: int) -> set[int]:
             )
         )
     if edoc.status == "approved":
+        people |= await edoc_successors(session, post_id)
         # 전달받은 부서의 부서장도 본다.
         places = set(
             await session.scalars(
@@ -408,6 +409,33 @@ async def edoc_participants(session: AsyncSession, post_id: int) -> set[int]:
             finder = await HeadFinder.load(session)
             people |= {head for one in places if (head := finder.find(one, 0)[0]) is not None}
     return people
+
+
+async def edoc_successors(session: AsyncSession, post_id: int) -> set[int]:
+    """연계 결재로 이어진 뒤 문서의 기안자·결재자·합의자. 앞 문서 전체를 볼 수 있다."""
+    people: set[int] = set()
+    seen = {post_id}
+    while True:
+        rows = (
+            await session.execute(
+                select(Edoc.post_id, Edoc.drafter_id)
+                .join(Post, Post.id == Edoc.post_id)
+                .where(
+                    Edoc.previous_post_id.in_(seen),
+                    Edoc.post_id.not_in(seen),
+                    Edoc.status != "draft",
+                    Post.deleted_at.is_(None),
+                )
+            )
+        ).all()
+        if not rows:
+            return people
+        found = {row.post_id for row in rows}
+        people |= {row.drafter_id for row in rows}
+        people |= set(
+            await session.scalars(select(EdocStep.user_id).where(EdocStep.post_id.in_(found)))
+        )
+        seen |= found
 
 
 async def edoc_is_open(session: AsyncSession, edoc: Edoc) -> bool:

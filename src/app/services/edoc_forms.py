@@ -25,6 +25,7 @@ from app.services.audit import record_audit
 from app.services.edoc_handoff import default_receivers
 from app.services.edoc_rules import (
     EdocError,
+    check_mapping,
     check_publish,
     clean_code,
     clean_definition,
@@ -184,9 +185,48 @@ async def load_samples(session: AsyncSession) -> int:
     """머리글이 겹치는 샘플은 건너뛴다. 새로 넣은 수를 돌려준다."""
     taken = set(await session.scalars(select(EdocForm.code)))
     added = [one for one in samples() if one["code"] not in taken]
-    for definition in added:
-        await create_form(session, definition)
+    created = [(await create_form(session, one), one) for one in added]
+    ids = dict((await session.execute(select(EdocForm.code, EdocForm.id))).all())
+    for form, definition in created:
+        handoff = definition["handoff"]
+        if handoff and "next_code" in handoff:
+            definition = dict(definition)
+            definition["handoff"] = {
+                **{key: value for key, value in handoff.items() if key != "next_code"},
+                "next_form_id": ids[handoff["next_code"]],
+            }
+            draft = await draft_version(session, form.id)
+            draft.definition = definition
     return len(added)
+
+
+async def _check_next(
+    session: AsyncSession, form: EdocForm, definition: Mapping, finder: HeadFinder
+) -> None:
+    """연계 결재의 다음 양식: 발행되어 있고, 항목이 맞고, 돌고 돌아 자기에게 오지 않는다."""
+    handoff = definition["handoff"]
+    target = await session.get(EdocForm, handoff["next_form_id"] or 0)
+    version = await published_version(session, target.id) if target else None
+    if target is not None and target.id == form.id:
+        raise EdocError("승인 후 전달: 다음 양식으로 자기 자신을 고를 수 없습니다.")
+    if version is None or not target.active:
+        raise EdocError("승인 후 전달: 발행해서 쓰고 있는 양식을 다음 양식으로 골라 주세요.")
+    check_mapping(handoff["mapping"], definition["fields"], version.definition["fields"])
+    wanted = set(version.definition["departments"])
+    if handoff["assign"] == "fixed" and wanted:
+        if not wanted & set(finder.chain(handoff["departments"][0])):
+            raise EdocError(
+                f"승인 후 전달: 접수 부서는 다음 양식 '{target.name}'을(를) 기안할 수 없습니다."
+            )
+    seen = {form.id}
+    following: int | None = target.id
+    while following is not None:
+        if following in seen:
+            raise EdocError("승인 후 전달: 다음 양식을 따라가면 이 양식으로 돌아옵니다.")
+        seen.add(following)
+        version = await published_version(session, following)
+        further = version.definition.get("handoff") if version else None
+        following = further.get("next_form_id") if further else None
 
 
 async def save_draft(session: AsyncSession, form: EdocForm, raw: object) -> EdocFormVersion:
@@ -229,6 +269,8 @@ async def publish(session: AsyncSession, form: EdocForm, raw: object, actor_id: 
                     f"승인 후 전달: {finder.names[one]}에 접수자나 부서장이 없습니다."
                     " 조직 관리에서 먼저 지정해 주세요."
                 )
+        if handoff["kind"] == "next":
+            await _check_next(session, form, draft.definition, finder)
     latest = await session.scalar(
         select(func.max(EdocFormVersion.version)).where(EdocFormVersion.form_id == form.id)
     )
@@ -246,6 +288,29 @@ async def publish(session: AsyncSession, form: EdocForm, raw: object, actor_id: 
         name=form.name,
     )
     await session.flush()
+
+
+async def next_choices(session: AsyncSession, form: EdocForm) -> list[dict]:
+    """연계 결재의 다음 양식으로 고를 수 있는 양식과 그 항목."""
+    found = []
+    others = await session.scalars(
+        select(EdocForm).where(EdocForm.active, EdocForm.id != form.id).order_by(EdocForm.name)
+    )
+    for other in list(others):
+        # 발행 전인 양식도 보여 준다. 발행할 때 막고 이유를 알린다.
+        published = await published_version(session, other.id)
+        version = published or await draft_version(session, other.id)
+        found.append(
+            {
+                "id": other.id,
+                "name": other.name if published else f"{other.name} (발행 전)",
+                "fields": [
+                    {key: one[key] for key in ("key", "label", "kind")}
+                    for one in version.definition["fields"]
+                ],
+            }
+        )
+    return found
 
 
 async def delete_form(session: AsyncSession, form: EdocForm) -> None:

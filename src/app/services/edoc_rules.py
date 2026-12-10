@@ -53,7 +53,9 @@ ASSIGN_KINDS = {
 }
 PICK_SCOPES = {"all": "전체 사용자", "department": "기안 부서", "list": "명단"}
 PERSON_SCOPES = {"all": "전체 사용자", "department": "기안 부서", "listed": "특정 부서"}
-HANDOFF_KINDS = {"receive": "수신 처리"}
+HANDOFF_KINDS = {"receive": "수신 처리", "next": "연계 결재"}
+# 첨부는 복사하지 않고 앞 문서 링크로 본다.
+UNMAPPED_KINDS = {"file"}
 HANDOFF_ASSIGNS = {"fixed": "양식에 정한 부서", "pick": "기안자가 선택"}
 VISIBILITIES = {
     "participants": "참여자만",
@@ -188,7 +190,7 @@ def _clean_step(raw: object, keys: Keys, used: set[str]) -> dict:
     return step
 
 
-def _clean_handoff(raw: object) -> dict | None:
+def _clean_handoff(raw: object, fields: Sequence[Mapping]) -> dict | None:
     """승인 후 전달. 없으면 None이다."""
     if not raw:
         return None
@@ -199,13 +201,102 @@ def _clean_handoff(raw: object) -> dict | None:
     ):
         raise EdocError("설정 형식이 맞지 않습니다.")
     departments = _ids(raw.get("departments"), 100)
-    return {
+    result = {
         "kind": raw["kind"],
         "assign": raw["assign"],
         # 고정이면 하나, 기안자가 선택하면 고를 수 있는 부서(비면 전체)
         "departments": departments[:1] if raw["assign"] == "fixed" else departments,
         "pick_person": bool(raw.get("pick_person")),
     }
+    if raw["kind"] == "next":
+        next_form = _ids([raw.get("next_form_id")] if raw.get("next_form_id") else [])
+        result["next_form_id"] = next_form[0] if next_form else None
+        result["mapping"] = _clean_mapping(raw.get("mapping"), fields)
+    return result
+
+
+def _clean_mapping(raw: object, fields: Sequence[Mapping]) -> list[dict]:
+    """넘겨줄 항목. 빠졌거나 종류가 바뀐 항목의 연결은 버린다."""
+    if raw in (None, ""):
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_FIELDS:
+        raise EdocError("설정 형식이 맞지 않습니다.")
+    own = {one["key"] for one in fields if one["kind"] not in UNMAPPED_KINDS}
+    found: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise EdocError("설정 형식이 맞지 않습니다.")
+        source, target = item.get("from"), item.get("to")
+        if not isinstance(source, str) or not isinstance(target, str):
+            raise EdocError("설정 형식이 맞지 않습니다.")
+        if source in own:
+            found.setdefault(target[:10], source)
+    return [{"from": source, "to": target} for target, source in found.items()]
+
+
+def check_mapping(
+    mapping: Sequence[Mapping], fields: Sequence[Mapping], next_fields: Sequence[Mapping]
+) -> None:
+    """발행할 때, 넘겨줄 항목의 종류가 서로 같은지 본다."""
+    sources = {one["key"]: one for one in fields}
+    targets = {one["key"]: one for one in next_fields}
+    for pair in mapping:
+        source, target = sources[pair["from"]], targets.get(pair["to"])
+        if target is None or target["kind"] != source["kind"]:
+            raise EdocError(
+                f"승인 후 전달: '{source['label']}'을(를) 넘겨받을 항목을 다시 골라 주세요."
+            )
+
+
+def pass_values(
+    mapping: Sequence[Mapping],
+    fields: Sequence[Mapping],
+    next_fields: Sequence[Mapping],
+    values: Mapping,
+) -> dict:
+    """앞 문서의 값을 다음 문서의 항목으로 옮긴다. 그 사이 양식이 바뀌어 맞지 않는 것은 뺀다."""
+    sources = {one["key"]: one for one in fields}
+    targets = {one["key"]: one for one in next_fields}
+    found = {}
+    for pair in mapping:
+        source, target = sources.get(pair["from"]), targets.get(pair["to"])
+        value = values.get(pair["from"])
+        if source is None or target is None or source["kind"] != target["kind"] or not value:
+            continue
+        kind = target["kind"]
+        if kind in UNMAPPED_KINDS:
+            continue
+        if kind == "select":
+            value = value if value in target["options"] else None
+        elif kind == "multiselect":
+            value = [one for one in value if one in target["options"]]
+        elif kind == "table":
+            value = _pass_rows(source, target, value)
+        if value:
+            found[target["key"]] = value
+    return found
+
+
+def _pass_rows(source: Mapping, target: Mapping, rows: Sequence[Mapping]) -> list[dict]:
+    """표는 이름과 종류가 같은 열끼리 옮긴다."""
+    known = {(one["label"], one["kind"]): one["key"] for one in source["columns"]}
+    pairs = [
+        (known[one["label"], one["kind"]], one)
+        for one in target["columns"]
+        if (one["label"], one["kind"]) in known
+    ]
+    found = []
+    for row in rows:
+        cells = {}
+        for key, column in pairs:
+            value = row.get(key)
+            if column["kind"] == "select" and value not in column["options"]:
+                value = None
+            if value not in (None, ""):
+                cells[column["key"]] = value
+        if cells:
+            found.append(cells)
+    return found
 
 
 def clean_definition(raw: object, earlier: Iterable[Mapping]) -> dict:
@@ -236,6 +327,7 @@ def clean_definition(raw: object, earlier: Iterable[Mapping]) -> dict:
             raise EdocError("양식 이름을 적어 주세요.")
         used: set[str] = set()
         used_steps: set[str] = set()
+        cleaned = [_clean_one(one, keys, used) for one in fields]
         return {
             "name": name,
             "code": clean_code(code),
@@ -243,12 +335,12 @@ def clean_definition(raw: object, earlier: Iterable[Mapping]) -> dict:
             "departments": _ids(raw.get("departments"), 100),
             "retention_years": years,
             "visibility": visibility,
-            "fields": [_clean_one(one, keys, used) for one in fields],
+            "fields": cleaned,
             "steps": [_clean_step(one, keys, used_steps) for one in steps],
             "self_complete": bool(raw.get("self_complete")),
             "allow_extra": bool(raw.get("allow_extra")),
             "references": _ids(raw.get("references")),
-            "handoff": _clean_handoff(raw.get("handoff")),
+            "handoff": _clean_handoff(raw.get("handoff"), cleaned),
         }
     except FlowError as error:
         raise EdocError(str(error)) from error
@@ -506,7 +598,10 @@ def arrange(steps: Sequence[LineStep]) -> list[LineStep]:
 
 
 def samples() -> list[dict]:
-    """부서 안에서 끝나는 양식과 다른 부서가 처리하는 양식. 연계 결재는 다음 단계에서 더한다."""
+    """부서 안에서 끝나는 양식과 다른 부서가 처리하는 양식. 부서를 이어 가는 양식.
+
+    연계 결재의 next_code는 edoc_forms.load_samples가 양식 번호로 바꾼다.
+    """
 
     def item(number: int, kind: str, label: str, required: bool = True, **extra: object) -> dict:
         return {"key": f"f{number}", "kind": kind, "label": label, "required": required, **extra}
@@ -556,12 +651,52 @@ def samples() -> list[dict]:
                 item(10, "text", "예산 계정"),
             ],
             "steps": [agree, head],
-            # 연계 결재(구매품의서)가 열리기 전에는 구매부서가 접수해 처리한다.
             "handoff": {
-                "kind": "receive",
+                "kind": "next",
                 "assign": "fixed",
                 "departments": [],
                 "pick_person": True,
+                "next_code": "구매품의",
+                "mapping": [
+                    {"from": "f1", "to": "f1"},
+                    {"from": "f7", "to": "f9"},
+                    {"from": "f10", "to": "f10"},
+                ],
+            },
+        },
+        {
+            **empty_definition("구매품의서", "구매품의"),
+            "description": "구매부서가 업체와 금액을 정해 결재받습니다.",
+            "allow_extra": True,
+            "fields": [
+                item(
+                    1,
+                    "table",
+                    "구매 품목",
+                    help="금액은 수량에 확정 단가를 곱해 적어 주세요.",
+                    columns=[
+                        item(2, "text", "품목명"),
+                        item(3, "text", "규격", False),
+                        item(4, "number", "수량", unit="", min="1", max=None, decimals=0),
+                        item(5, "money", "확정 단가"),
+                        item(6, "money", "금액"),
+                    ],
+                ),
+                item(7, "text", "공급업체명"),
+                item(8, "text", "사업자번호", False),
+                item(9, "money", "총액"),
+                item(10, "text", "예산 계정"),
+                item(11, "markdown", "계약·납기 조건"),
+                item(12, "file", "견적서"),
+            ],
+            "steps": [agree, head],
+            "handoff": {
+                "kind": "next",
+                "assign": "fixed",
+                "departments": [],
+                "pick_person": True,
+                "next_code": "지출",
+                "mapping": [{"from": "f7", "to": "f1"}, {"from": "f9", "to": "f6"}],
             },
         },
         {

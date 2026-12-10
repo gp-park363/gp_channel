@@ -392,7 +392,8 @@ def test_samples_load_once_and_publish(office) -> None:
     admin = admin_browser(office.admin)
     ok(admin.post("/admin/edoc-forms/samples"))
     assert admin.post("/admin/edoc-forms/samples").status_code == 409
-    for form in rows_of(select(EdocForm)):
+    # 다음 양식이 먼저 발행되어 있어야 하므로 뒤에서부터 발행한다.
+    for form in rows_of(select(EdocForm).order_by(EdocForm.id.desc())):
         version = one_of(select(EdocFormVersion).where(EdocFormVersion.form_id == form.id))
         url, data = f"/admin/edoc-forms/{form.id}/publish", version.definition
         if data["handoff"]:
@@ -1148,29 +1149,6 @@ def test_self_complete_request_goes_straight_to_receivers(desk) -> None:
     assert edoc(post_id).status == "approved" and counts(desk.han) == 1
 
 
-def test_purchase_request_sample_goes_to_purchasing(desk) -> None:
-    data = next(one for one in rules.samples() if one["name"] == "구매요청서")
-    data["handoff"]["departments"] = [desk.hr.id]
-    form = add_form(**rules.clean_definition(data, []))
-    items = [{"f2": "노트북", "f3": "14인치", "f4": "2", "f5": "1500000", "f6": "3,000,000"}]
-    kim = browser(desk.kim)
-    fields = {
-        "v_f1": json.dumps(items),
-        "v_f7": "3,000,000",
-        "v_f8": "2026-12-31",
-        "v_f9": "신규 입사자 지급",
-        "v_f10": "비품비",
-    }
-    for key in fields:
-        assert draft(kim, form, **{**fields, key: ""}).status_code == 400, key
-    items[0]["f4"] = "0"
-    assert draft(kim, form, **{**fields, "v_f1": json.dumps(items)}).status_code == 400
-    post_id = submitted(kim, form, **fields)
-    ok(act(browser(desk.park), post_id))
-    page = browser(desk.han).get(f"/edoc/{post_id}").text
-    assert "14인치" in page and "3,000,000원" in page and "접수" in page
-
-
 def test_old_form_without_handoff_setting_still_works(desk) -> None:
     form = add_form()
     version = one_of(select(EdocFormVersion))
@@ -1197,3 +1175,318 @@ def test_handoff_settings_are_checked(desk, setting) -> None:
     assert admin.post(f"{url}/publish", data={"data": json.dumps(raw)}).status_code == 400
     raw["handoff"] = base
     ok(admin.post(f"{url}/publish", data={"data": json.dumps(raw)}))
+
+
+def test_handled_and_returned_stay_after_other_documents_are_sent(desk) -> None:
+    """다른 문서가 나중에 전달되어도 할 일에서 사라지지 않는다."""
+    kim, han = browser(desk.kim), browser(desk.han)
+    form = desk.form()
+    posts = [submitted(kim, form) for _ in range(3)]
+    for post_id in posts:
+        ok(act(browser(desk.park), post_id))
+    returned, finished, _ = posts
+    ok(move(han, returned, "accept"))
+    ok(move(han, returned, "return", comment="보완"))
+    ok(move(han, finished, "accept"))
+    ok(move(han, finished, "finish"))
+    page = kim.get("/todo").text
+    assert "반송된 문서" in page and "처리가 끝난 문서" in page
+
+
+# 연계 결재 -------------------------------------------------------------------------------------
+
+
+NOTE = {"key": "f1", "kind": "text", "label": "품목", "required": True, "help": ""}
+
+
+class Line(Desk):
+    """구매요청(개발팀) → 구매품의(인사팀) → 지출(본사)로 이어지는 양식."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        common = {"pick_person": False, "assign": "fixed", "kind": "next"}
+        mapping = [{"from": "f1", "to": "f1"}]
+        self.pay = add_form(name="지출결의", code="PAY", fields=[NOTE])
+        self.order = add_form(
+            name="구매품의",
+            code="PO",
+            fields=[NOTE],
+            handoff={
+                **common,
+                "departments": [self.hq.id],
+                "next_form_id": self.pay.id,
+                "mapping": mapping,
+            },
+        )
+        self.request = add_form(
+            name="구매요청",
+            code="REQ",
+            fields=[NOTE],
+            handoff={
+                **common,
+                "departments": [self.hr.id],
+                "next_form_id": self.order.id,
+                "mapping": mapping,
+            },
+        )
+
+    def accepted(self) -> int:
+        """인사팀 한이 접수한 구매요청."""
+        post_id = submitted(browser(self.kim), self.request, title="요청 제목")
+        ok(act(browser(self.park), post_id))
+        ok(move(browser(self.han), post_id, "accept"))
+        return post_id
+
+    def follow(self, post_id: int, who=None, **fields) -> int:
+        """다음 문서를 만들어 상신한다."""
+        who = who or browser(self.han)
+        new_id = next_draft(who, post_id)
+        ok(
+            draft(
+                who,
+                self.order,
+                url=f"/edoc/{new_id}/edit",
+                **{"title": "품의 제목", **fields},
+            )
+        )
+        return new_id
+
+
+@pytest.fixture
+def chain() -> Line:
+    return Line()
+
+
+def next_draft(who, post_id: int) -> int:
+    response = who.post(f"/edoc/{post_id}/next")
+    ok(response)
+    return int(re.search(r"/edoc/(\d+)/edit", response.headers["HX-Redirect"]).group(1))
+
+
+def test_next_document_is_filled_and_completes_previous(chain) -> None:
+    kim, han, moon, choi = (browser(one) for one in (chain.kim, chain.han, chain.moon, chain.choi))
+    post_id = chain.accepted()
+    assert kim.post(f"/edoc/{post_id}/next").status_code == 409
+    assert move(han, post_id, "finish").status_code == 409
+    new_id = next_draft(han, post_id)
+    assert edoc(new_id).values == {"f1": "두 대"}
+    assert "요청 제목" in han.get(f"/edoc/{new_id}/edit").text
+    assert next_draft(han, post_id) == new_id
+    chain.follow(post_id)
+    assert edoc(new_id).previous_post_id == post_id
+    # 다음 문서가 결재 중이면 접수자는 기다린다.
+    assert han.post(f"/edoc/{post_id}/next").status_code == 409
+    assert move(han, post_id, "return", comment="a").status_code == 409
+    assert move(moon, post_id, "transfer", new_id=chain.jung.id).status_code == 409
+    assert counts(chain.han) == 0 and counts(chain.moon) == 1
+    ok(act(moon, new_id))
+    assert handoff(post_id).status == "done"
+    assert handoff(new_id).status == "waiting"
+    assert "처리가 끝난 문서" in kim.get("/todo").text
+    # 세 번째 문서까지 이어진다.
+    ok(move(choi, new_id, "accept"))
+    last_id = next_draft(choi, new_id)
+    extra = {"url": f"/edoc/{last_id}/edit", "v_f1": "지급"}
+    assert "결재할 사람이 없습니다" in draft(choi, chain.pay, **extra).text
+    page = kim.get(f"/edoc/{post_id}").text
+    assert "구매품의" in page and "지출결의" in page
+
+
+def test_previous_participants_see_only_status_of_next(chain) -> None:
+    kim, park, han = browser(chain.kim), browser(chain.park), browser(chain.han)
+    post_id = chain.accepted()
+    new_id = chain.follow(post_id, v_f1="비밀 업체", files=[("files", "비밀.pdf", b"x")])
+    file_id = one_of(select(Attachment)).id
+    for who in (kim, park):
+        page = who.get(f"/edoc/{post_id}").text
+        assert "구매품의" in page and "결재 중" in page
+        assert "품의 제목" not in page and f'href="/edoc/{new_id}"' not in page
+        assert edoc(new_id).number not in page
+        assert who.get(f"/edoc/{new_id}").status_code == 404
+        assert who.get(f"/edoc/{new_id}/thread").status_code == 404
+        assert who.get(f"/attachments/{file_id}").status_code == 404
+        assert "품의 제목" not in who.get("/search?q=품의").text
+    assert f'href="/edoc/{new_id}"' in han.get(f"/edoc/{post_id}").text
+
+
+def test_next_participants_see_previous(chain) -> None:
+    post_id = chain.accepted()
+    lee = browser(chain.lee)
+    data = definition(
+        name="구매품의", code="PO", fields=[NOTE], steps=[pick_step()], allow_extra=True
+    )
+    publish_form(chain.order, {**data, "handoff": None}, 2)
+    new_id = next_draft(browser(chain.han), post_id)
+    fields = {
+        "url": f"/edoc/{new_id}/edit",
+        "line": [{"key": "s1", "people": [chain.lee.id]}],
+        "references": chain.outsider.id,
+    }
+    ok(draft(browser(chain.han), chain.order, action="draft", **fields))
+    assert lee.get(f"/edoc/{post_id}").status_code == 404
+    ok(draft(browser(chain.han), chain.order, **fields))
+    assert lee.get(f"/edoc/{post_id}").status_code == 200
+    # 뒤 문서의 참조자는 앞 문서를 보지 못한다.
+    out = browser(chain.outsider)
+    assert out.get(f"/edoc/{new_id}").status_code == 200
+    assert out.get(f"/edoc/{post_id}").status_code == 404
+    assert admin_browser(chain.admin).get(f"/edoc/{post_id}").status_code == 404
+
+
+def test_rejected_next_keeps_previous_and_can_be_redrafted(chain) -> None:
+    kim, han, moon = browser(chain.kim), browser(chain.han), browser(chain.moon)
+    post_id = chain.accepted()
+    first = chain.follow(post_id)
+    ok(act(moon, first, "reject", "업체 재선정"))
+    assert edoc(post_id).status == "approved"
+    assert handoff(post_id).status == "processing"
+    assert counts(chain.han) >= 1
+    assert "반려" in kim.get(f"/edoc/{post_id}").text
+    again = int(
+        re.search(
+            r"/edoc/(\d+)/edit", han.post(f"/edoc/{first}/redraft").headers["HX-Redirect"]
+        ).group(1)
+    )
+    assert edoc(again).previous_post_id == post_id
+    assert next_draft(han, post_id) == again
+    ok(draft(han, chain.order, url=f"/edoc/{again}/edit"))
+    # 하나가 진행 중이면 반려된 문서를 다시 이어 쓰지 않는다.
+    other = han.post(f"/edoc/{first}/redraft").headers["HX-Redirect"]
+    assert edoc(int(re.search(r"\d+", other).group())).previous_post_id is None
+    ok(han.post(f"/edoc/{again}/withdraw"))
+    assert handoff(post_id).status == "processing"
+    ok(act(moon, chain.follow(post_id)))
+    assert handoff(post_id).status == "done"
+
+
+def test_draft_is_cut_off_when_previous_moves_on(chain) -> None:
+    kim, han, jung = browser(chain.kim), browser(chain.han), browser(chain.jung)
+    post_id = chain.accepted()
+    stale = next_draft(han, post_id)
+    ok(move(han, post_id, "transfer", new_id=chain.jung.id))
+    assert draft(han, chain.order, url=f"/edoc/{stale}/edit").status_code == 409
+    assert next_draft(jung, post_id) != stale
+    ok(move(jung, post_id, "return", comment="예산 확인"))
+    assert draft(han, chain.order, url=f"/edoc/{stale}/edit").status_code == 409
+    ok(move(kim, post_id, "resend"))
+    ok(move(han, post_id, "accept"))
+    ok(draft(han, chain.order, url=f"/edoc/{stale}/edit"))
+
+
+def test_deleted_draft_can_be_started_again(chain) -> None:
+    han = browser(chain.han)
+    post_id = chain.accepted()
+    first = next_draft(han, post_id)
+    ok(han.post(f"/edoc/{first}/delete"))
+    assert next_draft(han, post_id) != first
+
+
+def test_next_form_restrictions(chain) -> None:
+    han = browser(chain.han)
+    post_id = chain.accepted()
+    change(update(EdocForm).where(EdocForm.id == chain.order.id).values(active=False))
+    assert han.post(f"/edoc/{post_id}/next").status_code == 404
+    ok(move(han, post_id, "return", comment="양식이 중지됨"))
+
+
+def test_chain_publish_checks(chain) -> None:
+    admin = admin_browser(chain.admin)
+
+    def publish(form, **setting):
+        base = {"kind": "next", "assign": "fixed", "departments": [chain.hr.id]}
+        raw = definition(name=form.name, code=form.code, fields=[NOTE], handoff={**base, **setting})
+        url = f"/admin/edoc-forms/{form.id}/publish"
+        return admin.post(url, data={"data": json.dumps(raw)})
+
+    draft_only = EdocForm(name="초안", code="Z")
+    run(_add(draft_only))
+    run(_add(EdocFormVersion(form_id=draft_only.id, definition=definition(code="Z"))))
+    for target in (None, 999, chain.request.id, draft_only.id):
+        assert publish(chain.request, next_form_id=target).status_code == 400, target
+    # 지출 → 요청 → 품의 → 지출로 돌아오는 설정
+    assert "돌아옵니다" in publish(chain.pay, next_form_id=chain.request.id).text
+    bad = [{"from": "f1", "to": "f9"}]
+    assert publish(chain.request, next_form_id=chain.order.id, mapping=bad).status_code == 400
+    ok(publish(chain.request, next_form_id=chain.order.id, mapping=[{"from": "f1", "to": "f1"}]))
+    publish_form(
+        chain.pay,
+        definition(name="지출결의", code="PAY", departments=[chain.team.id]),
+        2,
+    )
+    assert "기안할 수 없습니다" in publish(chain.order, next_form_id=chain.pay.id).text
+    for url in (f"/admin/edoc-forms/{chain.order.id}", f"/admin/edoc-forms/{draft_only.id}"):
+        assert admin.get(url).status_code == 200
+    assert "연계 결재" in admin.get(f"/admin/edoc-forms/{chain.order.id}/preview").text
+
+
+def test_pass_values_moves_only_matching_values() -> None:
+    def spec(key, kind, label="a", **extra):
+        return {"key": key, "kind": kind, "label": label, **extra}
+
+    fields = [
+        spec("f1", "select", options=["가"]),
+        spec("f2", "file"),
+        spec(
+            "f3",
+            "table",
+            columns=[spec("f4", "text", "품목"), spec("f5", "money", "단가")],
+        ),
+        spec("f6", "multiselect", options=["가", "나"]),
+        spec("f7", "text"),
+    ]
+    targets = [
+        spec("f1", "select", options=["나"]),
+        spec("f2", "file"),
+        spec(
+            "f3",
+            "table",
+            columns=[spec("f8", "text", "품목"), spec("f9", "text", "단가")],
+        ),
+        spec("f6", "multiselect", options=["나"]),
+        spec("f7", "number"),
+    ]
+    values = {
+        "f1": "가",
+        "f2": [1],
+        "f3": [{"f4": "노트북", "f5": "10"}, {"f4": "", "f5": "5"}],
+        "f6": ["가", "나"],
+        "f7": "글",
+    }
+    mapping = [{"from": one["key"], "to": one["key"]} for one in fields]
+    assert rules.pass_values(mapping, fields, targets, values) == {
+        "f3": [{"f8": "노트북"}],
+        "f6": ["나"],
+    }
+
+
+def test_purchase_samples_run_from_request_to_order(chain) -> None:
+    admin = admin_browser(chain.admin)
+    ok(admin.post("/admin/edoc-forms/samples"))
+    codes = {form.code: form for form in rows_of(select(EdocForm))}
+    for code in ("지출", "구매품의", "구매요청"):
+        form = codes[code]
+        data = one_of(select(EdocFormVersion).where(EdocFormVersion.form_id == form.id)).definition
+        if data["handoff"]:
+            data["handoff"]["departments"] = [chain.hr.id]
+        url = f"/admin/edoc-forms/{form.id}/publish"
+        ok(admin.post(url, data={"data": json.dumps(data)}))
+    items = [{"f2": "노트북", "f3": "14인치", "f4": "2", "f5": "1500000", "f6": "3,000,000"}]
+    kim, han = browser(chain.kim), browser(chain.han)
+    fields = {
+        "v_f1": json.dumps(items),
+        "v_f7": "3,000,000",
+        "v_f8": "2026-12-31",
+        "v_f9": "신규 입사자 지급",
+        "v_f10": "비품비",
+    }
+    for key in fields:
+        bad = {**fields, key: ""}
+        assert draft(kim, codes["구매요청"], **bad).status_code == 400, key
+    post_id = submitted(kim, codes["구매요청"], **fields)
+    ok(act(browser(chain.park), post_id))
+    ok(move(han, post_id, "accept"))
+    assert edoc(next_draft(han, post_id)).values == {
+        "f1": [{"f2": "노트북", "f3": "14인치", "f4": "2", "f6": "3000000"}],
+        "f9": "3000000",
+        "f10": "비품비",
+    }

@@ -13,11 +13,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
     EDOC_HANDOFF_STATUSES,
+    EDOC_STATUSES,
     Department,
     DepartmentReceiver,
     Edoc,
+    EdocForm,
+    EdocFormVersion,
     EdocHandoff,
     EdocHandoffTarget,
+    Post,
     User,
 )
 from app.services import notify
@@ -118,7 +122,7 @@ async def _changed(session: AsyncSession, post_id: int, extra=()) -> None:
 async def start(session: AsyncSession, edoc: Edoc, setting: Mapping, actor_id: int) -> None:
     """승인된 문서를 보낸다. 그 사이 접수자가 없어졌으면 기안자에게 돌려보낸다."""
     plan = edoc.plan.get("handoff") or {}
-    row = EdocHandoff(post_id=edoc.post_id, kind="receive", status="waiting")
+    row = EdocHandoff(post_id=edoc.post_id, kind=setting["kind"], status="waiting")
     try:
         row.department_id, people = await check_plan(session, setting, plan)
     except EdocError as error:
@@ -158,6 +162,10 @@ class HandoffView:
     can_return: bool = False
     can_finish: bool = False
     can_transfer: bool = False
+    # 연계 결재에서 다음 문서를 기안한다. 쓰던 임시저장이 있으면 그 번호가 draft_id다.
+    can_next: bool = False
+    draft_id: int | None = None
+    next_form: str = ""
     # 기안자가 다시 보내거나 종료한다.
     can_resend: bool = False
 
@@ -170,6 +178,147 @@ async def _targets(session: AsyncSession, row: EdocHandoff) -> dict[int, User]:
         .order_by(User.name, User.id)
     )
     return {user.id: user for user in users}
+
+
+async def _followers(session: AsyncSession, post_id: int) -> list[Edoc]:
+    """이 문서에서 이어 쓴 다음 문서들. 지운 임시저장은 뺀다."""
+    return list(
+        await session.scalars(
+            select(Edoc)
+            .join(Post, Post.id == Edoc.post_id)
+            .where(Edoc.previous_post_id == post_id, Post.deleted_at.is_(None))
+            .order_by(Edoc.post_id)
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
+async def next_form(session: AsyncSession, edoc: Edoc) -> EdocForm | None:
+    """이 문서의 판이 정한 다음 양식."""
+    version = await session.get(EdocFormVersion, edoc.version_id)
+    setting = version.definition.get("handoff")
+    if not setting or setting["kind"] != "next":
+        return None
+    return await session.get(EdocForm, setting["next_form_id"])
+
+
+async def may_continue(session: AsyncSession, previous_id: int, user_id: int) -> bool:
+    """이 사람이 앞 문서를 이어 다음 문서를 올릴 수 있는가. 다음 문서는 하나만 진행한다."""
+    row = await current(session, previous_id)
+    return (
+        row is not None
+        and row.kind == "next"
+        and row.status == "processing"
+        and row.assignee_id == user_id
+        and not any(
+            one.status in ("in_progress", "approved")
+            for one in await _followers(session, previous_id)
+        )
+    )
+
+
+async def check_continue(session: AsyncSession, edoc: Edoc) -> None:
+    """다음 문서를 상신하기 전에 앞 문서를 잠그고 이어도 되는지 본다."""
+    if edoc.previous_post_id is None:
+        return
+    await session.get(Edoc, edoc.previous_post_id, with_for_update=True, populate_existing=True)
+    if not await may_continue(session, edoc.previous_post_id, edoc.drafter_id):
+        raise EdocError(
+            "앞 문서가 반송되었거나 다른 사람이 이어 가고 있어 상신할 수 없습니다.", stale=True
+        )
+
+
+async def complete_previous(session: AsyncSession, edoc: Edoc, actor_id: int) -> None:
+    """다음 문서가 승인되면 앞 문서의 전달이 끝난다."""
+    if edoc.previous_post_id is None:
+        return
+    previous = await session.get(
+        Edoc, edoc.previous_post_id, with_for_update=True, populate_existing=True
+    )
+    row = await current(session, previous.post_id)
+    if row is None or row.status != "processing":
+        return
+    row.status = "done"
+    row.closed_at = datetime.now(UTC)
+    row.closed_by = row.assignee_id
+    if previous.drafter_id in (actor_id, row.assignee_id):
+        row.seen_at = row.closed_at
+    _audit(session, row, actor_id, "finish")
+    await session.flush()
+    await notify.enqueue(session, "edoc_done", previous.post_id, [previous.drafter_id], actor_id)
+    await _changed(session, previous.post_id)
+
+
+# 묶음의 진행 -----------------------------------------------------------------------------------
+
+
+@dataclass
+class ChainItem:
+    """묶음에 속한 문서 하나. post_id는 볼 수 있을 때만 채운다."""
+
+    name: str
+    status: str
+    post_id: int | None = None
+    is_current: bool = False
+    # 아직 쓰지 않은 다음 양식
+    planned: bool = False
+
+
+async def chain(session: AsyncSession, edoc: Edoc, readable) -> list[ChainItem]:
+    """첫 문서부터 이어진 순서. readable(번호)은 그 문서를 볼 수 있는지 알려 준다."""
+    root, seen = edoc, {edoc.post_id}
+    while root.previous_post_id is not None and root.previous_post_id not in seen:
+        seen.add(root.previous_post_id)
+        root = await session.get(Edoc, root.previous_post_id)
+    items: list[ChainItem] = []
+    last = root
+
+    async def walk(one: Edoc) -> None:
+        nonlocal last
+        version = await session.get(EdocFormVersion, one.version_id)
+        sent = await current(session, one.post_id)
+        status = "작성 중" if one.status == "draft" else EDOC_STATUSES[one.status]
+        if sent is not None and one.status == "approved":
+            status += f" · {EDOC_HANDOFF_STATUSES[sent.status]}"
+        items.append(
+            ChainItem(
+                version.definition["name"],
+                status,
+                one.post_id if await readable(one.post_id) else None,
+                one.post_id == edoc.post_id,
+            )
+        )
+        if one.status in ("draft", "in_progress", "approved"):
+            last = one
+        for child in await _followers(session, one.post_id):
+            await walk(child)
+
+    await walk(root)
+    # 앞으로 이어질 양식. 전달을 종료했으면 더 이어지지 않는다.
+    sent = await current(session, last.post_id)
+    form = None
+    if last.status in ("draft", "in_progress", "approved") and (
+        sent is None or sent.status not in ("done", "ended")
+    ):
+        form = await next_form(session, last)
+    known: set[int] = set()
+    while form is not None and form.id not in known:
+        known.add(form.id)
+        items.append(ChainItem(form.name, "예정", planned=True))
+        version = await published_form_version(session, form.id)
+        setting = version.definition.get("handoff") if version else None
+        following = setting.get("next_form_id") if setting else None
+        form = await session.get(EdocForm, following) if following else None
+    return items if len(items) > 1 else []
+
+
+async def published_form_version(session: AsyncSession, form_id: int) -> EdocFormVersion | None:
+    return await session.scalar(
+        select(EdocFormVersion)
+        .where(EdocFormVersion.form_id == form_id, EdocFormVersion.version.is_not(None))
+        .order_by(EdocFormVersion.version.desc())
+        .limit(1)
+    )
 
 
 async def view(session: AsyncSession, edoc: Edoc, user_id: int) -> HandoffView | None:
@@ -189,18 +338,30 @@ async def view(session: AsyncSession, edoc: Edoc, user_id: int) -> HandoffView |
         (waiting and not any(one.is_active for one in targets.values()))
         or (processing and not assignee.is_active)
     )
+    linked = row.kind == "next"
+    followers = await _followers(session, row.post_id) if linked else []
+    # 다음 문서가 결재 중이면 끝날 때까지 기다린다.
+    busy = any(one.status == "in_progress" for one in followers)
+    drafts = [
+        one.post_id for one in followers if one.status == "draft" and one.drafter_id == user_id
+    ]
+    form = await next_form(session, edoc) if linked else None
     return HandoffView(
         row=row,
+        can_next=linked and processing and row.assignee_id == user_id and not busy,
+        draft_id=drafts[-1] if drafts else None,
+        next_form=form.name if form else "",
         status=EDOC_HANDOFF_STATUSES[row.status],
         department=department.name if department else "",
         receivers=[one.name for one in targets.values()],
         assignee=assignee.name if assignee else "",
         history=[one for one in rows[:-1] if one.comment],
         can_accept=waiting and receives,
-        can_return=(waiting and receives) or (processing and owns),
-        can_finish=processing and row.assignee_id == user_id,
-        can_transfer=(processing and owns) or (waiting and user_id == head),
-        can_resend=edoc.drafter_id == user_id and (row.status == "returned" or stuck),
+        can_return=not busy and ((waiting and receives) or (processing and owns)),
+        can_finish=not linked and processing and row.assignee_id == user_id,
+        can_transfer=not busy and ((processing and owns) or (waiting and user_id == head)),
+        can_resend=edoc.drafter_id == user_id
+        and (row.status == "returned" or (stuck and not busy)),
     )
 
 

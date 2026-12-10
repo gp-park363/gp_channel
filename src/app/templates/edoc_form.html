@@ -8,6 +8,7 @@
 <h1>{{ form.name }}</h1>
 {% if definition.description %}<p class="muted">{{ definition.description }}</p>{% endif %}
 {% if dropped %}<p class="notice">양식이 새로 발행되어 다음 항목의 값은 사라집니다: {{ dropped|join(", ") }}</p>{% endif %}
+{% include "partials/edoc_chain.html" %}
 <form class="section stack" id="edoc-form" hx-post="{{ '/edoc/%d/edit' % post.id if post else '/edoc/new/%d' % form.id }}" hx-encoding="multipart/form-data" hx-swap="none">
   <input type="hidden" name="version_id" value="{{ version.id }}">
   <label><span>제목 <b class="required">필수</b></span> <input name="title" required maxlength="200" value="{{ post.title if post else '' }}"></label>

@@ -898,3 +898,8 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
   .edoc-link .mail-title > * { max-width: 100%; }
   .edoc-link .mail-who { display: none; }
 }
+.edoc-chain { display: flex; flex-wrap: wrap; gap: 6px 26px; list-style: none; margin: 0 0 12px; padding: 0; }
+.edoc-chain li { position: relative; background: var(--surface); border: 1.5px solid transparent; border-radius: var(--radius-sm); display: flex; flex-direction: column; font-size: 14px; padding: 8px 12px; }
+.edoc-chain li + li::before { color: var(--text-3); content: "→"; font-size: 14px; left: -22px; position: absolute; top: 50%; transform: translateY(-50%); }
+.edoc-chain li.is-current { border-color: var(--accent); }
+.edoc-chain li.is-planned { opacity: .6; }

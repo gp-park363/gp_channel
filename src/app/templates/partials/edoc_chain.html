@@ -1,0 +1,11 @@
+{# 연계 결재 묶음의 진행. 볼 수 없는 문서는 양식 이름과 상태만 나온다. #}
+{% if chain %}
+<ol class="edoc-chain" aria-label="연계 결재 진행">
+  {% for one in chain %}
+  <li class="{{ 'is-current' if one.is_current }}{{ ' is-planned' if one.planned }}"{% if one.is_current %} aria-current="step"{% endif %}>
+    {% if one.post_id and not one.is_current %}<a href="/edoc/{{ one.post_id }}">{{ one.name }}</a>{% else %}<strong>{{ one.name }}</strong>{% endif %}
+    <small class="muted">{{ one.status }}</small>
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}

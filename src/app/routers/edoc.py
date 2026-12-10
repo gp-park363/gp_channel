@@ -34,7 +34,7 @@ from app.services import suggest as suggestions
 from app.services.approvals import people_rows, search_people
 from app.services.audit import record_audit
 from app.services.dispatch import copy_files
-from app.services.edoc_rules import MAX_PEOPLE, EdocError, clean_line, parse_values
+from app.services.edoc_rules import MAX_PEOPLE, EdocError, clean_line, parse_values, pass_values
 from app.services.flow_rules import carry_values, dropped_labels
 from app.services.flow_views import field_inputs
 from app.services.navigation import build_navigation
@@ -142,6 +142,13 @@ def carry_line(definition: dict, line: object) -> list[dict]:
             return clean_line(None, definition)
 
 
+async def chain_of(session, authz, edoc: Edoc) -> list[handoff.ChainItem]:
+    async def readable(post_id: int) -> bool:
+        return (await authz.edoc_access(post_id)).read
+
+    return await handoff.chain(session, edoc, readable)
+
+
 async def form_page(
     request: Request,
     session,
@@ -190,6 +197,7 @@ async def form_page(
         fixed_references=await people_rows(session, definition["references"]),
         people_url=f"/edoc/forms/{form.id}/people",
         max_people=MAX_PEOPLE,
+        chain=await chain_of(session, authz, edoc) if edoc else [],
         handoff=await handoff_form(
             session,
             definition.get("handoff"),
@@ -535,6 +543,7 @@ async def read(request: Request, post_id: int, session: SessionDep, authz: Authz
         authz,
         "edoc.html",
         sent=sent,
+        chain=await chain_of(session, authz, edoc),
         resend=resend,
         can_redraft=await can_redraft(session, edoc),
         post=post,
@@ -606,6 +615,10 @@ async def redraft(post_id: int, session: SessionDep, authz: AuthzDep) -> Respons
     form, old = await form_of(session, source)
     _, version = await usable_form(session, authz, form.id)
     fields = old.definition["fields"]
+    # 연계 결재로 이어 쓰던 문서면 앞 문서에 다시 잇는다.
+    previous = source.previous_post_id
+    if previous and not await handoff.may_continue(session, previous, authz.user.id):
+        previous = None
     post, edoc = await new_draft(
         session,
         authz.user,
@@ -613,6 +626,7 @@ async def redraft(post_id: int, session: SessionDep, authz: AuthzDep) -> Respons
         department_id=source.department_id,
         plan=dict(source.plan),
         source_post_id=source.post_id,
+        previous_post_id=previous,
     )
     copies = await copy_files(session, await engine.attachments(session, source_post.id), post.id)
     await session.flush()
@@ -668,6 +682,35 @@ async def handoff_team(
         raise not_found()
     team = await team_ids(session, sent.row.department_id)
     return await search_people(session, q, [sent.row.assignee_id or 0], team)
+
+
+@router.post("/edoc/{post_id}/next")
+async def draft_next(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    """연계 결재: 앞 문서의 값을 채운 다음 문서를 임시저장으로 만든다."""
+    source_post, _ = await visible_edoc(session, authz, post_id)
+    source = await engine.lock_edoc(session, post_id)
+    sent = await handoff.view(session, source, authz.user.id)
+    if sent is None or not sent.can_next:
+        raise HTTPException(status.HTTP_409_CONFLICT, "다음 문서를 기안할 수 없습니다.")
+    if sent.draft_id:
+        return redirect(f"/edoc/{sent.draft_id}/edit")
+    _, old = await form_of(session, source)
+    setting = old.definition["handoff"]
+    _, version = await usable_form(session, authz, setting["next_form_id"])
+    fields = version.definition["fields"]
+    values = {row["key"]: row["template"] for row in fields if row.get("template")}
+    values |= pass_values(setting["mapping"], old.definition["fields"], fields, source.values)
+    post, _ = await new_draft(
+        session,
+        authz.user,
+        version,
+        department_id=sent.row.department_id,
+        previous_post_id=source.post_id,
+        values=values,
+    )
+    post.title = source_post.title
+    await session.commit()
+    return redirect(f"/edoc/{post.id}/edit")
 
 
 @router.post("/edoc/{post_id}/handoff")

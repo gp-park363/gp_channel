@@ -192,13 +192,58 @@
     });
   }
 
+  // 연계 결재: 다음 양식과 넘겨줄 항목. 종류가 같은 항목끼리만 잇는다.
+  function drawNext(area, handoff) {
+    handoff.mapping = handoff.mapping || [];
+    const select = make("select", {}, make("option", { value: "", textContent: "양식을 고르세요" }),
+      ...data.nextForms.map((one) => make("option", { value: one.id, textContent: one.name })));
+    select.value = handoff.next_form_id || "";
+    select.addEventListener("change", () => {
+      handoff.next_form_id = select.value ? Number(select.value) : null;
+      const picked = data.nextForms.find((one) => one.id === handoff.next_form_id);
+      // 이름과 종류가 같은 항목은 미리 이어 둔다.
+      handoff.mapping = !picked ? [] : picked.fields.flatMap((to) => {
+        const from = mine().find((one) => one.label === to.label && one.kind === to.kind);
+        return from ? [{ from: from.key, to: to.key }] : [];
+      });
+      changed();
+      drawHandoff();
+    });
+    area.append(labeled("다음 양식", select));
+    const target = data.nextForms.find((one) => one.id === handoff.next_form_id);
+    if (!target) return;
+    area.append(make("span", { className: "field-label", textContent: "넘겨줄 항목" }),
+      make("p", { className: "muted", textContent: "다음 문서의 항목을 이 양식의 값으로 채웁니다. 기안할 때 고칠 수 있습니다. 새로 더한 항목은 초안을 저장한 뒤에 고를 수 있습니다." }));
+    target.fields.filter((to) => !data.unmappedKinds.includes(to.kind)).forEach((to) => {
+      const pair = handoff.mapping.find((one) => one.to === to.key);
+      const same = mine().filter((one) => one.kind === to.kind);
+      const from = make("select", {}, make("option", { value: "", textContent: "비워 둠" }),
+        ...same.map((one) => make("option", { value: one.key, textContent: one.label })));
+      from.value = pair && same.some((one) => one.key === pair.from) ? pair.from : "";
+      from.addEventListener("change", () => {
+        handoff.mapping = handoff.mapping.filter((one) => one.to !== to.key);
+        if (from.value) handoff.mapping.push({ from: from.value, to: to.key });
+        changed();
+      });
+      area.append(labeled(`${to.label} (${data.fieldKinds[to.kind]}) ←`, from));
+    });
+  }
+
+  // 저장되어 번호가 있는 항목만 이을 수 있다. 종류를 바꾼 항목은 저장하면 번호가 바뀐다.
+  const savedKinds = Object.fromEntries(definition.fields.map((one) => [one.key, one.kind]));
+  function mine() {
+    return definition.fields.filter((one) => one.key && savedKinds[one.key] === one.kind);
+  }
+
   function drawHandoff() {
     const area = part("handoff");
     const kind = make("select", {}, make("option", { value: "", textContent: "전달 없음(부서 내부 결재)" }),
-      make("option", { value: "receive", textContent: "수신 처리(다른 부서가 접수)" }));
+      make("option", { value: "receive", textContent: "수신 처리(다른 부서가 접수해 처리)" }),
+      make("option", { value: "next", textContent: "연계 결재(다른 부서가 다음 문서를 기안)" }));
     kind.value = definition.handoff ? definition.handoff.kind : "";
     kind.addEventListener("change", () => {
-      definition.handoff = kind.value ? { kind: kind.value, assign: "fixed", departments: [], pick_person: false } : null;
+      const before = definition.handoff || { assign: "fixed", departments: [], pick_person: false };
+      definition.handoff = kind.value ? { ...before, kind: kind.value, mapping: before.mapping || [] } : null;
       changed();
       drawHandoff();
     });
@@ -216,6 +261,7 @@
         make("summary", { textContent: "고를 수 있는 부서 (고르지 않으면 전체)" }), ...departmentChecks(handoff, "departments")));
     }
     area.append(check(handoff, "pick_person", "기안자가 접수자를 고를 수 있음"));
+    if (handoff.kind === "next") drawNext(area, handoff);
   }
 
   function drawBasic() {
