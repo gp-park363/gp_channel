@@ -1,5 +1,5 @@
 {% extends "edoc_page.html" %}
-{% from "partials/flow_values.html" import flow_files %}
+{% from "partials/edoc_content.html" import edoc_values, step_comments %}
 {% from "partials/flow_fields.html" import people_picker %}
 {% from "partials/edoc_fields.html" import handoff_fields %}
 {% block title %}{{ post.title }} · 결재 · 바로채널{% endblock %}
@@ -13,14 +13,16 @@
     <h2 class="mail-view-title"><span class="tag edoc-{{ edoc.status }}">{{ statuses[edoc.status] }}</span> {{ post.title }}{% if edoc.status != "draft" %} <a class="muted suggest-replies" href="#reply" hx-get="/edoc/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}{% if new_replies %} <b class="edoc-new">새 글 {{ new_replies }}</b>{% endif %}</a>{% endif %}</h2>
     <dl class="mail-people">
       <dt>양식</dt><dd>{{ definition.name }}</dd>
-      {% if edoc.number %}<dt>문서번호</dt><dd>{{ edoc.number }}</dd>{% endif %}
+      {% if edoc.number %}<dt>문서번호</dt><dd>{{ edoc.number }}{% if edoc.round > 1 %} <span class="tag blue">{{ edoc.round }}차 상신</span>{% endif %}</dd>{% endif %}
       <dt>기안</dt><dd>{{ drafter.name }}{% if department %} <span class="muted">{{ department.name }}</span>{% endif %}</dd>
       {% if edoc.submitted_at %}<dt>상신</dt><dd><time>{{ edoc.submitted_at|time }}</time></dd>{% endif %}
       {% if edoc.closed_at %}<dt>{{ statuses[edoc.status] }}</dt><dd><time>{{ edoc.closed_at|time }}</time></dd>{% endif %}
       {% if references %}<dt>참조</dt><dd>{{ references|map(attribute="name")|join(", ") }}</dd>{% endif %}
       {% if source %}<dt>원래 문서</dt><dd><a href="/edoc/{{ source.post_id }}">{{ source.number }}</a></dd>{% endif %}
+      {% if copies %}<dt>다시 기안한 문서</dt><dd>{% for one in copies %}<a href="/edoc/{{ one.post_id }}">{{ one.number }}</a>{% endfor %}</dd>{% endif %}
     </dl>
   </header>
+  {% if revision %}<p class="edoc-note">{{ "이 문서를 고치고 있습니다. 다시 상신하기 전까지 다른 사람에게는 아래 내용만 보입니다." if is_drafter else "기안자가 고치고 있습니다. 아래는 마지막으로 상신한 내용입니다." }}</p>{% endif %}
   {% if steps %}
   <h3 class="edoc-part">결재선</h3>
   <ol class="edoc-progress" aria-label="결재선">
@@ -34,43 +36,44 @@
     </li>
     {% endfor %}
   </ol>
-  {% for step in steps if step.comment %}
-  <p class="{{ 'reject-reason' if step.status == 'rejected' else 'flow-comment' }}"><span class="muted">{{ people[step.user_id].name }} {{ "반려 사유" if step.status == "rejected" else "의견" }}</span> {{ step.comment }}</p>
-  {% endfor %}
+  {{ step_comments(steps, people) }}
   {% endif %}
   {% if views or attachments %}<h3 class="edoc-part">내용</h3>{% endif %}
-  {% if views %}
-  <dl class="flow-values">
-    {% for value in views %}
-    <div{% if value.kind in ("markdown", "file", "table") %} class="wide"{% endif %}>
-      <dt>{{ value.label }}</dt>
-      {% if value.kind == "markdown" %}<dd class="body">{{ value.html|safe }}</dd>
-      {% elif value.kind == "file" %}<dd>{{ flow_files(value.files) }}</dd>
-      {% elif value.kind == "table" %}
-      <dd class="edoc-table-scroll"><table>
-        <thead><tr>{% for column in value.columns %}<th scope="col"{% if column.kind in ("number", "money") %} class="num"{% endif %}>{{ column.label }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for row in value.rows %}<tr>{% for cell in row %}<td data-label="{{ value.columns[loop.index0].label }}"{% if value.columns[loop.index0].kind in ("number", "money") %} class="num"{% endif %}>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
-        {% if value.totals %}<tfoot><tr>{% for cell in value.totals %}<td{% if cell %} class="num" data-label="{{ value.columns[loop.index0].label }}"{% endif %}>{% if loop.first and not cell %}합계{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr></tfoot>{% endif %}
-      </table></dd>
-      {% else %}<dd>{{ value.text }}</dd>{% endif %}
-    </div>
-    {% endfor %}
-  </dl>
-  {% endif %}
+  {{ edoc_values(views) }}
   {% with v = {"attachments": attachments} %}{% include "partials/attachment_list.html" %}{% endwith %}
-  {% if is_drafter and (can_withdraw or can_redraft or edoc.status == "draft") %}
+  {% if is_drafter and (can_withdraw or can_revise or can_redraft or edoc.status == "draft") %}
   <div class="row mail-actions">
     <span class="spacer"></span>
     {% if edoc.status == "draft" %}<a class="button" href="/edoc/{{ post.id }}/edit">이어서 쓰기</a>{% endif %}
-    {% if can_withdraw %}<button class="danger" hx-post="/edoc/{{ post.id }}/withdraw" hx-confirm="이 문서를 회수할까요? 결재가 끝나고 기록이 남습니다.">회수</button>{% endif %}
+    {% if can_withdraw %}<button class="danger" hx-post="/edoc/{{ post.id }}/withdraw" hx-confirm="이 문서를 회수할까요? 회수한 뒤 같은 문서번호로 고쳐서 다시 상신할 수 있습니다.">회수</button>{% endif %}
+    {% if can_revise %}<button class="primary" hx-post="/edoc/{{ post.id }}/revise">{{ "이어서 고치기" if revision else "고쳐서 다시 상신" }}</button>{% endif %}
     {% if can_redraft %}<button class="primary" hx-post="/edoc/{{ post.id }}/redraft">다시 기안</button>{% endif %}
   </div>
   {% endif %}
 </article>
+{% if rounds %}
+<section class="section stack edoc-rounds" aria-labelledby="rounds-title">
+  <h2 id="rounds-title">이력 <span class="muted">{{ rounds|length }}건</span></h2>
+  {% for one in rounds %}
+  <details id="round-{{ one.row.round }}">
+    <summary><strong>{{ one.row.round }}차 상신</strong> <span class="tag edoc-{{ one.row.status }}">{{ statuses[one.row.status] }}</span> <span class="muted">{{ one.row.submitted_at|time }} → {{ one.row.closed_at|time }}</span></summary>
+    <div class="stack edoc-round">
+      <h3>{{ one.row.title }}</h3>
+      <ul class="edoc-round-steps">
+        {% for step in one.steps %}<li><span class="muted">{{ step.step_no }}. {{ step_kinds[step.kind] }}</span> {{ people[step.user_id].name }} · {% if step.status == "approved" %}{{ "동의" if step.kind == "agree" else "승인" }}{% elif step.status == "rejected" %}반려{% else %}진행 안 함{% endif %}{% if step.acted_at %} <time class="muted">{{ step.acted_at|time }}</time>{% endif %}</li>{% endfor %}
+      </ul>
+      {{ step_comments(one.steps, people) }}
+      {{ edoc_values(one.views) }}
+      {% with v = {"attachments": one.attachments} %}{% include "partials/attachment_list.html" %}{% endwith %}
+    </div>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
 {% if mine or (sent and sent.can_accept) %}<a class="button primary edoc-jump" href="#{{ 'act-title' if mine else 'handoff-title' }}">{{ ("합의하기" if mine.kind == "agree" else "결재하기") if mine else "접수하기" }}</a>{% endif %}
 </div>
 <p class="edoc-stale" role="status" hidden>그사이 문서의 상태가 바뀌었습니다. <a href="/edoc/{{ post.id }}">새로 보기</a></p>
-<div data-edoc-actions data-state="{{ [edoc.status, mine.step_no if mine, sent.row.id if sent, sent.row.status if sent, sent.row.assignee_id if sent, sent.can_accept if sent, sent.can_next if sent, sent.draft_id if sent, sent.can_return if sent, sent.can_transfer if sent]|join(':') }}">
+<div data-edoc-actions data-state="{{ [edoc.status, mine.step_no if mine, sent.row.id if sent, sent.row.status if sent, sent.row.assignee_id if sent, sent.can_accept if sent, sent.can_next if sent, sent.draft_id if sent, sent.revise_id if sent, sent.can_return if sent, sent.can_transfer if sent]|join(':') }}">
 {% if mine %}
 <section class="section stack" aria-labelledby="act-title">
   <h2 id="act-title">{{ "합의" if mine.kind == "agree" else "결재" }}할 차례입니다</h2>
@@ -98,7 +101,7 @@
   {% set vals = '{"handoff_id": "%d"}' % sent.row.id %}
   {% if sent.can_accept %}<div class="row"><button class="primary" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{"action": "accept", "handoff_id": "{{ sent.row.id }}"}'>접수</button><span class="muted">접수하면 내가 맡아 처리합니다.</span></div>{% endif %}
   {% if sent.taken and not sent.can_return %}<p class="muted" role="status">{{ sent.assignee }} 님이 접수해 처리하고 있습니다. 따로 처리하지 않아도 됩니다.</p>{% endif %}
-  {% if sent.can_next %}<div class="row"><button class="primary" hx-post="/edoc/{{ post.id }}/next">{{ "쓰던 " ~ sent.next_form ~ " 이어 쓰기" if sent.draft_id else sent.next_form ~ " 기안" }}</button><span class="muted">다음 문서가 승인되면 처리가 끝납니다.</span></div>{% endif %}
+  {% if sent.can_next %}<div class="row"><button class="primary" hx-post="/edoc/{{ post.id }}/next">{{ "쓰던 " ~ sent.next_form ~ " 이어 쓰기" if sent.draft_id else sent.next_form ~ " 고쳐서 다시 상신" if sent.revise_id else sent.next_form ~ " 기안" }}</button><span class="muted">다음 문서가 승인되면 처리가 끝납니다.</span></div>{% endif %}
   {% if sent.can_finish or sent.can_return %}
   <form class="stack" hx-post="/edoc/{{ post.id }}/handoff" hx-vals='{{ vals }}'>
     <label>내용 <small class="muted">{{ "처리 결과는 선택, " if sent.can_finish }}반송할 때는 사유 필수</small><textarea name="comment" rows="2" maxlength="{{ comment_length }}"></textarea></label>

@@ -1,0 +1,27 @@
+{# 문서의 내용과 결재 의견. 지금 내용과 지난 차수의 이력이 함께 쓴다. #}
+{% from "partials/flow_values.html" import flow_files %}
+{% macro edoc_values(views) %}
+  {% if views %}
+  <dl class="flow-values">
+    {% for value in views %}
+    <div{% if value.kind in ("markdown", "file", "table") %} class="wide"{% endif %}>
+      <dt>{{ value.label }}</dt>
+      {% if value.kind == "markdown" %}<dd class="body">{{ value.html|safe }}</dd>
+      {% elif value.kind == "file" %}<dd>{{ flow_files(value.files) }}</dd>
+      {% elif value.kind == "table" %}
+      <dd class="edoc-table-scroll"><table>
+        <thead><tr>{% for column in value.columns %}<th scope="col"{% if column.kind in ("number", "money") %} class="num"{% endif %}>{{ column.label }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in value.rows %}<tr>{% for cell in row %}<td data-label="{{ value.columns[loop.index0].label }}"{% if value.columns[loop.index0].kind in ("number", "money") %} class="num"{% endif %}>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        {% if value.totals %}<tfoot><tr>{% for cell in value.totals %}<td{% if cell %} class="num" data-label="{{ value.columns[loop.index0].label }}"{% endif %}>{% if loop.first and not cell %}합계{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr></tfoot>{% endif %}
+      </table></dd>
+      {% else %}<dd>{{ value.text }}</dd>{% endif %}
+    </div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+{% endmacro %}
+{% macro step_comments(steps, people) %}
+  {% for step in steps if step.comment %}
+  <p class="{{ 'reject-reason' if step.status == 'rejected' else 'flow-comment' }}"><span class="muted">{{ people[step.user_id].name }} {{ "반려 사유" if step.status == "rejected" else "의견" }}</span> {{ step.comment }}</p>
+  {% endfor %}
+{% endmacro %}

@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -110,6 +111,10 @@ class Edoc(Base):
     source_post_id: Mapped[int | None] = mapped_column(ForeignKey("post.id"))
     # 연계 결재의 앞 문서. 앞 문서를 접수한 사람이 이어서 기안한 것이다.
     previous_post_id: Mapped[int | None] = mapped_column(ForeignKey("post.id"), index=True)
+    # 몇 번째 상신인가. 회수·반려된 문서를 고쳐 다시 상신하면 하나씩 는다.
+    round: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # 이 임시저장이 고치고 있는 문서. 상신하면 그 문서에 합치고 임시저장은 지운다.
+    revision_of: Mapped[int | None] = mapped_column(ForeignKey("post.id"), index=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retain_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -133,6 +138,49 @@ class EdocStep(Base):
     kind: Mapped[str] = mapped_column(String(10))
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
     status: Mapped[str] = mapped_column(String(10), default="waiting")
+    comment: Mapped[str | None] = mapped_column(Text)
+    acted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EdocRound(Base):
+    """회수·반려로 끝난 지난 차수의 사본. 다시 상신할 때 남긴다.
+
+    첨부는 문서에 그대로 두고 Attachment의 added_version, removed_version으로 차수를 가린다.
+    """
+
+    __tablename__ = "edoc_round"
+    __table_args__ = (CheckConstraint("status IN ('rejected', 'withdrawn')", name="status"),)
+
+    post_id: Mapped[int] = mapped_column(ForeignKey("edoc.post_id"), primary_key=True)
+    round: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    version_id: Mapped[int] = mapped_column(ForeignKey("edoc_form_version.id"))
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("department.id"))
+    title: Mapped[str] = mapped_column(String(200))
+    values: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(20))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EdocPastStep(Base):
+    """지난 차수의 결재선. EdocStep에는 지금 차수만 둔다."""
+
+    __tablename__ = "edoc_past_step"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["post_id", "round"],
+            ["edoc_round.post_id", "edoc_round.round"],
+            name="fk_edoc_past_step_round",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(Integer, index=True)
+    round: Mapped[int] = mapped_column(Integer)
+    step_no: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(10))
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), index=True)
+    status: Mapped[str] = mapped_column(String(10))
     comment: Mapped[str | None] = mapped_column(Text)
     acted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

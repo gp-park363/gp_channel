@@ -904,7 +904,7 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .edoc-chain li.is-current { border-color: var(--accent); }
 .edoc-chain li.is-planned { opacity: .6; }
 [data-edoc-view] .edoc-jump, .edoc-stale[hidden] { display: none; }
-.edoc-stale { background: var(--accent-soft); border-radius: var(--radius-sm); color: var(--accent-soft-text); margin: 0 0 12px; padding: 10px 14px; }
+.edoc-stale, .edoc-note { background: var(--accent-soft); border-radius: var(--radius-sm); color: var(--accent-soft-text); margin: 0 0 12px; padding: 10px 14px; }
 @media (max-width: 720px) {
   /* 긴 문서를 읽는 동안 처리 칸으로 바로 가는 단추를 아래에 붙여 둔다. */
   [data-edoc-view] .edoc-jump { bottom: 12px; box-shadow: var(--shadow); display: block; margin: 12px 0; text-align: center; position: sticky; width: 100%; z-index: 2; }
@@ -924,6 +924,13 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .edoc-new { color: var(--accent-soft-text); font-size: 13px; font-weight: 700; white-space: nowrap; }
 .thread-open [data-edoc-view] .edoc-new { display: none; }
 .edoc-link .mail-dot, #edoc-tabs .mail-dot { display: inline-block; vertical-align: middle; }
+.section.edoc-rounds { margin-top: 16px; }
+.edoc-rounds summary { align-items: center; cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 6px 0; }
+.edoc-rounds summary::before { color: var(--text-3); content: "▸"; }
+.edoc-rounds details[open] > summary::before { content: "▾"; }
+.edoc-round { border-left: 3px solid var(--fill-strong); margin: 4px 0 10px 4px; padding-left: 14px; }
+.edoc-rounds .edoc-round h3 { color: var(--text); font-size: 15px; margin: 0; padding: 0; }
+.edoc-round-steps { font-size: 14px; list-style: none; margin: 0; padding: 0; }
 .edoc-manage { justify-content: center; margin: 4px 12px; text-align: center; }
 @media (min-width: 801px) {
   #edoc-tabs, .edoc-head-actions { display: none; }

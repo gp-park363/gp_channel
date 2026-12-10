@@ -8,6 +8,7 @@
 <h1>{{ form.name }}</h1>
 {% if definition.description %}<p class="muted">{{ definition.description }}</p>{% endif %}
 {% if dropped %}<p class="notice">양식이 새로 발행되어 다음 항목의 값은 사라집니다: {{ dropped|join(", ") }}</p>{% endif %}
+{% if original %}<p class="edoc-note"><a href="/edoc/{{ original.post_id }}">{{ original.number }}</a> 문서를 고쳐 {{ original.round + 1 }}차로 다시 상신합니다. 문서번호와 대화는 이어지고, 결재는 1단계부터 다시 진행합니다. 지난 내용은 이력에 남습니다.</p>{% endif %}
 {% include "partials/edoc_chain.html" %}
 <form class="stack" id="edoc-form" hx-post="{{ '/edoc/%d/edit' % post.id if post else '/edoc/new/%d' % form.id }}" hx-encoding="multipart/form-data" hx-swap="none">
   <input type="hidden" name="version_id" value="{{ version.id }}">
@@ -50,9 +51,9 @@
   <section class="section stack">
   <div class="row">
     <button name="action" value="draft" formnovalidate>임시저장</button>
-    <button class="primary" name="action" value="submit">상신</button>
+    <button class="primary" name="action" value="submit">{{ "다시 상신" if original else "상신" }}</button>
     <span class="spacer"></span>
-    {% if post %}<button type="button" class="danger" hx-post="/edoc/{{ post.id }}/delete" hx-params="none" hx-confirm="임시저장한 문서를 지울까요?">지우기</button>{% endif %}
+    {% if post %}<button type="button" class="danger" hx-post="/edoc/{{ post.id }}/delete" hx-params="none" hx-confirm="{{ "고치던 내용을 지울까요? 원래 문서는 그대로 남습니다." if original else "임시저장한 문서를 지울까요?" }}">지우기</button>{% endif %}
   </div>
   <p class="muted">상신하면 내용이 잠깁니다.{% if not definition.self_complete %} 첫 승인 전까지 회수할 수 있습니다.{% endif %}</p>
   </section>

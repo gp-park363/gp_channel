@@ -11,6 +11,7 @@ from app.models import (
     Edoc,
     EdocHandoff,
     EdocHandoffTarget,
+    EdocPastStep,
     EdocReference,
     EdocStep,
     MentionAck,
@@ -25,7 +26,15 @@ async def readable_ids(session: AsyncSession, me: int):
     """내가 볼 수 있는 문서 번호를 고르는 질의. 지운 글은 부르는 쪽에서 거른다."""
     sent = Edoc.status != "draft"
     approved = Edoc.status == "approved"
-    my_steps = select(EdocStep.post_id).where(EdocStep.user_id == me)
+    my_steps = (
+        select(EdocStep.post_id)
+        .where(EdocStep.user_id == me)
+        .union(
+            select(EdocPastStep.post_id).where(
+                EdocPastStep.user_id == me, EdocPastStep.status != "waiting"
+            )
+        )
+    )
 
     # 내가 기안·결재·합의한 문서의 앞 문서들. 거슬러 올라가며 모은다.
     followed = and_(
@@ -120,7 +129,7 @@ async def activity_marker(session: AsyncSession, me: int) -> str:
     steps = select(digest(EdocStep.id, EdocStep.user_id, EdocStep.status)).where(
         EdocStep.post_id.in_(select(roots.c.id))
     )
-    states = select(digest(Edoc.post_id, Edoc.status, Edoc.current_step)).where(
+    states = select(digest(Edoc.post_id, Edoc.status, Edoc.current_step, Edoc.round)).where(
         Edoc.post_id.in_(select(family.c.id))
     )
     handoffs = select(digest(EdocHandoff.id, EdocHandoff.status, EdocHandoff.assignee_id)).where(

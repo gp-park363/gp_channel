@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -25,7 +25,9 @@ from app.models import (
     EdocFormVersion,
     EdocHandoff,
     EdocHandoffTarget,
+    EdocPastStep,
     EdocReference,
+    EdocRound,
     EdocStep,
     Post,
     ThreadRead,
@@ -228,7 +230,11 @@ class ValueView:
 
 
 async def value_views(
-    session: AsyncSession, post_id: int, fields: Sequence[Mapping], values: Mapping
+    session: AsyncSession,
+    post_id: int,
+    fields: Sequence[Mapping],
+    values: Mapping,
+    round_no: int | None = None,
 ) -> list[ValueView]:
     """적은 항목만 양식의 순서대로 돌려준다."""
     users, departments = set(), set()
@@ -248,7 +254,7 @@ async def value_views(
             )
         ).all()
     )
-    files = {row.id: row for row in await attachments(session, post_id)}
+    files = {row.id: row for row in await attachments(session, post_id, round_no)}
     views = []
     for spec in fields:
         value = values.get(spec["key"])
@@ -292,11 +298,20 @@ def body_text(views: Sequence[ValueView]) -> str:
     return "\n".join(lines)
 
 
-async def attachments(session: AsyncSession, post_id: int) -> list[Attachment]:
+async def attachments(
+    session: AsyncSession, post_id: int, round_no: int | None = None
+) -> list[Attachment]:
+    """지금 차수의 첨부. round_no를 주면 지난 차수의 것이다."""
+    shown = Attachment.removed_version.is_(None)
+    if round_no is not None:
+        shown = and_(
+            Attachment.added_version <= round_no,
+            or_(shown, Attachment.removed_version > round_no),
+        )
     return list(
         await session.scalars(
             select(Attachment)
-            .where(Attachment.post_id == post_id, Attachment.deleted_at.is_(None))
+            .where(Attachment.post_id == post_id, Attachment.deleted_at.is_(None), shown)
             .order_by(Attachment.id)
         )
     )
@@ -398,7 +413,9 @@ async def submit(session: AsyncSession, edoc: Edoc, post: Post, drafter: User) -
         for one in step.people
     )
     session.add_all(EdocReference(post_id=edoc.post_id, user_id=one) for one in references)
-    edoc.number = await next_number(session, definition["code"], now)
+    # 다시 상신하는 문서는 번호를 그대로 쓴다.
+    if edoc.number is None:
+        edoc.number = await next_number(session, definition["code"], now)
     edoc.visibility = definition["visibility"]
     edoc.submitted_at = now
     post.is_draft = False
@@ -410,13 +427,145 @@ async def submit(session: AsyncSession, edoc: Edoc, post: Post, drafter: User) -
         await _close(session, edoc, "approved", now)
         edoc.result_seen_at = now
     await session.flush()
-    audit(session, edoc, drafter.id, "submit", approvers=[one for s in line for one in s.people])
+    audit(
+        session,
+        edoc,
+        drafter.id,
+        "submit",
+        approvers=[one for s in line for one in s.people],
+        round=edoc.round,
+    )
     if line:
         await notify.enqueue(session, "edoc_turn", edoc.post_id, line[0].people, drafter.id)
     await notify.enqueue(session, "edoc_reference", edoc.post_id, references, drafter.id)
     if not line:
         await _send(session, edoc, drafter.id)
     await edoc_handoff.announce(session, edoc.post_id)
+
+
+REVISABLE = ("rejected", "withdrawn")
+
+
+async def can_revise(session: AsyncSession, edoc: Edoc) -> bool:
+    """반려·회수되어 고쳐서 다시 상신할 수 있는가. 앞 문서를 다른 문서가 이어 갔으면 안 된다."""
+    return edoc.status in REVISABLE and (
+        edoc.previous_post_id is None
+        or await edoc_handoff.may_continue(session, edoc.previous_post_id, edoc.drafter_id)
+    )
+
+
+async def revision_draft(session: AsyncSession, post_id: int) -> Edoc | None:
+    """이 문서를 고치고 있는 임시저장."""
+    return await session.scalar(
+        select(Edoc)
+        .join(Post, Post.id == Edoc.post_id)
+        .where(Edoc.revision_of == post_id, Edoc.status == "draft", Post.deleted_at.is_(None))
+        .order_by(Edoc.post_id.desc())
+        .limit(1)
+    )
+
+
+async def resubmit(session: AsyncSession, draft: Edoc, draft_post: Post, drafter: User) -> Edoc:
+    """고친 임시저장을 원래 문서에 합쳐 다음 차수로 상신한다. 지난 차수는 이력으로 옮긴다."""
+    edoc = await lock_edoc(session, draft.revision_of)
+    post = await session.get(Post, edoc.post_id, populate_existing=True)
+    if post.deleted_at is not None or edoc.status not in REVISABLE:
+        raise EdocError("이미 다시 상신했거나 고칠 수 없는 문서입니다.", stale=True)
+    now = datetime.now(UTC)
+    session.add(
+        EdocRound(
+            post_id=edoc.post_id,
+            round=edoc.round,
+            version_id=edoc.version_id,
+            department_id=edoc.department_id,
+            title=post.title,
+            values=edoc.values,
+            status=edoc.status,
+            submitted_at=edoc.submitted_at,
+            closed_at=edoc.closed_at,
+        )
+    )
+    await session.flush()
+    for step in await steps_of(session, edoc.post_id):
+        session.add(
+            EdocPastStep(
+                post_id=step.post_id,
+                round=edoc.round,
+                step_no=step.step_no,
+                kind=step.kind,
+                user_id=step.user_id,
+                status=step.status,
+                comment=step.comment,
+                acted_at=step.acted_at,
+            )
+        )
+        await session.delete(step)
+    await session.execute(delete(EdocReference).where(EdocReference.post_id == edoc.post_id))
+    following = edoc.round + 1
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.post_id == edoc.post_id, Attachment.removed_version.is_(None))
+        .values(removed_version=following)
+    )
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.post_id == draft.post_id, Attachment.deleted_at.is_(None))
+        .values(post_id=edoc.post_id, added_version=following)
+    )
+    edoc.round = following
+    edoc.version_id = draft.version_id
+    edoc.department_id = draft.department_id
+    edoc.values = dict(draft.values)
+    edoc.plan = dict(draft.plan)
+    edoc.status = "draft"
+    edoc.current_step = 0
+    edoc.closed_at = edoc.retain_until = edoc.result_seen_at = None
+    post.title, post.body_md = draft_post.title, draft_post.body_md
+    draft_post.deleted_at = now
+    draft_post.deleted_by = drafter.id
+    await session.flush()
+    await submit(session, edoc, post, drafter)
+    return edoc
+
+
+@dataclass
+class RoundView:
+    """지난 차수 하나."""
+
+    row: EdocRound
+    steps: list[EdocPastStep]
+    views: list[ValueView]
+    attachments: list[Attachment]
+
+
+async def past_rounds(session: AsyncSession, edoc: Edoc) -> list[RoundView]:
+    """지난 차수들. 최근 것부터."""
+    if edoc.round == 1:
+        return []
+    steps: dict[int, list[EdocPastStep]] = {}
+    for step in await session.scalars(
+        select(EdocPastStep)
+        .where(EdocPastStep.post_id == edoc.post_id)
+        .order_by(EdocPastStep.step_no, EdocPastStep.id)
+    ):
+        steps.setdefault(step.round, []).append(step)
+    found = []
+    for row in await session.scalars(
+        select(EdocRound).where(EdocRound.post_id == edoc.post_id).order_by(EdocRound.round.desc())
+    ):
+        version = await session.get(EdocFormVersion, row.version_id)
+        fields = version.definition["fields"]
+        used = field_files(fields, row.values)
+        files = await attachments(session, edoc.post_id, row.round)
+        found.append(
+            RoundView(
+                row,
+                steps.get(row.round, []),
+                await value_views(session, edoc.post_id, fields, row.values, row.round),
+                [one for one in files if one.id not in used],
+            )
+        )
+    return found
 
 
 def my_turn(edoc: Edoc, steps: Iterable[EdocStep], user_id: int) -> EdocStep | None:
@@ -543,6 +692,10 @@ class EdocRow:
     handoff: str = ""
     # 접수해 맡은 사람
     assignee: str = ""
+    # 몇 번째 상신인가
+    round: int = 1
+    # 반려·회수된 문서를 고치고 있는 임시저장
+    revising: bool = False
     replies: int = 0
     # 내가 대화를 마지막으로 본 뒤 남이 단 답글
     new_replies: int = 0
@@ -640,6 +793,11 @@ def _box(box: str, user_id: int, headed: Sequence[int] = ()) -> list:
                     EdocStep.post_id == Edoc.post_id,
                     EdocStep.user_id == user_id,
                     EdocStep.status != "waiting",
+                ),
+                exists().where(
+                    EdocPastStep.post_id == Edoc.post_id,
+                    EdocPastStep.user_id == user_id,
+                    EdocPastStep.status != "waiting",
                 ),
                 _handoff(
                     EdocHandoff.status.in_(("done", "returned")),
@@ -745,6 +903,8 @@ async def box_rows(
             waiting=waiting.get(edoc.post_id, []),
             handoff=EDOC_HANDOFF_STATUSES.get(sent.get(edoc.post_id, ("", ""))[0], ""),
             assignee=sent.get(edoc.post_id, ("", ""))[1],
+            round=edoc.round,
+            revising=edoc.revision_of is not None,
             replies=replies.get(edoc.post_id, 0),
             new_replies=fresh.get(edoc.post_id, 0),
         )

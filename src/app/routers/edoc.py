@@ -183,6 +183,7 @@ async def form_page(
     values = {row["key"]: row["template"] for row in definition["fields"] if row.get("template")}
     department_id = departments[0].id if departments else None
     line, references, dropped, loose = None, [], [], []
+    original = await session.get(Edoc, edoc.revision_of) if edoc and edoc.revision_of else None
     if edoc is not None:
         old = await session.get(EdocFormVersion, edoc.version_id)
         values = carry_values(old.definition["fields"], definition["fields"], edoc.values)
@@ -217,7 +218,8 @@ async def form_page(
         fixed_references=await people_rows(session, definition["references"]),
         people_url=f"/edoc/forms/{form.id}/people",
         max_people=MAX_PEOPLE,
-        chain=await chain_of(session, authz, edoc) if edoc else [],
+        chain=await chain_of(session, authz, original or edoc) if edoc else [],
+        original=original,
         handoff=await handoff_form(
             session,
             definition.get("handoff"),
@@ -475,9 +477,12 @@ async def save(
     )
     if submitting:
         post.edited_at = None
-        await engine.submit(session, edoc, post, user)
+        if edoc.revision_of is not None:
+            edoc = await engine.resubmit(session, edoc, post, user)
+        else:
+            await engine.submit(session, edoc, post, user)
     await session.commit()
-    return redirect(f"/edoc/{post.id}" if submitting else "/edoc?box=draft")
+    return redirect(f"/edoc/{edoc.post_id}" if submitting else "/edoc?box=draft")
 
 
 async def new_draft(
@@ -550,7 +555,9 @@ async def read(
     fields = version.definition["fields"]
     steps = await engine.steps_of(session, post_id)
     references = await engine.reference_ids(session, post_id)
+    rounds = await engine.past_rounds(session, edoc)
     ids = {edoc.drafter_id, *(step.user_id for step in steps)}
+    ids |= {step.user_id for one in rounds for step in one.steps}
     names = {row.id: row for row in await session.scalars(select(User).where(User.id.in_(ids)))}
     used = engine.field_files(fields, edoc.values)
     department = await session.get(Department, edoc.department_id) if edoc.department_id else None
@@ -573,7 +580,11 @@ async def read(
         sent=sent,
         chain=await chain_of(session, authz, edoc),
         resend=resend,
+        rounds=rounds,
+        revision=await engine.revision_draft(session, post_id),
+        can_revise=await engine.can_revise(session, edoc),
         can_redraft=await can_redraft(session, edoc),
+        copies=await copies_of(session, authz, post_id),
         post=post,
         edoc=edoc,
         form=form,
@@ -620,17 +631,38 @@ async def edit(request: Request, post_id: int, session: SessionDep, authz: Authz
 
 @router.post("/edoc/{post_id}/delete")
 async def delete(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
-    post, _ = await own_draft(session, authz, post_id)
+    post, edoc = await own_draft(session, authz, post_id)
     post.deleted_at = datetime.now(UTC)
     post.deleted_by = authz.user.id
     await session.commit()
+    if edoc.revision_of is not None:
+        return redirect(f"/edoc/{edoc.revision_of}")
     return redirect("/edoc?box=draft")
 
 
+async def copies_of(session, authz, post_id: int) -> list[Edoc]:
+    """이 문서를 복사해 다시 기안한 문서."""
+    rows = await session.scalars(
+        select(Edoc)
+        .join(Post, Post.id == Edoc.post_id)
+        .where(
+            Edoc.source_post_id == post_id,
+            Edoc.revision_of.is_(None),
+            Edoc.status != "draft",
+            Post.deleted_at.is_(None),
+        )
+        .order_by(Edoc.post_id)
+    )
+    return [row for row in rows if (await authz.edoc_access(row.post_id)).read]
+
+
 async def can_redraft(session, edoc: Edoc) -> bool:
-    """반려·회수되었거나, 승인된 뒤 전달을 종료한 문서."""
-    if edoc.status in ("rejected", "withdrawn"):
-        return True
+    """복사해서 새 문서로 기안할 수 있는가.
+
+    승인된 뒤 전달을 종료한 문서와, 앞 문서를 다른 문서가 이어 가서 다시 상신할 수 없는 문서다.
+    """
+    if edoc.status in engine.REVISABLE:
+        return not await engine.can_revise(session, edoc)
     last = await handoff.current(session, edoc.post_id)
     return last is not None and last.status == "ended"
 
@@ -641,13 +673,31 @@ async def redraft(post_id: int, session: SessionDep, authz: AuthzDep) -> Respons
     source_post, source = await visible_edoc(session, authz, post_id)
     if source.drafter_id != authz.user.id or not await can_redraft(session, source):
         raise HTTPException(status.HTTP_409_CONFLICT, "다시 기안할 수 있는 문서가 아닙니다.")
+    post = await copy_draft(session, authz, source_post, source)
+    await session.commit()
+    return redirect(f"/edoc/{post.id}/edit")
+
+
+@router.post("/edoc/{post_id}/revise")
+async def revise(post_id: int, session: SessionDep, authz: AuthzDep) -> Response:
+    """반려·회수된 문서를 고칠 임시저장을 만든다. 상신하면 이 문서의 다음 차수가 된다."""
+    source_post, _ = await visible_edoc(session, authz, post_id)
+    source = await engine.lock_edoc(session, post_id)
+    if source.drafter_id != authz.user.id or not await engine.can_revise(session, source):
+        raise HTTPException(status.HTTP_409_CONFLICT, "고쳐서 다시 상신할 수 없는 문서입니다.")
+    found = await engine.revision_draft(session, post_id)
+    if found is not None:
+        return redirect(f"/edoc/{found.post_id}/edit")
+    post = await copy_draft(session, authz, source_post, source, revision_of=source.post_id)
+    await session.commit()
+    return redirect(f"/edoc/{post.id}/edit")
+
+
+async def copy_draft(session, authz, source_post: Post, source: Edoc, **links: object) -> Post:
+    """문서를 복사한 임시저장."""
     form, old = await form_of(session, source)
-    _, version = await usable_form(session, authz, form.id)
+    await usable_form(session, authz, form.id)
     fields = old.definition["fields"]
-    # 연계 결재로 이어 쓰던 문서면 앞 문서에 다시 잇는다.
-    previous = source.previous_post_id
-    if previous and not await handoff.may_continue(session, previous, authz.user.id):
-        previous = None
     post, edoc = await new_draft(
         session,
         authz.user,
@@ -655,7 +705,7 @@ async def redraft(post_id: int, session: SessionDep, authz: AuthzDep) -> Respons
         department_id=source.department_id,
         plan=dict(source.plan),
         source_post_id=source.post_id,
-        previous_post_id=previous,
+        **links,
     )
     copies = await copy_files(session, await engine.attachments(session, source_post.id), post.id)
     await session.flush()
@@ -666,8 +716,8 @@ async def redraft(post_id: int, session: SessionDep, authz: AuthzDep) -> Respons
     # 양식이 새로 발행되었으면 고치기 화면이 새 판으로 옮긴다.
     edoc.values = values
     post.title, post.body_md = source_post.title, source_post.body_md
-    await session.commit()
-    return redirect(f"/edoc/{post.id}/edit")
+    await session.flush()
+    return post
 
 
 @router.post("/edoc/{post_id}/act")
@@ -723,6 +773,8 @@ async def draft_next(post_id: int, session: SessionDep, authz: AuthzDep) -> Resp
         raise HTTPException(status.HTTP_409_CONFLICT, "다음 문서를 기안할 수 없습니다.")
     if sent.draft_id:
         return redirect(f"/edoc/{sent.draft_id}/edit")
+    if sent.revise_id:
+        return await revise(sent.revise_id, session, authz)
     _, old = await form_of(session, source)
     setting = old.definition["handoff"]
     _, version = await usable_form(session, authz, setting["next_form_id"])
@@ -788,7 +840,9 @@ async def withdraw(post_id: int, session: SessionDep, authz: AuthzDep) -> Respon
         raise failed(error) from error
     await session.commit()
     response = redirect(f"/edoc/{post_id}")
-    response.headers["HX-Trigger"] = json.dumps({"baro-toast": "문서를 회수했습니다."})
+    response.headers["HX-Trigger"] = json.dumps(
+        {"baro-toast": "문서를 회수했습니다. 고쳐서 다시 상신할 수 있습니다."}
+    )
     return response
 
 

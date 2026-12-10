@@ -33,6 +33,7 @@ from app.models import (
     EdocHandoff,
     EdocHandoffTarget,
     EdocManager,
+    EdocPastStep,
     EdocReference,
     EdocStep,
     FlowAssignee,
@@ -385,6 +386,10 @@ async def edoc_participants(session: AsyncSession, post_id: int) -> set[int]:
                 select(EdocStep.user_id)
                 .where(EdocStep.post_id == post_id)
                 .union(
+                    # 지난 차수에서 승인·반려한 사람은 이번 결재선에 없어도 계속 본다.
+                    select(EdocPastStep.user_id).where(
+                        EdocPastStep.post_id == post_id, EdocPastStep.status != "waiting"
+                    ),
                     select(EdocReference.user_id).where(EdocReference.post_id == post_id),
                     select(EdocHandoffTarget.user_id)
                     .join(EdocHandoff, EdocHandoff.id == EdocHandoffTarget.handoff_id)
@@ -433,7 +438,15 @@ async def edoc_successors(session: AsyncSession, post_id: int) -> set[int]:
         found = {row.post_id for row in rows}
         people |= {row.drafter_id for row in rows}
         people |= set(
-            await session.scalars(select(EdocStep.user_id).where(EdocStep.post_id.in_(found)))
+            await session.scalars(
+                select(EdocStep.user_id)
+                .where(EdocStep.post_id.in_(found))
+                .union(
+                    select(EdocPastStep.user_id).where(
+                        EdocPastStep.post_id.in_(found), EdocPastStep.status != "waiting"
+                    )
+                )
+            )
         )
         seen |= found
 

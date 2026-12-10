@@ -20,7 +20,7 @@
         <span><span class="tag edoc-{{ row.status }}">{{ row.status_label }}</span></span>
         <span class="mail-title">
           <span class="mail-subject">{% if row.new_replies %}<i class="mail-dot" aria-hidden="true"></i> {% endif %}{{ row.title }}</span>
-          <span class="muted">{{ row.form_name }}{% if row.number %} · {{ row.number }}{% endif %}{% if row.handoff %} · {{ row.handoff }}{% if row.assignee %}(담당 {{ row.assignee }}){% endif %}{% endif %}{% if row.waiting %} · 차례: {{ row.waiting|join(", ") }}{% endif %}{% if row.replies %} · 💬 답글 {{ row.replies }}{% endif %}{% if row.new_replies %} <b class="edoc-new">새 글 {{ row.new_replies }}</b>{% endif %}</span>
+          <span class="muted">{{ row.form_name }}{% if row.number %} · {{ row.number }}{% endif %}{% if row.round > 1 %} · {{ row.round }}차 상신{% endif %}{% if row.revising %} · 다시 상신 준비{% endif %}{% if row.handoff %} · {{ row.handoff }}{% if row.assignee %}(담당 {{ row.assignee }}){% endif %}{% endif %}{% if row.waiting %} · 차례: {{ row.waiting|join(", ") }}{% endif %}{% if row.replies %} · 💬 답글 {{ row.replies }}{% endif %}{% if row.new_replies %} <b class="edoc-new">새 글 {{ row.new_replies }}</b>{% endif %}</span>
         </span>
         <span class="mail-who">{{ row.drafter_name }}{% if row.department %} <small class="muted">{{ row.department }}</small>{% endif %}</span>
         <time class="muted">{{ row.at|time }}</time>

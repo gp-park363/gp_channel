@@ -739,21 +739,140 @@ def test_republish_keeps_running_document_and_moves_draft(office) -> None:
     assert steps(waiting)[0].user_id == office.lee.id
 
 
-def test_redraft_copies_values_files_and_line(office) -> None:
+def revision(who, post_id: int) -> int:
+    """회수·반려된 문서를 고치는 임시저장."""
+    response = who.post(f"/edoc/{post_id}/revise")
+    ok(response)
+    return int(re.search(r"/edoc/(\d+)/edit", response.headers["HX-Redirect"]).group(1))
+
+
+def test_revised_document_keeps_number_and_history(office) -> None:
+    proof = {"key": "f2", "kind": "file", "label": "견적서", "required": True, "help": ""}
+    form = add_form(fields=[TEXT, proof], steps=[pick_step()])
+    kim, lee, park, choi = (browser(getattr(office, n)) for n in ("kim", "lee", "park", "choi"))
+    to_lee = [{"key": "s1", "people": [office.lee.id]}]
+    to_park = [{"key": "s1", "people": [office.park.id]}]
+    files = [("v_f2", "old.pdf", b"x"), ("files", "b.pdf", b"y")]
+    post_id = submitted(kim, form, line=to_lee, files=files, references=office.choi.id)
+    number = edoc(post_id).number
+    ok(kim.post(f"/edoc/{post_id}/replies", data={"body": "첫 대화"}))
+    assert kim.post(f"/edoc/{post_id}/revise").status_code == 409
+    ok(act(lee, post_id, "reject", "금액 확인"))
+    assert lee.post(f"/edoc/{post_id}/revise").status_code == 409
+    assert kim.post(f"/edoc/{post_id}/redraft").status_code == 409
+
+    new_id = revision(kim, post_id)
+    assert revision(kim, post_id) == new_id
+    copied = {
+        row.file_name: row.id
+        for row in rows_of(select(Attachment).where(Attachment.post_id == new_id))
+    }
+    url = f"/edoc/{new_id}/edit"
+    page = kim.get(url).text
+    assert number in page and "2차로 다시 상신" in page
+    kept = {"k_files": copied["b.pdf"], "line": to_park, "v_f1": "고친 내용", "title": "고친 제목"}
+    changed = [("v_f2", "new.pdf", b"z")]
+    # 고치는 동안 다른 사람은 마지막으로 상신한 내용만 본다.
+    ok(draft(kim, form, action="draft", url=url, files=changed, **kept))
+    assert lee.get(f"/edoc/{new_id}").status_code == 404
+    page = lee.get(f"/edoc/{post_id}").text
+    assert "기안자가 고치고 있습니다" in page and "고친" not in page.replace("고치고", "")
+    assert "다시 상신 준비" in kim.get("/edoc?box=draft").text
+    new_file = one_of(select(Attachment).where(Attachment.file_name == "new.pdf"))
+    assert lee.get(f"/attachments/{new_file.id}").status_code == 404
+
+    keep = {"k_f2": new_file.id, **kept}
+    response = draft(kim, form, url=url, **keep)
+    ok(response)
+    assert response.headers["HX-Redirect"] == f"/edoc/{post_id}"
+    again = edoc(post_id)
+    assert (again.number, again.round, again.status) == (number, 2, "in_progress")
+    assert [(row.user_id, row.status) for row in steps(post_id)] == [(office.park.id, "waiting")]
+    assert kim.get(f"/edoc/{new_id}").status_code == 404
+    assert "고친 제목" not in kim.get("/edoc?box=draft").text
+    assert draft(kim, form, url=url, **keep).status_code in (404, 409)
+
+    # 새 결재자는 고친 내용과 이력을 함께 보고, 반려했던 사람은 계속 보지만 처리하지 못한다.
+    assert "고친 제목" in park.get("/todo").text
+    assert "고친 제목" not in lee.get("/todo").text
+    for who in (park, lee):
+        page = who.get(f"/edoc/{post_id}").text
+        now, past = page.split('id="rounds-title"')
+        assert "고친 내용" in now and "new.pdf" in now and "2차 상신" in now
+        assert "old.pdf" not in now and now.count("b.pdf") >= 1
+        assert "금액 확인" in past and "old.pdf" in past and "b.pdf" in past
+        assert "new.pdf" not in past and "고친 내용" not in past.split("edoc-actions")[0]
+        old = one_of(
+            select(Attachment).where(
+                Attachment.file_name == "old.pdf", Attachment.post_id == post_id
+            )
+        )
+        assert who.get(f"/attachments/{old.id}").status_code == 200
+    assert "고친 제목" in lee.get("/edoc?box=done").text
+    assert act(lee, post_id).status_code == 409
+    # 이번에 고르지 않은 참조자는 더 보지 못한다.
+    assert choi.get(f"/edoc/{post_id}").status_code == 404
+    # 대화는 이어진다.
+    assert "첫 대화" in park.get(f"/edoc/{post_id}/thread").text
+    ok(park.post(f"/edoc/{post_id}/replies", data={"body": "이어서"}))
+    ok(act(park, post_id))
+    assert edoc(post_id).status == "approved"
+    assert kim.post(f"/edoc/{post_id}/revise").status_code == 409
+    assert edoc(post_id).number == number
+
+
+def test_withdrawn_document_can_be_revised_twice(office) -> None:
+    form = add_form()
+    kim, park = browser(office.kim), browser(office.park)
+    post_id = submitted(kim, form, v_f1="내용1")
+    number = edoc(post_id).number
+    for turn in (2, 3):
+        ok(kim.post(f"/edoc/{post_id}/withdraw"))
+        ok(draft(kim, form, url=f"/edoc/{revision(kim, post_id)}/edit", v_f1=f"내용{turn}"))
+    assert edoc(post_id).round == 3 and edoc(post_id).number == number
+    page = park.get(f"/edoc/{post_id}").text
+    assert 'id="round-1"' in page and 'id="round-2"' in page and "내용1" in page
+    assert kim.get("/edoc?box=mine").text.count(number) == 1
+    assert "3차 상신" in kim.get("/edoc?box=mine").text
+    ok(act(park, post_id))
+    # 다음 문서는 건너뛴 번호 없이 이어진다.
+    following = edoc(submitted(kim, form)).number
+    assert int(following[-4:]) == int(number[-4:]) + 1
+
+
+def test_revision_can_be_dropped_and_loses_to_stale_submit(office) -> None:
+    from app.models import EdocPastStep, EdocRound
+
+    form = add_form()
+    kim, lee = browser(office.kim), browser(office.lee)
+    post_id = submitted(kim, form, v_f1="처음")
+    ok(kim.post(f"/edoc/{post_id}/withdraw"))
+    dropped = revision(kim, post_id)
+    response = kim.post(f"/edoc/{dropped}/delete")
+    assert response.headers["HX-Redirect"] == f"/edoc/{post_id}"
+    assert edoc(post_id).status == "withdrawn"
+    again = revision(kim, post_id)
+    assert again != dropped
+    # 상신할 수 없으면 원래 문서도 이력도 그대로다.
+    assert draft(kim, form, url=f"/edoc/{again}/edit", v_f1="").status_code == 400
+    set_head(office.team, None)
+    set_head(office.hq, None)
+    assert draft(kim, form, url=f"/edoc/{again}/edit").status_code == 400
+    assert edoc(post_id).status == "withdrawn" and edoc(post_id).round == 1
+    assert not rows_of(select(EdocRound)) and not rows_of(select(EdocPastStep))
+    assert len(steps(post_id)) == 1
+    assert lee.get(f"/edoc/{again}").status_code == 404
+
+
+def test_revision_copies_values_files_and_line(office) -> None:
     proof = {"key": "f2", "kind": "file", "label": "견적서", "required": True, "help": ""}
     form = add_form(fields=[TEXT, proof], steps=[pick_step()])
     kim, lee = browser(office.kim), browser(office.lee)
     line = [{"key": "s1", "people": [office.lee.id]}]
     files = [("v_f2", "a.pdf", b"x"), ("files", "b.pdf", b"y")]
     post_id = submitted(kim, form, line=line, files=files, references=office.choi.id)
-    assert kim.post(f"/edoc/{post_id}/redraft").status_code == 409
     ok(act(lee, post_id, "reject", "다시"))
-    assert lee.post(f"/edoc/{post_id}/redraft").status_code == 409
-    new_id = int(
-        re.search(
-            r"/edoc/(\d+)/edit", kim.post(f"/edoc/{post_id}/redraft").headers["HX-Redirect"]
-        ).group(1)
-    )
+    new_id = revision(kim, post_id)
     new = edoc(new_id)
     assert new.source_post_id == post_id and new.plan["line"] == line
     copied = rows_of(select(Attachment).where(Attachment.post_id == new_id).order_by(Attachment.id))
@@ -769,8 +888,7 @@ def test_redraft_copies_values_files_and_line(office) -> None:
             line=line,
         )
     )
-    assert edoc(post_id).number in kim.get(f"/edoc/{new_id}").text
-    assert edoc(post_id).status == "rejected"
+    assert edoc(post_id).status == "in_progress"
 
 
 # 볼 수 있는 사람 -------------------------------------------------------------------------------
@@ -811,7 +929,7 @@ def test_only_participants_see_anything(office) -> None:
         for url in (f"/channels/{channel}", "/search?q=노트북", "/todo", "/", "/edoc"):
             assert "노트북 구매" not in who.get(url).text, url
         assert act(who, post_id).status_code == 404
-        for url in ("withdraw", "redraft"):
+        for url in ("withdraw", "redraft", "revise"):
             assert who.post(f"/edoc/{post_id}/{url}").status_code == 404
         data = {"body": "엿보기"}
         assert who.post(f"/edoc/{post_id}/replies", data=data).status_code == 404
@@ -1062,7 +1180,14 @@ def test_returned_document_is_resent_or_ended(desk) -> None:
     assert handoff(post_id).status == "ended"
     assert counts(desk.kim) == 0
     assert edoc(post_id).status == "approved"
-    assert "HX-Redirect" in kim.post(f"/edoc/{post_id}/redraft").headers
+    copy = kim.post(f"/edoc/{post_id}/redraft").headers["HX-Redirect"]
+    # 승인된 문서는 고치지 않고 새 문서로 기안하며, 양쪽에서 서로 찾을 수 있다.
+    assert kim.post(f"/edoc/{post_id}/revise").status_code == 409
+    form = one_of(select(EdocForm))
+    ok(draft(kim, form, url=copy))
+    new_id = int(re.search(r"\d+", copy).group())
+    assert edoc(new_id).number in kim.get(f"/edoc/{post_id}").text
+    assert edoc(post_id).number in kim.get(f"/edoc/{new_id}").text
 
 
 def test_transfer_stays_in_department(desk) -> None:
@@ -1404,20 +1529,17 @@ def test_rejected_next_keeps_previous_and_can_be_redrafted(chain) -> None:
     assert handoff(post_id).status == "processing"
     assert counts(chain.han) >= 1
     assert "반려" in kim.get(f"/edoc/{post_id}").text
-    again = int(
-        re.search(
-            r"/edoc/(\d+)/edit", han.post(f"/edoc/{first}/redraft").headers["HX-Redirect"]
-        ).group(1)
-    )
-    assert edoc(again).previous_post_id == post_id
-    assert next_draft(han, post_id) == again
+    # 다음 문서 기안을 눌러도 새로 만들지 않고 반려된 문서를 고친다.
+    again = next_draft(han, post_id)
+    assert edoc(again).revision_of == first
     ok(draft(han, chain.order, url=f"/edoc/{again}/edit"))
-    # 하나가 진행 중이면 반려된 문서를 다시 이어 쓰지 않는다.
-    other = han.post(f"/edoc/{first}/redraft").headers["HX-Redirect"]
-    assert edoc(int(re.search(r"\d+", other).group())).previous_post_id is None
-    ok(han.post(f"/edoc/{again}/withdraw"))
+    assert edoc(first).status == "in_progress" and edoc(first).round == 2
+    assert han.post(f"/edoc/{post_id}/next").status_code == 409
+    ok(han.post(f"/edoc/{first}/withdraw"))
     assert handoff(post_id).status == "processing"
-    ok(act(moon, chain.follow(post_id)))
+    again = next_draft(han, post_id)
+    ok(draft(han, chain.order, url=f"/edoc/{again}/edit"))
+    ok(act(moon, first))
     assert handoff(post_id).status == "done"
 
 
@@ -1563,7 +1685,7 @@ def test_withdraw_tells_and_document_page_has_no_draft_button(office) -> None:
     response = kim.post(f"/edoc/{post_id}/withdraw")
     ok(response)
     told = json.loads(response.headers["HX-Trigger"])
-    assert told == {"baro-toast": "문서를 회수했습니다."}
+    assert told == {"baro-toast": "문서를 회수했습니다. 고쳐서 다시 상신할 수 있습니다."}
 
 
 # 통합 검색과 화면 갱신 -------------------------------------------------------------------------
@@ -1644,6 +1766,20 @@ def test_readable_ids_match_access_of_each_document(chain) -> None:
     assert (chain.outsider.name, post_id) not in seen
     ok(act(browser(chain.lee), new_id, "reject", "사유"))
     compare()
+    # 다시 상신해 결재자와 참조자가 바뀌어도 같다. 반려했던 사람은 계속 본다.
+    again = revision(han, new_id)
+    compare()
+    ok(
+        draft(
+            han,
+            chain.order,
+            url=f"/edoc/{again}/edit",
+            line=[{"key": "s1", "people": [chain.moon.id]}],
+        )
+    )
+    seen = compare()
+    assert (chain.lee.name, new_id) in seen and (chain.lee.name, post_id) in seen
+    assert (chain.outsider.name, new_id) not in seen
     for visibility in ("department", "all"):
         change(update(Edoc).where(Edoc.post_id == post_id).values(visibility=visibility))
         compare()
@@ -1865,3 +2001,30 @@ def test_mention_follows_edit_delete_and_closing(chain) -> None:
     ok(response)
     assert "1/1 확인" in response.text
     assert todo(chain.park) == 0
+
+
+def test_attendance_sample_runs_to_receiver(desk) -> None:
+    from app.services.edoc_rules import samples
+
+    data = next(one for one in samples() if one["code"] == "근태")
+    data["handoff"]["departments"] = [desk.hr.id]
+    form = add_form(**data)
+    kim, han = browser(desk.kim), browser(desk.han)
+    values = {
+        "title": "연차 신청",
+        "v_f1": "오전 반차",
+        "v_f2": ["2026-12-14", "2026-12-14"],
+        "v_f4": "0.5",
+        "v_f5": "병원 진료",
+        "v_f7": desk.park.id,
+    }
+    for bad in ({"v_f1": ""}, {"v_f2": ["", ""]}, {"v_f4": "0.25"}, {"v_f5": ""}):
+        assert draft(kim, form, **{**values, **bad}).status_code == 400, bad
+    assert "업무 대행자" in kim.get(f"/edoc/new/{form.id}").text
+    post_id = submitted(kim, form, **values)
+    ok(act(browser(desk.park), post_id))
+    page = han.get(f"/edoc/{post_id}").text
+    assert "오전 반차" in page and "0.5" in page and "병원 진료" in page
+    ok(move(han, post_id, "accept"))
+    ok(move(han, post_id, "finish"))
+    assert handoff(post_id).status == "done"

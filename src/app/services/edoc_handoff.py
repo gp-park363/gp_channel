@@ -175,6 +175,8 @@ class HandoffView:
     # 연계 결재에서 다음 문서를 기안한다. 쓰던 임시저장이 있으면 그 번호가 draft_id다.
     can_next: bool = False
     draft_id: int | None = None
+    # 반려·회수된 내 다음 문서. 새로 기안하지 않고 이것을 고쳐서 다시 올린다.
+    revise_id: int | None = None
     next_form: str = ""
     # 기안자가 다시 보내거나 종료한다.
     can_resend: bool = False
@@ -358,11 +360,17 @@ async def view(session: AsyncSession, edoc: Edoc, user_id: int) -> HandoffView |
     drafts = [
         one.post_id for one in followers if one.status == "draft" and one.drafter_id == user_id
     ]
+    closed = [
+        one.post_id
+        for one in followers
+        if one.status in ("rejected", "withdrawn") and one.drafter_id == user_id
+    ]
     form = await next_form(session, edoc) if linked else None
     return HandoffView(
         row=row,
         can_next=linked and mine and not busy,
         draft_id=drafts[-1] if drafts else None,
+        revise_id=closed[-1] if closed else None,
         next_form=form.name if form else "",
         status=EDOC_HANDOFF_STATUSES[row.status],
         department=department.name if department else "",

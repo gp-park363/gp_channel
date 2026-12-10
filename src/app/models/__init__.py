@@ -30,7 +30,9 @@ from app.models.edoc import (
     EdocHandoff,
     EdocHandoffTarget,
     EdocManager,
+    EdocPastStep,
     EdocReference,
+    EdocRound,
     EdocStep,
 )
 from app.models.flow import (
@@ -105,7 +107,9 @@ __all__ = [
     "EdocHandoff",
     "EdocHandoffTarget",
     "EdocManager",
+    "EdocPastStep",
     "EdocReference",
+    "EdocRound",
     "EdocStep",
     "FlowApproval",
     "FlowApprovalTarget",
