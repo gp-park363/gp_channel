@@ -256,16 +256,16 @@ flowchart LR
 
 | 파일 | 고칠 내용 |
 | --- | --- |
-| [space.py](src/app/models/space.py) | `CHANNEL_TYPES`와 CHECK 제약에 `mail` 추가 |
-| [permissions.py](src/app/services/permissions.py) | `_document_posts_query`에 보낸 메일의 참여자 추가(발송 취소 메일은 보낸 사람만). `available_types`에서 `mail` 제외 |
-| [post_views.py](src/app/services/post_views.py) | 지금은 답글 열람을 원글 단위로만 판정한다(`can_view_any`, `can_view_replies`). 특정인 회신을 위해 답글 단위 판정을 더하고, 쓰레드 목록과 회신 수에서 볼 수 없는 답글을 뺀다 |
-| [navigation.py](src/app/services/navigation.py), 그룹 관리 화면 | 메일 시스템 그룹과 채널을 목록에서 뺀다. 메뉴에 메일과 안 읽은 수를 더한다 |
-| [unread.py](src/app/services/unread.py) | `COUNTED_TYPES`에 넣지 않는다. 메일 안 읽은 수 함수를 따로 둔다 |
-| [search.py](src/app/services/search.py) | 메일 채널은 내가 참여한 메일과 볼 수 있는 회신만 결과에 넣는다. 특정인 회신은 대상만 |
-| [mentions.py](src/app/services/mentions.py) | 메일 채널의 본문 @는 처리하지 않는다. 확인 요청 행을 넣는 함수를 둔다. 확인 현황은 메일이면 보낸 사람에게만 보인다 |
-| [notify.py](src/app/services/notify.py) | `mail`, `mail_reply` 종류, `still_pending`(발송 취소 포함), `url_for`(`/mail/{id}`), 알림 설정 묶음. 보내기 직전 판정이 답글 단위 판정을 거치게 한다 |
-| [posts.py](src/app/routers/posts.py) | 메일 채널의 글은 수정·삭제·반응·고정을 막는다. 회신은 메일 경로로 받는다 |
-| [realtime.py](src/app/services/realtime.py) | 메일 채널 이벤트는 볼 수 있는 사람의 연결에만 내용을 만든다. 채널이 하나라 모든 메일 이벤트가 같은 채널 번호로 오기 때문이다 |
+| [space.py](../src/app/models/space.py) | `CHANNEL_TYPES`와 CHECK 제약에 `mail` 추가 |
+| [permissions.py](../src/app/services/permissions.py) | `_document_posts_query`에 보낸 메일의 참여자 추가(발송 취소 메일은 보낸 사람만). `available_types`에서 `mail` 제외 |
+| [post_views.py](../src/app/services/post_views.py) | 지금은 답글 열람을 원글 단위로만 판정한다(`can_view_any`, `can_view_replies`). 특정인 회신을 위해 답글 단위 판정을 더하고, 쓰레드 목록과 회신 수에서 볼 수 없는 답글을 뺀다 |
+| [navigation.py](../src/app/services/navigation.py), 그룹 관리 화면 | 메일 시스템 그룹과 채널을 목록에서 뺀다. 메뉴에 메일과 안 읽은 수를 더한다 |
+| [unread.py](../src/app/services/unread.py) | `COUNTED_TYPES`에 넣지 않는다. 메일 안 읽은 수 함수를 따로 둔다 |
+| [search.py](../src/app/services/search.py) | 메일 채널은 내가 참여한 메일과 볼 수 있는 회신만 결과에 넣는다. 특정인 회신은 대상만 |
+| [mentions.py](../src/app/services/mentions.py) | 메일 채널의 본문 @는 처리하지 않는다. 확인 요청 행을 넣는 함수를 둔다. 확인 현황은 메일이면 보낸 사람에게만 보인다 |
+| [notify.py](../src/app/services/notify.py) | `mail`, `mail_reply` 종류, `still_pending`(발송 취소 포함), `url_for`(`/mail/{id}`), 알림 설정 묶음. 보내기 직전 판정이 답글 단위 판정을 거치게 한다 |
+| [posts.py](../src/app/routers/posts.py) | 메일 채널의 글은 수정·삭제·반응·고정을 막는다. 회신은 메일 경로로 받는다 |
+| [realtime.py](../src/app/services/realtime.py) | 메일 채널 이벤트는 볼 수 있는 사람의 연결에만 내용을 만든다. 채널이 하나라 모든 메일 이벤트가 같은 채널 번호로 오기 때문이다 |
 | 첨부 | 전달할 때 첨부를 사본으로 만드는 함수(결재 게시의 첨부 포함과 같은 방식). 다운로드 판정이 답글 단위 판정을 거치게 한다 |
 
 ## 16. 요구사항

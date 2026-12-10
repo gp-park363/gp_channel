@@ -1,6 +1,6 @@
 # iwinv 클라우드 배포 매뉴얼
 
-바로채널을 iwinv(스마일서브) 클라우드 서버에 올리는 절차다. 인터넷에 열린 서버이므로 처음부터 도메인과 HTTPS로 운영한다. 서버 준비부터 배포·백업까지 이 PC에서 [deploy/server.sh](deploy/server.sh)로 한다.
+바로채널을 iwinv(스마일서브) 클라우드 서버에 올리는 절차다. 인터넷에 열린 서버이므로 처음부터 도메인과 HTTPS로 운영한다. 서버 준비부터 배포·백업까지 이 PC에서 [deploy/server.sh](../deploy/server.sh)로 한다.
 
 QNAP NAS 배포는 보류했다. Container Station이 이미지를 풀 때 파일을 망가뜨려서다([deploy_qnap.md](deploy_qnap.md)). NAS는 백업 보관에 쓴다(8장).
 
@@ -21,7 +21,7 @@ QNAP NAS 배포는 보류했다. Container Station이 이미지를 풀 때 파�
 | 설치 폴더 | `/srv/barochannel` |
 | 접속 계정 | `deploy`(docker 사용, SSH 키로만). `root`는 처음 준비에만 쓰고 막는다 |
 | 열리는 포트 | 22(SSH), 80·443(웹). DB와 첨부 저장소는 서버 안에서만 |
-| 인증서 | Let's Encrypt HTTP 확인. Cloudflare 토큰이나 Caddy 플러그인이 필요 없다([deploy/compose.public.yml](deploy/compose.public.yml), [deploy/Caddyfile.public](deploy/Caddyfile.public)) |
+| 인증서 | Let's Encrypt HTTP 확인. Cloudflare 토큰이나 Caddy 플러그인이 필요 없다([deploy/compose.public.yml](../deploy/compose.public.yml), [deploy/Caddyfile.public](../deploy/Caddyfile.public)) |
 
 ## 1. 서버 만들기 (iwinv 콘솔)
 
@@ -52,7 +52,7 @@ QNAP NAS 배포는 보류했다. Container Station이 이미지를 풀 때 파�
 
 ### 도메인 없이 IP로 쓰기
 
-도메인이 없어도 `https://<서버 IP>`로 경고 없이 접속할 수 있다. Let's Encrypt가 2026년 1월부터 IP 주소 인증서를 정식으로 발급하고, Caddy 2.11이 이를 받아 온다([deploy/Caddyfile.ip](deploy/Caddyfile.ip)).
+도메인이 없어도 `https://<서버 IP>`로 경고 없이 접속할 수 있다. Let's Encrypt가 2026년 1월부터 IP 주소 인증서를 정식으로 발급하고, Caddy 2.11이 이를 받아 온다([deploy/Caddyfile.ip](../deploy/Caddyfile.ip)).
 
 - 5장의 `deploy/server.sh env`에서 **도메인을 비워 두면** 이 방식이 된다. `.env`에 `BARO_DOMAIN=<서버 IP>`, `BARO_CADDYFILE=Caddyfile.ip`가 들어간다.
 - `.deploy`의 `DEPLOY_HOST`는 `deploy@<서버 IP>`처럼 IP로 적어야 한다(그 IP로 인증서를 받는다).

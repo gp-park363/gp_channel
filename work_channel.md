@@ -1,6 +1,6 @@
 # 업무 채널 기획
 
-2026-11-10 · 기준 문서 [barochannel.md](barochannel.md) · 상태: 확정, 개발 완료, **사용 중지(2026-11-25)** · 개발 가이드 [work_integration_guide.md](work_integration_guide.md)
+2026-11-10 · 기준 문서 [barochannel.md](plan/barochannel.md) · 상태: 확정, 개발 완료, **사용 중지(2026-11-25)** · 개발 가이드 [work_integration_guide.md](work_integration_guide.md)
 
 ## 1. 개요
 

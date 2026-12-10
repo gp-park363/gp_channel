@@ -2,13 +2,13 @@
 
 조직 기반 권한, 필수 읽음 확인, 순차 결재를 갖춘 사내 소통 시스템이다.
 
-- 기획서: [barochannel.md](barochannel.md)
+- 기획서: [barochannel.md](plan/barochannel.md)
 - 업무 채널 기획: [work_channel.md](work_channel.md)
 - 워크플로우 채널 기획: [workflow_channel.md](workflow_channel.md)
-- 할 일·일정 채널 기획: [task_channel.md](task_channel.md)
-- 알림 기획: [notification.md](notification.md)
+- 할 일·일정 채널 기획: [task_channel.md](plan/task_channel.md)
+- 알림 기획: [notification.md](plan/notification.md)
 - 업무 연동 개발 가이드: [work_integration_guide.md](work_integration_guide.md)
-- 개발 일정: [project_plan.md](project_plan.md)
+- 개발 일정: [project_plan.md](plan/project_plan.md)
 
 ## 개발 환경
 
@@ -59,7 +59,7 @@ docker compose --profile app up -d --build
 - 80·443을 다른 서비스가 쓰는 서버(예: QNAP NAS)에서는 `.env`에 `BARO_HTTP_PORT`, `BARO_HTTPS_PORT`를 정한다. 접속 주소는 `https://<도메인>:<HTTPS 포트>`가 된다.
 - `docker compose up -d`는 PostgreSQL과 MinIO만 띄운다.
 
-운영 서버(iwinv 클라우드)에 올리는 절차는 [deploy_iwinv.md](deploy_iwinv.md)에 있다(`deploy/server.sh`). 사내 QNAP NAS에 올리는 절차는 [deploy_qnap.md](deploy_qnap.md)에 있다. (NAS 배포는 Container Station 문제로 보류) 1차는 Caddy 없이 사내망에서 `http://<NAS IP>:8000`으로 열고([deploy/compose.lan.yml](deploy/compose.lan.yml)), 2차에서 도메인과 Cloudflare 인증서를 붙인다. 1차는 `deploy/nas.sh`(`check` → `push` → `env` → `up`)로 이 PC에서 진행한다.
+운영 서버(iwinv 클라우드)에 올리는 절차는 [deploy_iwinv.md](plan/deploy_iwinv.md)에 있다(`deploy/server.sh`). 사내 QNAP NAS에 올리는 절차는 [deploy_qnap.md](plan/deploy_qnap.md)에 있다. (NAS 배포는 Container Station 문제로 보류) 1차는 Caddy 없이 사내망에서 `http://<NAS IP>:8000`으로 열고([deploy/compose.lan.yml](deploy/compose.lan.yml)), 2차에서 도메인과 Cloudflare 인증서를 붙인다. 1차는 `deploy/nas.sh`(`check` → `push` → `env` → `up`)로 이 PC에서 진행한다.
 
 ### 저장소 비밀번호
 

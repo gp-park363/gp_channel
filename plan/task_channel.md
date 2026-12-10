@@ -191,7 +191,7 @@ stateDiagram-v2
 
 ## 7. 결재 올리기
 
-할 일에 정식 승인이 필요하면 그 할 일을 참조해 결재 채널에 결재를 올린다. 워크플로우의 결재 연계([workflow_channel.md](workflow_channel.md) 9절)와 같은 구조이고, 시점과 사본 내용만 다르다.
+할 일에 정식 승인이 필요하면 그 할 일을 참조해 결재 채널에 결재를 올린다. 워크플로우의 결재 연계([workflow_channel.md](../workflow_channel.md) 9절)와 같은 구조이고, 시점과 사본 내용만 다르다.
 
 ```mermaid
 flowchart LR
@@ -218,7 +218,7 @@ flowchart LR
 - **사본은 올린 시점의 모습이다.** 결재를 올린 뒤 할 일이나 하위를 고쳐도 사본은 바뀌지 않는다. 상신 전이면 기안자가 사본을 고치거나 임시저장을 지우고 다시 올린다. 할 일 화면에는 "결재를 올린 뒤 바뀐 내용이 있습니다"를 보여준다.
 - **본문을 사본으로 넣는 이유:** 승인자는 이 채널의 권한이 없을 수 있다. 워크플로우와 같다.
 - 결재가 진행 중이어도 할 일은 계속 고칠 수 있다. 할 일은 가볍게 관리하는 자리이고, 승인받은 내용은 결재 문서에 고정되어 남기 때문이다.
-- 결재 작성 화면은 이미 워크플로우 건을 원본으로 받는다([routers/approvals.py](src/app/routers/approvals.py)의 `FlowApproval`). 같은 자리에 할 일 원본을 더한다.
+- 결재 작성 화면은 이미 워크플로우 건을 원본으로 받는다([routers/approvals.py](../src/app/routers/approvals.py)의 `FlowApproval`). 같은 자리에 할 일 원본을 더한다.
 
 ## 8. 일정
 
@@ -388,15 +388,15 @@ flowchart LR
 
 | 곳 | 내용 |
 | --- | --- |
-| [models/space.py](src/app/models/space.py) | `CHANNEL_TYPES`와 `type` 제약에 `task` |
-| [routers/pages.py](src/app/routers/pages.py) | 채널 화면 분기, 내 할 일 세 묶음 |
-| [services/unread.py](src/app/services/unread.py) | 새 글 수에 `task` 채널 포함(하위 할 일 제외) |
-| [routers/events.py](src/app/routers/events.py) | 내 할 일 개수에 맡은 할 일·책임 할 일·오늘 일정 |
-| [services/push.py](src/app/services/push.py), [services/push_worker.py](src/app/services/push_worker.py) | 알림 종류 8개, 정해진 시각 알림, 발송 직전 확인. `push_outbox.scheduled_at` 추가, 하루 포기(`GIVE_UP`)와 30일 정리를 `scheduled_at` 기준으로 |
-| [services/search.py](src/app/services/search.py) | 할 일·일정 제목 검색 |
-| [routers/approvals.py](src/app/routers/approvals.py), [services/approvals.py](src/app/services/approvals.py) | 결재 작성이 할 일 원본을 받아 사본·첨부를 채우고 `task_approval`을 남긴다. 결재 문서의 "원본 할 일" 링크, 결과를 할 일 쓰레드에 기록 |
-| [routers/posts.py](src/app/routers/posts.py) | 하위 할 일이 남은 할 일의 삭제 거부 |
-| [routers/alerts.py](src/app/routers/alerts.py) | 알림 설정 화면에 새 종류 |
+| [models/space.py](../src/app/models/space.py) | `CHANNEL_TYPES`와 `type` 제약에 `task` |
+| [routers/pages.py](../src/app/routers/pages.py) | 채널 화면 분기, 내 할 일 세 묶음 |
+| [services/unread.py](../src/app/services/unread.py) | 새 글 수에 `task` 채널 포함(하위 할 일 제외) |
+| [routers/events.py](../src/app/routers/events.py) | 내 할 일 개수에 맡은 할 일·책임 할 일·오늘 일정 |
+| [services/push.py](../src/app/services/push.py), [services/push_worker.py](../src/app/services/push_worker.py) | 알림 종류 8개, 정해진 시각 알림, 발송 직전 확인. `push_outbox.scheduled_at` 추가, 하루 포기(`GIVE_UP`)와 30일 정리를 `scheduled_at` 기준으로 |
+| [services/search.py](../src/app/services/search.py) | 할 일·일정 제목 검색 |
+| [routers/approvals.py](../src/app/routers/approvals.py), [services/approvals.py](../src/app/services/approvals.py) | 결재 작성이 할 일 원본을 받아 사본·첨부를 채우고 `task_approval`을 남긴다. 결재 문서의 "원본 할 일" 링크, 결과를 할 일 쓰레드에 기록 |
+| [routers/posts.py](../src/app/routers/posts.py) | 하위 할 일이 남은 할 일의 삭제 거부 |
+| [routers/alerts.py](../src/app/routers/alerts.py) | 알림 설정 화면에 새 종류 |
 
 ## 16. 요구사항
 

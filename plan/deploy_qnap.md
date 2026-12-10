@@ -13,7 +13,7 @@
 
 ## 빠른 진행: `deploy/nas.sh`
 
-1차 배포는 [deploy/nas.sh](deploy/nas.sh)로 **이 PC(프로젝트 폴더)에서** 끝낼 수 있다. 스크립트가 SSH로 NAS에 명령을 보낸다. 각 단계가 무엇을 하는지는 아래 1~9장에 있다.
+1차 배포는 [deploy/nas.sh](../deploy/nas.sh)로 **이 PC(프로젝트 폴더)에서** 끝낼 수 있다. 스크립트가 SSH로 NAS에 명령을 보낸다. 각 단계가 무엇을 하는지는 아래 1~9장에 있다.
 
 | 순서 | 명령 | 하는 일 | 매뉴얼 |
 |---|---|---|---|
@@ -47,7 +47,7 @@ deploy/nas.sh backup          # 지금 백업
 
 이 NAS의 Container Station(docker 27.1.2-qnap8)은 이미지를 풀어 저장할 때 **파일을 오류 없이 망가뜨리는 일이 있다**. 같은 이미지를 이 PC와 NAS에서 `dpkg --verify`로 비교했더니 NAS 쪽만 `postgres:17`에서 4개, 앱 이미지에서 1개 파일이 원본과 달랐다(2026-11-18). PostgreSQL이 `CREATE DATABASE`에서 Segmentation fault로 죽은 것도 이 때문으로 본다. 그래서 `deploy/nas.sh ship`처럼 한 번에 띄우지 않고, NAS에 접속해 **이미지마다 원본과 같은지 확인한 뒤** 띄운다.
 
-검증은 [deploy/verify-image.sh](deploy/verify-image.sh)로 한다. 이 PC에서 이미지의 모든 파일 SHA-256 목록을 만들고(`make`), NAS에서 같은 이미지의 파일과 비교한다(`check`).
+검증은 [deploy/verify-image.sh](../deploy/verify-image.sh)로 한다. 이 PC에서 이미지의 모든 파일 SHA-256 목록을 만들고(`make`), NAS에서 같은 이미지의 파일과 비교한다(`check`).
 
 ### A. 이 PC에서 준비
 
@@ -170,7 +170,7 @@ PC 브라우저에서 `http://192.168.0.114:8000`에 들어가 관리자 계정�
 | 설치 폴더 | `/share/barochannel` |
 | 데이터 | Docker 볼륨 `barochannel_postgres-data`, `barochannel_minio-data` |
 
-1차 설정은 [deploy/compose.lan.yml](deploy/compose.lan.yml)에 있다. `.env`의 `COMPOSE_FILE` 한 줄로 켠다.
+1차 설정은 [deploy/compose.lan.yml](../deploy/compose.lan.yml)에 있다. `.env`의 `COMPOSE_FILE` 한 줄로 켠다.
 
 - 앱을 8000 포트로 바로 연다.
 - HTTPS 프록시(Caddy)는 띄우지 않는다.
@@ -260,7 +260,7 @@ python -c "import secrets;print(secrets.token_hex(24))"       # BARO_DB_PASSWORD
 
 - `BARO_DOMAIN`, `CLOUDFLARE_API_TOKEN`, `BARO_HTTP_PORT`, `BARO_HTTPS_PORT`, `BARO_VPN_IP`는 1차에서 쓰지 않는다. 그대로 둔다.
 - `BARO_HOST`, `BARO_PORT`, `BARO_S3_ENDPOINT_URL`은 컨테이너 안에서 compose가 정한 값을 쓰므로 그대로 둔다.
-- **PostgreSQL 비밀번호는 DB 볼륨을 처음 만들 때 한 번만 적용된다.** 처음 띄운 뒤 `.env`만 바꾸면 앱이 DB에 못 붙는다. 나중에 바꾸려면 [README.md](README.md)의 "저장소 비밀번호"를 따른다.
+- **PostgreSQL 비밀번호는 DB 볼륨을 처음 만들 때 한 번만 적용된다.** 처음 띄운 뒤 `.env`만 바꾸면 앱이 DB에 못 붙는다. 나중에 바꾸려면 [README.md](../README.md)의 "저장소 비밀번호"를 따른다.
 - 값에 `$`를 넣지 않는다. compose가 변수로 읽는다(token_hex 값은 안전하다).
 
 ## 5. 빌드하고 띄우기

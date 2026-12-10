@@ -150,17 +150,17 @@ flowchart LR
 
 | 파일 | 고칠 내용 |
 | --- | --- |
-| [space.py](src/app/models/space.py) | `SYSTEM_CHANNEL_TYPES`와 CHECK 제약에 `suggest` 추가 |
-| [permissions.py](src/app/services/permissions.py) | `is_suggest` 분기. `access`, `post_access`, `_document_posts_query`(검색·첨부용)에 참여자와 관리자 판정 |
-| [navigation.py](src/app/services/navigation.py) | 시스템 그룹은 이미 빠진다. 확인만 |
-| [nav_tabs.html](src/app/templates/partials/nav_tabs.html) | 레일에만 "건의" 탭과 배지. 하단 탭바는 그대로 |
-| [more.html](src/app/templates/more.html) | 모바일용 "건의" 줄, 시스템 관리에 "건의 관리자" 줄 |
-| [unread.py](src/app/services/unread.py), [events.py](src/app/routers/events.py) | 건의 안 읽은 수와 활동 번호를 개수 연결에 더한다(메일 방식) |
-| [search.py](src/app/services/search.py) | 볼 수 있는 건의와 답글만 결과에 넣는다 |
-| [posts.py](src/app/routers/posts.py) | 일반 글 경로에서 건의 채널을 막는다(`reject_mail`과 같이) |
-| [realtime.py](src/app/services/realtime.py) | 볼 수 있는 사람의 연결에만 이벤트 내용을 만든다 |
-| [mentions.py](src/app/services/mentions.py), [notify.py](src/app/services/notify.py) | 건의 채널은 @ 처리와 알림 대기열에서 뺀다 |
-| [audit_view.py](src/app/services/audit_view.py) | 새 감사 항목 표시 |
+| [space.py](../src/app/models/space.py) | `SYSTEM_CHANNEL_TYPES`와 CHECK 제약에 `suggest` 추가 |
+| [permissions.py](../src/app/services/permissions.py) | `is_suggest` 분기. `access`, `post_access`, `_document_posts_query`(검색·첨부용)에 참여자와 관리자 판정 |
+| [navigation.py](../src/app/services/navigation.py) | 시스템 그룹은 이미 빠진다. 확인만 |
+| [nav_tabs.html](../src/app/templates/partials/nav_tabs.html) | 레일에만 "건의" 탭과 배지. 하단 탭바는 그대로 |
+| [more.html](../src/app/templates/more.html) | 모바일용 "건의" 줄, 시스템 관리에 "건의 관리자" 줄 |
+| [unread.py](../src/app/services/unread.py), [events.py](../src/app/routers/events.py) | 건의 안 읽은 수와 활동 번호를 개수 연결에 더한다(메일 방식) |
+| [search.py](../src/app/services/search.py) | 볼 수 있는 건의와 답글만 결과에 넣는다 |
+| [posts.py](../src/app/routers/posts.py) | 일반 글 경로에서 건의 채널을 막는다(`reject_mail`과 같이) |
+| [realtime.py](../src/app/services/realtime.py) | 볼 수 있는 사람의 연결에만 이벤트 내용을 만든다 |
+| [mentions.py](../src/app/services/mentions.py), [notify.py](../src/app/services/notify.py) | 건의 채널은 @ 처리와 알림 대기열에서 뺀다 |
+| [audit_view.py](../src/app/services/audit_view.py) | 새 감사 항목 표시 |
 
 ## 12. 요구사항
 
