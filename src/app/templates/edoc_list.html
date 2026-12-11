@@ -1,13 +1,17 @@
 {% extends "edoc_page.html" %}
-{% from "partials/edoc_boxes.html" import box_marks %}
-{% block title %}{{ boxes[box] }} · 결재 · 바로채널{% endblock %}
+{% from "partials/edoc_boxes.html" import count_mark, menu_mark %}
+{% block title %}{{ menus[box] }} · 결재 · 바로채널{% endblock %}
 {% block content %}
 {% include "partials/edoc_head.html" %}
 <nav class="flow-tabs" id="edoc-tabs" aria-label="결재함">
-  {% for key, label in boxes.items() %}<a class="button chip{% if key == box %} mine{% endif %}" href="/edoc?box={{ key }}"{% if key == box %} aria-current="page"{% endif %}>{{ label }}{{ box_marks(key, box_counts, unread_boxes) }}</a>{% endfor %}
+  {% for key, label in menus.items() %}<a class="button chip{% if key == box %} mine{% endif %}" href="/edoc?box={{ key }}"{% if key == box %} aria-current="page"{% endif %}>{{ label }}{{ menu_mark(marks, key) }}</a>{% endfor %}
+</nav>
+<nav class="flow-tabs" id="edoc-filters" aria-label="종류">
+  {% for key, label in kinds.items() %}{% set mark = marks[box][key] %}<a class="button chip{% if key == kind %} mine{% elif not mark.total %} is-empty{% endif %}" href="/edoc?box={{ box }}&kind={{ key }}"{% if key == kind %} aria-current="true"{% endif %}>{{ label }}{{ count_mark(mark.new, box, quiet=key == "draft") }}</a>{% endfor %}
 </nav>
 <form class="row mail-filter" method="get" action="/edoc" role="search">
   <input type="hidden" name="box" value="{{ box }}">
+  <input type="hidden" name="kind" value="{{ kind }}">
   <input type="search" name="q" value="{{ q }}" maxlength="100" placeholder="제목, 내용, 문서번호로 찾기" aria-label="문서 찾기">
   <button>찾기</button>
 </form>
@@ -15,11 +19,11 @@
   <div class="mail-list-head edoc-list-head" aria-hidden="true"><span>상태</span><span>제목</span><span>기안</span><span>날짜</span></div>
   <ul class="list mail-list" id="edoc-list">
     {% for row in rows %}
-    <li class="mail-row{% if row.new_replies %} unread{% endif %}">
-      <a class="mail-link edoc-link" href="/edoc/{{ row.post_id }}{% if row.status == 'draft' %}/edit{% else %}?box={{ box }}{% endif %}">
-        <span><span class="tag edoc-{{ row.status }}">{{ row.status_label }}</span></span>
+    <li class="mail-row{% if row.new_replies or row.is_new %} unread{% endif %}">
+      <a class="mail-link edoc-link" href="/edoc/{{ row.post_id }}{% if row.status == 'draft' %}/edit{% else %}?box={{ box }}&kind={{ kind }}{% endif %}">
+        <span>{% if row.todo %}<span class="tag blue">{{ row.todo }}</span>{% else %}<span class="tag edoc-{{ row.status }}">{{ row.status_label }}</span>{% endif %}</span>
         <span class="mail-title">
-          <span class="mail-subject">{% if row.new_replies %}<i class="mail-dot" aria-hidden="true"></i> {% endif %}{{ row.title }}</span>
+          <span class="mail-subject">{% if row.new_replies or row.is_new %}<i class="mail-dot" aria-hidden="true"></i> {% endif %}{{ row.title }}</span>
           <span class="muted">{{ row.form_name }}{% if row.number %} · {{ row.number }}{% endif %}{% if row.round > 1 %} · {{ row.round }}차 상신{% endif %}{% if row.revising %} · 다시 상신 준비{% endif %}{% if row.handoff %} · {{ row.handoff }}{% if row.assignee %}(담당 {{ row.assignee }}){% endif %}{% endif %}{% if row.waiting %} · 차례: {{ row.waiting|join(", ") }}{% endif %}{% if row.replies %} · 💬 답글 {{ row.replies }}{% endif %}{% if row.new_replies %} <b class="edoc-new">새 글 {{ row.new_replies }}</b>{% endif %}</span>
         </span>
         <span class="mail-who">{{ row.drafter_name }}{% if row.department %} <small class="muted">{{ row.department }}</small>{% endif %}</span>
@@ -32,7 +36,7 @@
   </ul>
   {% if page_no > 1 or has_more %}
   <div class="row pager">
-    {% set base = '/edoc?box=' ~ box ~ '&q=' ~ (q|urlencode) %}
+    {% set base = '/edoc?box=' ~ box ~ '&kind=' ~ kind ~ '&q=' ~ (q|urlencode) %}
     {% if page_no > 1 %}<a class="button" href="{{ base }}&page={{ page_no - 1 }}">이전</a>{% endif %}
     <span class="spacer"></span>
     {% if has_more %}<a class="button" href="{{ base }}&page={{ page_no + 1 }}">다음</a>{% endif %}

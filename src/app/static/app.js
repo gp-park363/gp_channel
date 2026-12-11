@@ -2075,6 +2075,7 @@
     if (list) {
       swapIn(list, page.getElementById("edoc-list"));
       swapIn(document.getElementById("edoc-tabs"), page.getElementById("edoc-tabs"));
+      swapIn(document.getElementById("edoc-filters"), page.getElementById("edoc-filters"));
     }
     if (!view) return;
     const freshView = page.querySelector("[data-edoc-view]");

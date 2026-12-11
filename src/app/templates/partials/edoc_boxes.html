@@ -1,2 +1,3 @@
-{# 결재함 하나의 이름 뒤에 붙는 표시. 사이드바와 좁은 화면의 탭이 함께 쓴다. #}
-{% macro box_marks(key, counts, unread) %}{% if key in unread %} <i class="mail-dot" aria-hidden="true"></i><span class="sr-only">새 답글 있음</span>{% endif %}{% if counts[key] %} <span class="{{ 'muted' if key == 'draft' else 'unread-badge' }}">{{ counts[key] }}</span>{% endif %}{% endmacro %}
+{# 왼쪽 메뉴와 필터의 이름 뒤에 붙는 개수. 처리할 것은 전체, 나머지는 새로 볼 것의 개수다. #}
+{% macro count_mark(count, menu, quiet=False) %}{% if count %} <span class="{{ 'muted' if quiet else 'unread-badge' }}">{{ count }}<span class="sr-only">{{ "건" if quiet or menu == "todo" else "건 새로 볼 것" }}</span></span>{% endif %}{% endmacro %}
+{% macro menu_mark(marks, menu) %}{{ count_mark(marks[menu]["all"].new, menu) }}{% endmacro %}

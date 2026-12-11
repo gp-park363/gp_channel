@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, delete, exists, func, or_, select, update
+from sqlalchemy import and_, delete, exists, func, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -50,14 +50,32 @@ from app.services.thread_reads import baseline, new_reply_counts
 
 PAGE_SIZE = 50
 COMMENT_LENGTH = 1000
-BOXES = {
-    "turn": "결재할 문서",
-    "receive": "접수할 문서",
-    "received": "접수한 문서",
-    "mine": "내가 올린 문서",
-    "done": "처리한 문서",
-    "reference": "참조 문서",
-    "draft": "임시저장",
+# 왼쪽 메뉴와 그 안에서 고르는 필터(edoc_channel.md 10절). 한 문서는 한 메뉴에만 나온다.
+MENUS = {"todo": "처리할 것", "doing": "진행 중", "closed": "완료"}
+ALL = "all"
+KINDS = {
+    "todo": {
+        ALL: "전체",
+        "turn": "결재",
+        "receive": "접수대기",
+        "process": "접수 처리",
+        "returned": "반송",
+        "draft": "임시저장",
+    },
+    "doing": {
+        ALL: "전체",
+        "mine": "내가 올림",
+        "done": "내가 결재",
+        "received": "접수됨",
+        "reference": "참조",
+    },
+    "closed": {
+        ALL: "전체",
+        "mine": "내가 올림",
+        "done": "내가 처리",
+        "received": "접수됨",
+        "reference": "참조",
+    },
 }
 
 
@@ -709,6 +727,10 @@ class EdocRow:
     replies: int = 0
     # 내가 대화를 마지막으로 본 뒤 남이 단 답글
     new_replies: int = 0
+    # 처리할 것에서 내가 할 일의 종류
+    todo: str = ""
+    # 안 본 결과나 참조, 새 답글이 있다
+    is_new: bool = False
 
 
 def _handoff(*conditions):
@@ -732,23 +754,23 @@ def _targeted(user_id: int):
     )
 
 
-def _receiving(user_id: int):
-    """내가 접수하거나 처리할 차례."""
+def _processing(user_id: int):
+    """접수해서 내가 처리할 차례."""
     following = aliased(Edoc)
     return _handoff(
-        or_(
-            and_(EdocHandoff.status == "waiting", _targeted(user_id)),
-            and_(
-                EdocHandoff.status == "processing",
-                EdocHandoff.assignee_id == user_id,
-                # 다음 문서가 결재 중이면 기다리는 것 말고 할 일이 없다.
-                ~exists().where(
-                    following.previous_post_id == EdocHandoff.post_id,
-                    following.status == "in_progress",
-                ),
-            ),
-        )
+        EdocHandoff.status == "processing",
+        EdocHandoff.assignee_id == user_id,
+        # 다음 문서가 결재 중이면 기다리는 것 말고 할 일이 없다.
+        ~exists().where(
+            following.previous_post_id == EdocHandoff.post_id,
+            following.status == "in_progress",
+        ),
     )
+
+
+def _receiving(user_id: int):
+    """내가 접수하거나 처리할 차례."""
+    return or_(_handoff(EdocHandoff.status == "waiting", _targeted(user_id)), _processing(user_id))
 
 
 def _turn(user_id: int):
@@ -830,13 +852,98 @@ def _box(box: str, user_id: int, headed: Sequence[int] = ()) -> list:
     return [Edoc.status == "draft", Edoc.drafter_id == user_id]
 
 
-async def box_rows(
-    session: AsyncSession, box: str, user_id: int, *, q: str = "", page: int = 1
+async def _headed(session: AsyncSession, user_id: int) -> list[int]:
+    """내가 부서장인 부서."""
+    finder = await HeadFinder.load(session)
+    return [one for one in finder.parents if finder.find(one, 0)[0] == user_id]
+
+
+def _todo(kind: str, user_id: int, headed: Sequence[int]):
+    if kind == "process":
+        return _processing(user_id)
+    return and_(*_box(kind, user_id, headed))
+
+
+def _closed():
+    """끝난 문서. 승인되어도 받은 부서의 처리가 남았으면 아직 진행 중이다."""
+    return or_(
+        Edoc.status.in_(("rejected", "withdrawn")),
+        and_(
+            Edoc.status == "approved",
+            ~or_(*(_latest_handoff(one) for one in ("waiting", "processing", "returned"))),
+        ),
+    )
+
+
+def _combine(menu: str, kind: str, todo: Mapping, other: Mapping, closed):
+    """메뉴와 필터의 조건. todo와 other는 종류마다의 조건이다."""
+    # 임시저장은 처리할 것의 필터로만 고르고 전체에는 넣지 않는다.
+    any_todo = or_(*(rule for one, rule in todo.items() if one != "draft"))
+    if menu == "todo":
+        return any_todo if kind == ALL else todo[kind]
+    return and_(
+        or_(*other.values()) if kind == ALL else other[kind],
+        closed if menu == "closed" else not_(closed),
+        not_(any_todo),
+    )
+
+
+def _rules(user_id: int, headed: Sequence[int]) -> tuple[dict, dict]:
+    return (
+        {one: _todo(one, user_id, headed) for one in KINDS["todo"] if one != ALL},
+        {one: and_(*_box(one, user_id, headed)) for one in KINDS["doing"] if one != ALL},
+    )
+
+
+def _in_menu(menu: str, kind: str, user_id: int, headed: Sequence[int]):
+    return _combine(menu, kind, *_rules(user_id, headed), _closed())
+
+
+async def menu_rows(
+    session: AsyncSession, menu: str, kind: str, user_id: int, *, q: str = "", page: int = 1
 ) -> tuple[list[EdocRow], bool]:
-    headed: list[int] = []
-    if box in ("receive", "received"):
-        finder = await HeadFinder.load(session)
-        headed = [one for one in finder.parents if finder.find(one, 0)[0] == user_id]
+    """메뉴의 문서. 처리할 것은 할 일의 종류를, 나머지는 아직 보지 않았는지를 함께 담는다."""
+    headed = await _headed(session, user_id)
+    rule = _in_menu(menu, kind, user_id, headed)
+    rows, more = await box_rows(
+        session, [rule], user_id, oldest=menu == "todo" and kind != "draft", q=q, page=page
+    )
+    ids = [row.post_id for row in rows]
+    if menu == "todo":
+        for one, label in KINDS["todo"].items():
+            if one in (ALL, "draft"):
+                continue
+            mine = await _among(session, ids, _todo(one, user_id, headed))
+            for row in rows:
+                if row.post_id in mine:
+                    row.todo = row.todo or label
+    else:
+        new = await _among(session, ids, _is_new(user_id, await baseline(session)))
+        for row in rows:
+            row.is_new = row.post_id in new
+    return rows, more
+
+
+async def _among(session: AsyncSession, ids: Sequence[int], rule) -> set[int]:
+    return set(await session.scalars(select(Edoc.post_id).where(Edoc.post_id.in_(ids), rule)))
+
+
+async def box_rows(
+    session: AsyncSession,
+    box: str | Sequence,
+    user_id: int,
+    *,
+    oldest: bool = False,
+    q: str = "",
+    page: int = 1,
+) -> tuple[list[EdocRow], bool]:
+    """box는 묶음의 이름이거나 조건의 목록이다."""
+    if isinstance(box, str):
+        # 결재할 문서는 오래 기다린 것부터, 나머지는 새 것부터 보여 준다.
+        oldest = box in ("turn", "to_receive")
+        rules = _box(box, user_id)
+    else:
+        rules = box
     at = func.coalesce(Edoc.submitted_at, Post.edited_at, Post.created_at)
     query = (
         select(Edoc, Post.title, EdocForm.name, User.name, Department.name, at)
@@ -845,7 +952,7 @@ async def box_rows(
         .join(EdocForm, EdocForm.id == EdocFormVersion.form_id)
         .join(User, User.id == Edoc.drafter_id)
         .outerjoin(Department, Department.id == Edoc.department_id)
-        .where(Post.deleted_at.is_(None), *_box(box, user_id, headed))
+        .where(Post.deleted_at.is_(None), *rules)
     )
     if q.strip():
         query = query.where(
@@ -855,8 +962,7 @@ async def box_rows(
                 Edoc.number.icontains(q.strip(), autoescape=True),
             )
         )
-    # 결재할 문서는 오래 기다린 것부터, 나머지는 새 것부터 보여 준다.
-    order = at.asc() if box in ("turn", "receive", "to_receive") else at.desc()
+    order = at.asc() if oldest else at.desc()
     rows = (
         await session.execute(
             query.order_by(order, Edoc.post_id)
@@ -949,6 +1055,14 @@ def _has_new_reply(user_id: int, start: int):
     )
 
 
+def _is_new(user_id: int, start: int):
+    """안 본 결과나 참조, 새 답글이 있다. 동료가 맡은 문서의 답글은 알리지 않는다."""
+    return or_(
+        _any_box(("handled", "result", "unread_reference"), user_id),
+        and_(_any_box(MY_BOXES, user_id), _has_new_reply(user_id, start)),
+    )
+
+
 async def _count(session: AsyncSession, condition) -> int:
     return (
         await session.scalar(
@@ -975,26 +1089,44 @@ async def badge_count(session: AsyncSession, user_id: int) -> int:
     return await _count(session, or_(_any_box(WAITING_BOXES, user_id), unread))
 
 
-async def box_marks(session: AsyncSession, user_id: int) -> tuple[set[str], dict[str, int]]:
-    """결재함 목록의 표시: 새 답글이 있는 결재함, 처리할 것(임시저장은 전체)의 개수."""
+@dataclass
+class Mark:
+    total: int
+    # 처리할 것은 전체 개수, 나머지는 아직 보지 않은 것이 있는 문서의 개수
+    new: int
+
+
+async def menu_marks(session: AsyncSession, user_id: int) -> dict[str, dict[str, Mark]]:
+    """메뉴와 필터에 붙일 개수."""
     start = await baseline(session)
-    finder = await HeadFinder.load(session)
-    headed = [one for one in finder.parents if finder.find(one, 0)[0] == user_id]
-    found = set()
-    for box in BOXES:
-        # 동료가 맡은 문서의 답글은 알리지 않는다.
-        mine = "accepted" if box == "received" else box
-        rule = and_(*_box(mine, user_id, headed), _has_new_reply(user_id, start))
-        if await _count(session, rule):
-            found.add(box)
-    counts = {
-        box: await _count(session, and_(*_box(box, user_id, headed)))
-        for box in ("turn", "receive", "draft")
-    }
-    # 접수한 문서는 내가 처리할 차례인 것만 센다.
-    mine = and_(*_box("accepted", user_id), *_box("to_receive", user_id))
-    counts["received"] = await _count(session, mine)
-    return found, counts
+    todo, other = _rules(user_id, await _headed(session, user_id))
+    # 같은 조건을 여러 개수에 되풀이해 쓰면 느리므로, 문서마다 한 번만 따진 뒤 센다.
+    flags = (
+        select(
+            *(rule.label(f"todo_{one}") for one, rule in todo.items()),
+            *(rule.label(f"other_{one}") for one, rule in other.items()),
+            _closed().label("closed"),
+            _is_new(user_id, start).label("is_new"),
+        )
+        .join(Post, Post.id == Edoc.post_id)
+        .where(Post.deleted_at.is_(None), or_(*todo.values(), *other.values()))
+        .cte("flags")
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    todo = {one: flags.c[f"todo_{one}"] for one in todo}
+    other = {one: flags.c[f"other_{one}"] for one in other}
+    keys, counts = [], []
+    for menu, kinds in KINDS.items():
+        for kind in kinds:
+            rule = _combine(menu, kind, todo, other, flags.c.closed)
+            new = rule if menu == "todo" else and_(rule, flags.c.is_new)
+            keys.append((menu, kind))
+            counts += [func.count().filter(rule), func.count().filter(new)]
+    found = (await session.execute(select(*counts).select_from(flags))).one()
+    marks: dict[str, dict[str, Mark]] = {}
+    for at, (menu, kind) in enumerate(keys):
+        marks.setdefault(menu, {})[kind] = Mark(found[at * 2], found[at * 2 + 1])
+    return marks
 
 
 # 멈춘 결재(결재 관리자) ------------------------------------------------------------------------

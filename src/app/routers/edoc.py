@@ -79,12 +79,11 @@ def redirect(url: str) -> Response:
 async def page(request: Request, authz, template: str, **context) -> HTMLResponse:
     # 왼쪽 결재함 목록(edoc_sidebar.html)은 결재 화면에만 있고 양식 관리에는 없다.
     if template.startswith("edoc"):
-        unread, counts = await engine.box_marks(authz.session, authz.user.id)
         context = {
             "box": None,
-            "boxes": engine.BOXES,
-            "unread_boxes": unread,
-            "box_counts": counts,
+            "kind": engine.ALL,
+            "menus": engine.MENUS,
+            "marks": await engine.menu_marks(authz.session, authz.user.id),
             **context,
         }
     return templates.TemplateResponse(
@@ -111,13 +110,16 @@ async def index(
     request: Request,
     session: SessionDep,
     authz: AuthzDep,
-    box: Annotated[str, Query(max_length=20)] = "turn",
+    box: Annotated[str, Query(max_length=20)] = "todo",
+    kind: Annotated[str, Query(max_length=20)] = engine.ALL,
     q: Search = "",
     page_no: Annotated[int, Query(alias="page", ge=1, le=10_000)] = 1,
 ) -> HTMLResponse:
-    if box not in engine.BOXES:
-        box = "turn"
-    rows, has_more = await engine.box_rows(session, box, authz.user.id, q=q, page=page_no)
+    if box not in engine.MENUS:
+        box, kind = "todo", engine.ALL
+    if kind not in engine.KINDS[box]:
+        kind = engine.ALL
+    rows, has_more = await engine.menu_rows(session, box, kind, authz.user.id, q=q, page=page_no)
     return await page(
         request,
         authz,
@@ -126,6 +128,8 @@ async def index(
         has_more=has_more,
         page_no=page_no,
         box=box,
+        kind=kind,
+        kinds=engine.KINDS[box],
         q=q,
     )
 
@@ -547,6 +551,7 @@ async def read(
     session: SessionDep,
     authz: AuthzDep,
     box: Annotated[str, Query(max_length=20)] = "",
+    kind: Annotated[str, Query(max_length=20)] = engine.ALL,
 ) -> Response:
     post, edoc = await visible_edoc(session, authz, post_id)
     user_id = authz.user.id
@@ -578,7 +583,8 @@ async def read(
         authz,
         "edoc.html",
         reading=True,
-        box=box if box in engine.BOXES else None,
+        box=box if box in engine.MENUS else None,
+        kind=kind if kind in engine.KINDS.get(box, ()) else engine.ALL,
         sent=sent,
         chain=await chain_of(session, authz, edoc),
         resend=resend,

@@ -4,7 +4,7 @@
 {% from "partials/edoc_fields.html" import edoc_fields, handoff_fields %}
 {% block title %}{{ form.name }} · 결재 · 바로채널{% endblock %}
 {% block content %}
-<a class="back" href="{{ '/edoc?box=draft' if post else '/edoc/new' }}">{{ icon("back") }}{{ "임시저장" if post else "양식 고르기" }}</a>
+<a class="back" href="{{ '/edoc?box=todo&kind=draft' if post else '/edoc/new' }}">{{ icon("back") }}{{ "임시저장" if post else "양식 고르기" }}</a>
 <h1>{{ form.name }}</h1>
 {% if definition.description %}<p class="muted">{{ definition.description }}</p>{% endif %}
 {% if dropped %}<p class="notice">양식이 새로 발행되어 다음 항목의 값은 사라집니다: {{ dropped|join(", ") }}</p>{% endif %}

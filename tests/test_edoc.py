@@ -484,9 +484,9 @@ def test_submit_approve_and_close(office) -> None:
     kim.get(f"/edoc/{post_id}")
     assert "결재 결과" not in kim.get("/todo").text
     for box, who in (("mine", kim), ("done", park), ("reference", browser(office.lee))):
-        assert "노트북 구매" in who.get(f"/edoc?box={box}").text
-    assert "노트북 구매" in kim.get("/edoc?box=mine&q=두 대").text
-    assert "노트북 구매" not in kim.get("/edoc?box=mine&q=없는말").text
+        assert "노트북 구매" in who.get(f"/edoc?box=closed&kind={box}").text
+    assert "노트북 구매" in kim.get("/edoc?box=closed&q=두 대").text
+    assert "노트북 구매" not in kim.get("/edoc?box=closed&q=없는말").text
     actions = [log.action for log in rows_of(select(AuditLog).order_by(AuditLog.id))]
     assert [one for one in actions if one.startswith("edoc.")] == [
         "edoc.submit",
@@ -801,6 +801,66 @@ def test_document_shows_every_field_like_the_form(office) -> None:
     assert "구분: 전산" in body and "희망일" not in body and "확인했습니다" not in body
 
 
+def menu_numbers(who) -> list[int]:
+    """왼쪽 메뉴의 개수: 처리할 것, 진행 중, 완료."""
+    nav = who.get("/edoc").text.split('id="edoc-boxes"')[1].split("</ul>")[0]
+    return [
+        int(found.group(1)) if (found := re.search(r'unread-badge">(\d+)', row)) else 0
+        for row in nav.split("<li>")[1:]
+    ]
+
+
+def test_document_moves_through_three_menus(desk) -> None:
+    kim, park, han, jung = (browser(one) for one in (desk.kim, desk.park, desk.han, desk.jung))
+
+    def menus(who) -> list[str]:
+        return [
+            one
+            for one in ("todo", "doing", "closed")
+            if "노트북 구매" in who.get(f"/edoc?box={one}").text
+        ]
+
+    post_id = desk.sent()
+    # 승인되었지만 받은 부서의 처리가 남았다. 기안자에게는 안 본 결과로 센다.
+    assert menus(kim) == ["doing"] and menu_numbers(kim) == [0, 1, 0]
+    assert "mail-row unread" in kim.get("/edoc?box=doing").text
+    kim.get(f"/edoc/{post_id}")
+    assert menu_numbers(kim) == [0, 0, 0]
+    assert menus(park) == ["doing"]
+    assert menus(han) == menus(jung) == ["todo"]
+    assert menu_numbers(han) == menu_numbers(jung) == [1, 0, 0]
+    assert '<span class="tag blue">접수대기</span>' in han.get("/edoc").text
+    ok(move(han, post_id, "accept"))
+    assert menus(han) == ["todo"] and menus(jung) == ["doing"]
+    assert '<span class="tag blue">접수 처리</span>' in han.get("/edoc").text
+    ok(move(han, post_id, "finish"))
+    for who in (kim, park, han, jung):
+        assert menus(who) == ["closed"]
+    assert menu_numbers(kim) == [0, 0, 1] and menu_numbers(han) == [0, 0, 0]
+    page = kim.get(f"/edoc/{post_id}?box=closed&kind=mine").text
+    assert 'href="/edoc?box=closed&kind=mine"' in page
+    assert menu_numbers(kim) == [0, 0, 0]
+
+
+def test_draft_and_rejected_document_in_menus(office) -> None:
+    kim, park = browser(office.kim), browser(office.park)
+    form = add_form()
+    saved(kim, form)
+    # 임시저장은 필터에만 나오고 전체와 메뉴 개수에는 넣지 않는다.
+    assert "노트북 구매" not in kim.get("/edoc").text
+    assert "노트북 구매" in kim.get("/edoc?box=todo&kind=draft").text
+    assert menu_numbers(kim) == [0, 0, 0]
+    post_id = submitted(kim, form, title="의자 구매")
+    assert "의자 구매" in kim.get("/edoc?box=doing&kind=mine").text
+    assert "의자 구매" in park.get("/edoc?box=todo&kind=turn").text
+    assert "의자 구매" not in park.get("/edoc?box=todo&kind=receive").text
+    ok(act(park, post_id, "reject", comment="다시"))
+    assert menu_numbers(kim) == [0, 0, 1] and menu_numbers(park) == [0, 0, 0]
+    assert "의자 구매" in park.get("/edoc?box=closed&kind=done").text
+    # 모르는 값은 처음 화면으로 본다.
+    assert kim.get("/edoc?box=mine&kind=x").status_code == 200
+
+
 # 임시저장과 다시 기안 --------------------------------------------------------------------------
 
 
@@ -808,13 +868,13 @@ def test_draft_is_private_and_deletable(office) -> None:
     form = add_form(references=[office.lee.id])
     kim, park = browser(office.kim), browser(office.park)
     post_id = saved(kim, form)
-    assert "노트북 구매" in kim.get("/edoc?box=draft").text
+    assert "노트북 구매" in kim.get("/edoc?box=todo&kind=draft").text
     for who in (park, browser(office.lee), admin_browser(office.admin)):
         assert who.get(f"/edoc/{post_id}").status_code == 404
         assert who.post(f"/edoc/{post_id}/delete").status_code == 404
     ok(kim.post(f"/edoc/{post_id}/delete"))
     assert kim.get(f"/edoc/{post_id}").status_code == 404
-    assert "노트북 구매" not in kim.get("/edoc?box=draft").text
+    assert "노트북 구매" not in kim.get("/edoc?box=todo&kind=draft").text
 
 
 def test_republish_keeps_running_document_and_moves_draft(office) -> None:
@@ -873,7 +933,7 @@ def test_revised_document_keeps_number_and_history(office) -> None:
     assert lee.get(f"/edoc/{new_id}").status_code == 404
     page = lee.get(f"/edoc/{post_id}").text
     assert "기안자가 고치고 있습니다" in page and "고친" not in page.replace("고치고", "")
-    assert "다시 상신 준비" in kim.get("/edoc?box=draft").text
+    assert "다시 상신 준비" in kim.get("/edoc?box=todo&kind=draft").text
     new_file = one_of(select(Attachment).where(Attachment.file_name == "new.pdf"))
     assert lee.get(f"/attachments/{new_file.id}").status_code == 404
 
@@ -885,7 +945,7 @@ def test_revised_document_keeps_number_and_history(office) -> None:
     assert (again.number, again.round, again.status) == (number, 2, "in_progress")
     assert [(row.user_id, row.status) for row in steps(post_id)] == [(office.park.id, "waiting")]
     assert kim.get(f"/edoc/{new_id}").status_code == 404
-    assert "고친 제목" not in kim.get("/edoc?box=draft").text
+    assert "고친 제목" not in kim.get("/edoc?box=todo&kind=draft").text
     assert draft(kim, form, url=url, **keep).status_code in (404, 409)
 
     # 새 결재자는 고친 내용과 이력을 함께 보고, 반려했던 사람은 계속 보지만 처리하지 못한다.
@@ -904,7 +964,7 @@ def test_revised_document_keeps_number_and_history(office) -> None:
             )
         )
         assert who.get(f"/attachments/{old.id}").status_code == 200
-    assert "고친 제목" in lee.get("/edoc?box=done").text
+    assert "고친 제목" in lee.get("/edoc?box=doing&kind=done").text
     assert act(lee, post_id).status_code == 409
     # 이번에 고르지 않은 참조자는 더 보지 못한다.
     assert choi.get(f"/edoc/{post_id}").status_code == 404
@@ -928,8 +988,8 @@ def test_withdrawn_document_can_be_revised_twice(office) -> None:
     assert edoc(post_id).round == 3 and edoc(post_id).number == number
     page = park.get(f"/edoc/{post_id}").text
     assert 'id="round-1"' in page and 'id="round-2"' in page and "내용1" in page
-    assert kim.get("/edoc?box=mine").text.count(number) == 1
-    assert "3차 상신" in kim.get("/edoc?box=mine").text
+    assert kim.get("/edoc?box=doing&kind=mine").text.count(number) == 1
+    assert "3차 상신" in kim.get("/edoc?box=doing&kind=mine").text
     ok(act(park, post_id))
     # 다음 문서는 건너뛴 번호 없이 이어진다.
     following = edoc(submitted(kim, form)).number
@@ -1228,7 +1288,7 @@ def test_receiver_accepts_and_finishes(desk) -> None:
     assert [counts(one) for one in (desk.han, desk.jung, desk.moon, desk.lee)] == [1, 1, 0, 0]
     for who in (han, jung):
         assert "노트북 구매" in who.get("/todo").text
-        assert "노트북 구매" in who.get("/edoc?box=receive").text
+        assert "노트북 구매" in who.get("/edoc?box=todo&kind=receive").text
     assert move(kim, post_id, "accept").status_code == 409
     assert move(han, post_id, "finish").status_code == 409
     ok(move(han, post_id, "accept"))
@@ -1245,8 +1305,8 @@ def test_receiver_accepts_and_finishes(desk) -> None:
     assert "처리가 끝난 문서" in kim.get("/todo").text
     assert "발급했습니다" in kim.get(f"/edoc/{post_id}").text
     assert counts(desk.kim) == 0
-    assert "노트북 구매" in han.get("/edoc?box=done").text
-    assert "노트북 구매" not in jung.get("/edoc?box=done").text
+    assert "노트북 구매" in han.get("/edoc?box=closed&kind=done").text
+    assert "노트북 구매" not in jung.get("/edoc?box=closed&kind=done").text
     assert kim.post(f"/edoc/{post_id}/replies", data={"body": "네"}).status_code == 409
     actions = {row.action for row in rows_of(select(AuditLog))}
     assert {"edoc.send", "edoc.accept", "edoc.finish"} <= actions
@@ -1298,7 +1358,7 @@ def test_transfer_stays_in_department(desk) -> None:
     assert move(han, post_id, "finish").status_code == 409
     assert han.get(f"/edoc/{post_id}").status_code == 200
     # 부서장은 접수자가 아니어도 문서를 보고 넘길 수 있다.
-    assert "노트북 구매" in moon.get("/edoc?box=received").text
+    assert "노트북 구매" in moon.get("/edoc?box=doing&kind=received").text
     names = [row["name"] for row in moon.get(f"/edoc/{post_id}/team?q=").json()]
     assert sorted(names) == ["문", "한"]
     ok(move(moon, post_id, "transfer", new_id=desk.moon.id))
@@ -1310,12 +1370,13 @@ def test_accepted_document_is_handled_by_one_person(desk) -> None:
     post_id = desk.sent()
     han, jung, moon = browser(desk.han), browser(desk.jung), browser(desk.moon)
     for who in (han, jung, moon):
-        assert "노트북 구매" in who.get("/edoc?box=receive").text
-        assert "노트북 구매" not in who.get("/edoc?box=received").text
+        assert "노트북 구매" in who.get("/edoc?box=todo&kind=receive").text
+        assert "노트북 구매" not in who.get("/edoc?box=doing&kind=received").text
     ok(move(han, post_id, "accept"))
-    for who in (han, jung, moon):
-        assert "노트북 구매" not in who.get("/edoc?box=receive").text
-        assert "처리 중(담당 한)" in who.get("/edoc?box=received").text
+    places = ["todo&kind=process", "doing&kind=received", "doing&kind=received"]
+    for who, where in zip((han, jung, moon), [f"/edoc?box={one}" for one in places], strict=True):
+        assert "노트북 구매" not in who.get("/edoc?box=todo&kind=receive").text
+        assert "처리 중(담당 한)" in who.get(where).text
     assert "노트북 구매" in han.get("/todo").text
     assert "노트북 구매" not in jung.get("/todo").text
     for who in (jung, moon):
@@ -1328,9 +1389,10 @@ def test_accepted_document_is_handled_by_one_person(desk) -> None:
         assert move(who, post_id, "finish").status_code == 409
     ok(move(han, post_id, "finish"))
     for who in (han, jung, moon):
-        assert "처리 완료(담당 한)" in who.get("/edoc?box=received").text
+        assert "처리 완료(담당 한)" in who.get("/edoc?box=closed&kind=received").text
+        assert "노트북 구매" not in who.get("/edoc?box=doing").text
     for who in (browser(desk.kim), browser(desk.lee)):
-        assert "노트북 구매" not in who.get("/edoc?box=received").text
+        assert "노트북 구매" not in who.get("/edoc?box=closed&kind=received").text
 
 
 def test_head_returns_document_of_inactive_assignee(desk) -> None:
@@ -1772,12 +1834,14 @@ def test_purchase_samples_run_from_request_to_order(chain) -> None:
     }
 
 
-def test_withdraw_tells_and_document_page_has_no_draft_button(office) -> None:
+def test_withdraw_tells_and_menu_always_has_draft_button(office) -> None:
     kim = browser(office.kim)
     post_id = submitted(kim, add_form())
-    assert 'href="/edoc/new"' in kim.get("/edoc").text
+    button = 'mail-compose" href="/edoc/new">상신하기'
+    for url in ("/edoc", "/edoc/new", f"/edoc/{post_id}"):
+        assert button in kim.get(url).text, url
     page = kim.get(f"/edoc/{post_id}").text
-    assert 'href="/edoc/new"' not in page and "이 문서를 회수할까요?" in page
+    assert "이 문서를 회수할까요?" in page
     response = kim.post(f"/edoc/{post_id}/withdraw")
     ok(response)
     told = json.loads(response.headers["HX-Trigger"])
@@ -1952,15 +2016,15 @@ def test_document_page_has_parts_to_refresh(chain) -> None:
 def test_new_replies_are_marked_until_thread_is_opened(chain) -> None:
     kim, park = browser(chain.kim), browser(chain.park)
     post_id = submitted(kim, chain.request)
-    quiet = kim.get("/edoc?box=mine").text
+    quiet = kim.get("/edoc?box=doing&kind=mine").text
     assert "edoc-new" not in quiet and "mail-dot" not in quiet
     assert counts(chain.kim) == 0
     ok(park.post(f"/edoc/{post_id}/replies", data={"body": "하나"}))
     ok(park.post(f"/edoc/{post_id}/replies", data={"body": "둘"}))
-    page = kim.get("/edoc?box=mine").text
+    page = kim.get("/edoc?box=doing&kind=mine").text
     assert "mail-row unread" in page and "답글 2" in page and "새 글 2" in page
     # 다른 결재함을 보고 있어도 탭에 표시가 남는다.
-    assert "새 답글 있음" in kim.get("/edoc?box=turn").text
+    assert "건 새로 볼 것" in kim.get("/edoc?box=todo").text
     assert "새 글 2" in kim.get(f"/edoc/{post_id}").text
     # 메뉴 배지에는 더하고, 내 할 일에는 더하지 않는다.
     assert counts(chain.kim) == 1
@@ -1970,14 +2034,14 @@ def test_new_replies_are_marked_until_thread_is_opened(chain) -> None:
 
     assert run(todo()) == 0
     # 쓴 사람과 무관한 사람에게는 뜨지 않는다. 박팀장의 1건은 결재 차례다.
-    assert "새 글" not in park.get("/edoc?box=turn").text
+    assert "새 글" not in park.get("/edoc?box=todo&kind=turn").text
     assert (counts(chain.park), counts(chain.outsider)) == (1, 0)
     # 문서를 여는 것만으로는 남고, 대화를 열면 사라진다.
     assert counts(chain.kim) == 1
     before = marker(chain.kim)
     ok(kim.get(f"/edoc/{post_id}/thread"))
     assert counts(chain.kim) == 0 and marker(chain.kim) != before
-    page = kim.get("/edoc?box=mine").text
+    page = kim.get("/edoc?box=doing&kind=mine").text
     assert "mail-row unread" not in page and "답글 2" in page
 
 
@@ -1985,9 +2049,9 @@ def test_replying_reads_and_deleted_reply_is_not_new(chain) -> None:
     kim, park = browser(chain.kim), browser(chain.park)
     post_id = submitted(kim, chain.request)
     ok(kim.post(f"/edoc/{post_id}/replies", data={"body": "하나"}))
-    assert "새 글 1" in park.get("/edoc?box=turn").text
+    assert "새 글 1" in park.get("/edoc?box=todo&kind=turn").text
     ok(park.post(f"/edoc/{post_id}/replies", data={"body": "답"}))
-    assert "새 글" not in park.get("/edoc?box=turn").text
+    assert "새 글" not in park.get("/edoc?box=todo&kind=turn").text
     reply_id = max(row.id for row in rows_of(select(Post)))
     assert counts(chain.kim) == 1
     ok(park.post(f"/edoc/replies/{reply_id}/delete"))
