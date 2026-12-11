@@ -1,3 +1,4 @@
+{% from "partials/tones.html" import flow_tone %}
 {% from "partials/icons.html" import icon %}
 {#- in_thread: 소통 채널 원글을 쓰레드 창 맨 위에 그릴 때. 목록의 행과 겹치지 않게 id와 실시간 이름을 빼고,
     쓰레드 원글 자리(root-번호)가 통째로 바뀐다. -#}
@@ -12,7 +13,7 @@
     {% if v.post.edited_at %}<span class="muted">수정됨</span>{% endif %}
     {% if v.post.pinned_at %}<span class="tag blue">고정</span>{% endif %}
     {% if v.approval %}<span class="tag blue">{{ v.approval.status_label }}</span>{% endif %}
-    {% if v.flow %}<span class="tag blue">{{ v.flow.status_label }}</span>{% endif %}
+    {% if v.flow %}<span class="tag {{ flow_tone(v.flow.doc.item.status) }}">{{ v.flow.status_label }}</span>{% endif %}
     {% if v.note %}<span class="tag blue">추가 내용</span> <span class="muted">{{ v.note }}</span>{% endif %}
   </header>
   {% if v.flow %}<h3 class="approval-title"><a href="/flows/{{ v.post.id }}">{{ v.post.title }}</a></h3>{% elif v.post.title and not v.is_reply and not v.work %}<h3 class="approval-title"><a href="/posts/{{ v.post.id }}">{{ v.post.title }}</a></h3>{% endif %}

@@ -1,3 +1,4 @@
+{% from "partials/tones.html" import task_tone %}
 {# 할 일 화면(task.html)과 채널 목록에서 펼친 상세(task_inline.html)가 함께 쓴다. 탭은 app.js가 바꾼다.
    탭 순서는 내용, 담당, 상태, 기록. 하위 할 일 탭은 전체 화면(full_page)에만 둔다. #}
 {% from "partials/flow_fields.html" import people_picker %}
@@ -111,7 +112,7 @@
     <li class="task-node level-{{ item.level }}{% if row.status == 'canceled' %} is-canceled{% endif %}">
       <div class="flow-row-main">
         <a class="list-link" href="/tasks/{{ row.post_id }}">{{ task_icon(row.level) }}{{ row.title }}</a>
-        <span class="tag{% if row.status in ('doing', 'review') %} blue{% endif %}">{{ row.status_label }}</span>
+        <span class="tag {{ task_tone(row.status) }}">{{ row.status_label }}</span>
         {% if row.total_children %}<span class="tag">하위 {{ row.done_children }}/{{ row.total_children }}</span>{% endif %}
         {% if row.overdue %}<span class="tag danger">기한 지남</span>{% endif %}
       </div>

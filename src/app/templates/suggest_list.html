@@ -1,4 +1,5 @@
 {% extends "page.html" %}
+{% from "partials/tones.html" import suggest_tone %}
 {% from "partials/icons.html" import icon %}
 {% block title %}시스템 건의 · 바로채널{% endblock %}
 {% block content %}
@@ -19,7 +20,7 @@
     {% for row in rows %}
     <li class="mail-row{% if row.unread %} unread{% endif %}" id="suggest-row-{{ row.post.id }}">
       <a class="mail-link suggest-link" href="/suggest/{{ row.post.id }}">
-        <span><span class="tag suggest-{{ row.suggestion.status }}">{{ statuses[row.suggestion.status] }}</span>{% if row.suggestion.result %} <small class="muted">{{ results[row.suggestion.result] }}</small>{% endif %}</span>
+        <span><span class="tag {{ suggest_tone(row.suggestion.status) }}">{{ statuses[row.suggestion.status] }}</span>{% if row.suggestion.result %} <small class="muted">{{ results[row.suggestion.result] }}</small>{% endif %}</span>
         <span class="mail-title">
           {% if row.unread %}<i class="mail-dot" aria-hidden="true"></i><span class="sr-only">안 읽음</span>{% endif %}
           <span class="mail-subject">{{ row.post.title }}</span>

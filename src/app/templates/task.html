@@ -1,4 +1,5 @@
 {% extends "channel_page.html" %}
+{% from "partials/tones.html" import task_tone %}
 {% from "partials/icons.html" import icon %}
 {% from "partials/flow_fields.html" import people_picker %}
 {% from "partials/task_icon.html" import task_icon %}
@@ -7,7 +8,7 @@
 {# < 목록(또는 보던 보드·달력) < 상위 1 < 상위 2. 하위 할 일에서도 바로 목록으로 간다. #}
 <nav class="back task-crumbs" aria-label="위치"><a href="{{ back[0] if back else '/channels/%d' % channel.id }}">{{ icon("back") }}{{ back[1] if back else channel.name }}</a>{% for post_id, title in path %}<a href="/tasks/{{ post_id }}">{{ icon("back") }}{{ title }}</a>{% endfor %}</nav>
 <h1 class="task-title">{{ task_icon(task.depth) }}{{ v.post.title }}
-  <span class="tag{% if task.status in ('doing', 'review') %} blue{% endif %}">{{ status_label }}</span>
+  <span class="tag {{ task_tone(task.status) }}">{{ status_label }}</span>
   {% if overdue %}<span class="tag danger">기한 지남</span>{% endif %}
 </h1>
 {% with full_page = true %}{% include "partials/task_detail.html" %}{% endwith %}

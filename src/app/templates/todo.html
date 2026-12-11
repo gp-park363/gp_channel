@@ -1,4 +1,5 @@
 {% extends "page.html" %}
+{% from "partials/tones.html" import edoc_tone, handoff_tone, flow_tone, result_tone %}
 {% block title %}내 할 일 · 바로채널{% endblock %}
 {% block content %}
 <h1>내 할 일</h1>
@@ -27,7 +28,7 @@
     {% for row in list %}
     <li class="row">
       <a class="list-link" href="/flows/{{ row.post_id }}">{{ row.title }}</a>
-      <span class="tag">{{ row.status_label }}</span>
+      <span class="tag {{ flow_tone(row.item.status) }}">{{ row.status_label }}</span>
       {% if row.note_count %}<span class="tag">추가 내용 {{ row.note_count }}</span>{% endif %}
       <span class="spacer"></span>
       <span class="muted">{{ row.channel_name }} · {{ row.registrant }}</span>
@@ -74,7 +75,7 @@
     {% for item in task_inbox.assigned %}
     <li class="row">
       <a class="list-link" href="/tasks/{{ item.row.post_id }}">{{ item.row.title }}</a>
-      {% if item.row.status == "review" %}<span class="tag">완료 요청함</span>{% else %}<span class="tag{% if item.bucket == 'overdue' %} danger{% elif item.counted %} blue{% endif %}">{{ task_labels[item.bucket] }}</span>{% endif %}
+      {% if item.row.status == "review" %}<span class="tag warn">완료 요청함</span>{% else %}<span class="tag{% if item.bucket == 'overdue' %} danger{% elif item.counted %} blue{% endif %}">{{ task_labels[item.bucket] }}</span>{% endif %}
       <span class="spacer"></span>
       <span class="muted">{{ item.channel.name }}{% if item.row.path %} · {{ item.row.path|join(" › ") }}{% endif %}{% if item.row.due %} · {{ item.row.due }}{% endif %}</span>
     </li>
@@ -135,7 +136,7 @@
     {% for notice in flow_notices %}
     <li class="row">
       <a class="list-link" href="/flows/{{ notice.post_id }}">{{ notice.title }}</a>
-      <span class="tag blue">{{ notice.status_label }}</span>
+      <span class="tag {{ result_tone(notice.status_label) }}">{{ notice.status_label }}</span>
       <span class="spacer"></span>
       <button hx-post="/notifications/{{ notice.id }}/read" hx-target="closest li" hx-swap="delete">확인</button>
     </li>
@@ -152,7 +153,7 @@
     {% for row in list %}
     <li class="row">
       <a class="list-link" href="/edoc/{{ row.post_id }}">{{ row.title }}</a>
-      <span class="tag">{{ row.handoff or row.status_label }}</span>
+      <span class="tag {{ handoff_tone(row.handoff) if row.handoff else edoc_tone(row.status) }}">{{ row.handoff or row.status_label }}</span>
       <span class="spacer"></span>
       <span class="muted">{{ row.form_name }} · {{ row.drafter_name }}</span>
     </li>
@@ -193,7 +194,7 @@
     {% for notice in notices %}
     <li class="row">
       <a class="list-link" href="/approvals/{{ notice.post_id }}">{{ notice.title }}</a>
-      <span class="tag blue">{{ notice.status_label }}</span>
+      <span class="tag {{ result_tone(notice.status_label) }}">{{ notice.status_label }}</span>
       <span class="spacer"></span>
       <button hx-post="/notifications/{{ notice.id }}/read" hx-target="closest li" hx-swap="delete">확인</button>
     </li>

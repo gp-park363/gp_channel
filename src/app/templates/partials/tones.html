@@ -1,0 +1,8 @@
+{# 상태마다의 태그 색(plan/UI 폰트 및 색상.md 6절). 없는 상태는 중립(회색)이다. #}
+{% macro edoc_tone(status) %}{{ {"in_progress": "info", "approved": "ok", "rejected": "danger"}.get(status, "") }}{% endmacro %}
+{% macro handoff_tone(label) %}{{ {"접수 대기": "warn", "처리 중": "info", "처리 완료": "ok", "반송": "danger"}.get(label, "") }}{% endmacro %}
+{% macro flow_tone(status) %}{{ {"in_progress": "info", "returned": "warn", "done": "ok", "rejected": "danger"}.get(status, "") }}{% endmacro %}
+{% macro task_tone(status) %}{{ {"doing": "info", "review": "warn", "done": "ok"}.get(status, "") }}{% endmacro %}
+{% macro suggest_tone(status) %}{{ {"registered": "warn", "accepted": "info", "confirmed": "info", "done": "ok"}.get(status, "") }}{% endmacro %}
+{# 알림처럼 상태의 이름만 남은 결과 #}
+{% macro result_tone(label) %}{{ "danger" if "반려" in label else "ok" if "완료" in label or "승인" in label else "" }}{% endmacro %}

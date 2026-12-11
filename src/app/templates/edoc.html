@@ -1,4 +1,5 @@
 {% extends "edoc_page.html" %}
+{% from "partials/tones.html" import edoc_tone, handoff_tone %}
 {% from "partials/edoc_content.html" import edoc_values, step_comments %}
 {% from "partials/flow_fields.html" import people_picker %}
 {% from "partials/edoc_fields.html" import handoff_fields %}
@@ -10,7 +11,7 @@
 {% include "partials/edoc_chain.html" %}
 <article class="section mail-view edoc-view">
   <header class="stack mail-header">
-    <h2 class="mail-view-title"><span class="tag edoc-{{ edoc.status }}">{{ statuses[edoc.status] }}</span> {{ post.title }}{% if edoc.status != "draft" %} <a class="muted suggest-replies" href="#reply" hx-get="/edoc/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}{% if new_replies %} <b class="edoc-new">새 글 {{ new_replies }}</b>{% endif %}</a>{% endif %}</h2>
+    <h2 class="mail-view-title"><span class="tag {{ edoc_tone(edoc.status) }}">{{ statuses[edoc.status] }}</span> {{ post.title }}{% if edoc.status != "draft" %} <a class="muted suggest-replies" href="#reply" hx-get="/edoc/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}{% if new_replies %} <b class="edoc-new">새 글 {{ new_replies }}</b>{% endif %}</a>{% endif %}</h2>
     <dl class="mail-people">
       <dt>양식</dt><dd>{{ definition.name }}</dd>
       {% if edoc.number %}<dt>문서번호</dt><dd>{{ edoc.number }}{% if edoc.round > 1 %} <span class="tag blue">{{ edoc.round }}차 상신</span>{% endif %}</dd>{% endif %}
@@ -56,7 +57,7 @@
   <h2 id="rounds-title">이력 <span class="muted">{{ rounds|length }}건</span></h2>
   {% for one in rounds %}
   <details id="round-{{ one.row.round }}">
-    <summary><strong>{{ one.row.round }}차 상신</strong> <span class="tag edoc-{{ one.row.status }}">{{ statuses[one.row.status] }}</span> <span class="muted">{{ one.row.submitted_at|time }} → {{ one.row.closed_at|time }}</span></summary>
+    <summary><strong>{{ one.row.round }}차 상신</strong> <span class="tag {{ edoc_tone(one.row.status) }}">{{ statuses[one.row.status] }}</span> <span class="muted">{{ one.row.submitted_at|time }} → {{ one.row.closed_at|time }}</span></summary>
     <div class="stack edoc-round">
       <h3>{{ one.row.title }}</h3>
       <ul class="edoc-round-steps">
@@ -89,7 +90,7 @@
 {% endif %}
 {% if sent %}
 <section class="section stack" aria-labelledby="handoff-title">
-  <h2 id="handoff-title">전달 <span class="tag edoc-{{ 'rejected' if sent.row.status == 'returned' else 'in_progress' if sent.row.status in ('waiting', 'processing') else 'approved' }}">{{ sent.status }}</span></h2>
+  <h2 id="handoff-title">전달 <span class="tag {{ handoff_tone(sent.status) }}">{{ sent.status }}</span></h2>
   <dl class="mail-people">
     <dt>접수 부서</dt><dd>{{ sent.department or "없음" }}</dd>
     {% if sent.row.status == "waiting" %}<dt>접수자</dt><dd>{{ sent.receivers|join(", ") }}</dd>{% endif %}

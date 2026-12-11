@@ -97,13 +97,13 @@ def test_document_and_approval_pages_keep_channel_sidebar() -> None:
 def test_favicon_and_brand_assets_are_served() -> None:
     client = browser(add_user("viewer"))
     page = client.get("/").text
-    assert 'rel="icon" href="/static/brand/favicon.svg' in page
+    assert 'rel="icon" href="/static/img/favicon-32.png' in page
     assert 'rel="apple-touch-icon"' in page and 'rel="manifest"' in page
-    assert 'src="/static/brand/logo.svg' in page
+    assert 'src="/static/img/favicon-192.png' in page
     response = client.http.get("/favicon.ico")
-    assert response.status_code == 200 and response.headers["content-type"] == "image/x-icon"
-    for name in ("logo.svg", "favicon.svg", "apple-touch-icon.png", "logo-full.png"):
-        assert client.http.get(f"/static/brand/{name}").status_code == 200, name
+    assert response.status_code == 200 and response.headers["content-type"] == "image/png"
+    for name in ("favicon-32.png", "favicon-192.png", "apple-touch-icon.png"):
+        assert client.http.get(f"/static/img/{name}").status_code == 200, name
 
 
 def test_document_and_approval_pages_use_side_thread_pane() -> None:

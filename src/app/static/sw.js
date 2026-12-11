@@ -17,7 +17,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title || "바로채널", {
       body,
       tag: data.tag || "barochannel",
-      icon: "/static/brand/icon-192.png",
+      icon: "/static/img/favicon-192.png",
       lang: "ko",
       data: { url: data.url || "/" },
     }),

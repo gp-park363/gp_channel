@@ -1,3 +1,4 @@
+{% from "partials/tones.html" import suggest_tone %}
 {# 건의의 대화. 다른 채널과 같은 오른쪽 쓰레드 창에 연다(partials/thread_pane.html). #}
 <header class="thread-head" data-suggest-thread="{{ post.id }}">
   <h2>대화</h2>
@@ -5,7 +6,7 @@
 </header>
 <div class="thread-root">
   <strong>{{ author_name }}</strong>
-  <p class="work-text"><span class="tag suggest-{{ suggestion.status }}">{{ statuses[suggestion.status] }}</span> {{ post.title }}</p>
+  <p class="work-text"><span class="tag {{ suggest_tone(suggestion.status) }}">{{ statuses[suggestion.status] }}</span> {{ post.title }}</p>
 </div>
 <div class="scroll">
   <div id="thread-list">

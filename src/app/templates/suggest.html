@@ -1,4 +1,5 @@
 {% extends "page.html" %}
+{% from "partials/tones.html" import suggest_tone %}
 {% from "partials/flow_fields.html" import people_picker %}
 {% block title %}{{ post.title }} · 시스템 건의 · 바로채널{% endblock %}
 {% block main %}
@@ -7,7 +8,7 @@
 <article class="section mail-view" data-suggest-view>
   <header class="stack mail-header">
     {# 답글 수는 목록과 같이 제목 옆에 둔다. 누르면 쓰레드 창을 연다(좁은 화면은 자동으로 열지 않으므로). #}
-    <h2 class="mail-view-title"><span class="tag suggest-{{ suggestion.status }}">{{ statuses[suggestion.status] }}</span> {{ post.title }} <a class="muted suggest-replies" href="#reply" hx-get="/suggest/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}</a></h2>
+    <h2 class="mail-view-title"><span class="tag {{ suggest_tone(suggestion.status) }}">{{ statuses[suggestion.status] }}</span> {{ post.title }} <a class="muted suggest-replies" href="#reply" hx-get="/suggest/{{ post.id }}/thread" hx-target="#thread" title="대화 열기">💬 답글 {{ reply_count }}</a></h2>
     <dl class="mail-people">
       <dt>올린 사람</dt><dd>{{ author_name }}</dd>
       <dt>올린 시각</dt><dd><time>{{ post.created_at|time }}</time>{% if post.edited_at %} <small class="muted">(고침 {{ post.edited_at|time }})</small>{% endif %}</dd>

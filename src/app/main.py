@@ -124,7 +124,7 @@ def create_app() -> FastAPI:
     @application.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> FileResponse:
         # 링크 태그를 읽지 않는 브라우저와 도구가 주소 뿌리에서 찾는다.
-        return FileResponse(APP_DIR / "static/brand/favicon.ico", media_type="image/x-icon")
+        return FileResponse(APP_DIR / "static/img/favicon-32.png", media_type="image/png")
 
     for module in (
         health,
