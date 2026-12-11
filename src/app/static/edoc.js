@@ -42,6 +42,15 @@
   }
   document.querySelectorAll("input[data-money]").forEach(setupMoney);
 
+  // 링크: www로 시작하는 주소에는 https://를 붙여 준다.
+  function setupLink(input) {
+    input.addEventListener("change", () => {
+      const text = input.value.trim();
+      input.value = /^www\./i.test(text) ? `https://${text}` : text;
+    });
+  }
+  document.querySelectorAll("input[data-link]").forEach(setupLink);
+
   // 표
   function setupTable(box) {
     const columns = JSON.parse(box.dataset.columns);
@@ -76,7 +85,8 @@
         input = make("select", {}, make("option", { value: "", textContent: "고르세요" }),
           ...column.options.map((one) => make("option", { value: one, textContent: one })));
       } else {
-        input = make("input", { type: column.kind === "date" ? "date" : "text", maxLength: 200 });
+        input = make("input", { type: { date: "date", link: "url" }[column.kind] || "text", maxLength: column.kind === "link" ? 2000 : 200 });
+        if (column.kind === "link") { input.placeholder = "https://"; setupLink(input); }
         if (numeric(column)) { input.inputMode = "decimal"; input.className = "num"; }
       }
       input.value = row[column.key] || "";

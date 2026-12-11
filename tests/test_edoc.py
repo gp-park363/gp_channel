@@ -740,6 +740,67 @@ def test_values_are_shown_and_checked(office) -> None:
         assert draft(kim, form, **bad).status_code == 400, bad
 
 
+def test_links_open_from_the_document(office) -> None:
+    def link(number, label):
+        return {"key": f"f{number}", "kind": "link", "label": label, "required": False, "help": ""}
+
+    table = {
+        **link(3, "품목"),
+        "kind": "table",
+        "columns": [{**TEXT, "key": "f4", "label": "이름", "required": False}, link(5, "주소")],
+    }
+    form = add_form(fields=[TEXT, link(2, "상품 주소"), table])
+    kim = browser(office.kim)
+    assert 'type="url" name="v_f2"' in kim.get(f"/edoc/new/{form.id}").text
+    post_id = submitted(
+        kim,
+        form,
+        v_f2="https://shop.test/a?b=1&c=2",
+        v_f3=json.dumps([{"f4": "책", "f5": "http://wiki.test/책"}]),
+    )
+    page = kim.get(f"/edoc/{post_id}").text
+    rest = 'target="_blank" rel="noopener noreferrer">'
+    assert f'<a href="https://shop.test/a?b=1&amp;c=2" {rest}' in page
+    assert f'<a href="http://wiki.test/책" {rest}' in page
+    for bad in (
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "ftp://shop.test",
+        "//shop.test",
+        "shop.test",
+        "https://",
+        "https://shop.test/a b",
+        "https://shop.test:x/",
+        "https://[",
+        "https://shop.test/" + "a" * 2000,
+    ):
+        assert draft(kim, form, v_f2=bad).status_code == 400, bad
+        assert draft(kim, form, v_f3=json.dumps([{"f5": bad}])).status_code == 400, bad
+
+
+def test_document_shows_every_field_like_the_form(office) -> None:
+    def item(number, kind, label, **extra):
+        return {"key": f"f{number}", "kind": kind, "label": label, "required": False, **extra}
+
+    form = add_form(
+        fields=[
+            TEXT,
+            item(2, "multiselect", "구분", options=["가구", "전산"]),
+            item(3, "check", "확인했습니다"),
+            item(4, "date", "희망일"),
+        ]
+    )
+    kim = browser(office.kim)
+    post_id = submitted(kim, form, v_f2="전산")
+    page = kim.get(f"/edoc/{post_id}").text
+    assert '<dd class="edoc-value">두 대</dd>' in page
+    assert page.count("☑") == 1 and page.count("☐") == 2
+    assert re.search(r"희망일</dt>\s*<dd class=\"edoc-value muted\">-</dd>", page)
+    # 비운 항목은 검색용 본문에 담지 않는다.
+    body = one_of(select(Post).where(Post.id == post_id)).body_md
+    assert "구분: 전산" in body and "희망일" not in body and "확인했습니다" not in body
+
+
 # 임시저장과 다시 기안 --------------------------------------------------------------------------
 
 

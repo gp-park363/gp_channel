@@ -9,6 +9,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 from app.services import flow_rules
 from app.services.flow_rules import (
@@ -33,6 +34,7 @@ FIELD_KINDS = {
     "person": "사용자 선택",
     "department": "부서 선택",
     "check": "체크",
+    "link": "링크",
     "file": "파일",
     "table": "표",
 }
@@ -42,6 +44,7 @@ COLUMN_KINDS = {
     "money": "금액(원)",
     "date": "날짜",
     "select": "선택",
+    "link": "링크",
 }
 STEP_KINDS = {"approve": "결재", "agree": "합의"}
 ASSIGN_KINDS = {
@@ -70,6 +73,7 @@ MAX_STEPS = 12
 MAX_GUIDE = 5_000
 MAX_LINE = 20
 MAX_TABLE_JSON = 200_000
+MAX_LINK = 2_000
 CODE = re.compile(r"^[0-9A-Z가-힣]{1,10}$")
 
 
@@ -459,6 +463,23 @@ def _date(text: str, label: str) -> str | None:
         raise EdocError(f"{label}: 날짜를 확인해 주세요.") from error
 
 
+def _link(text: str, label: str) -> str:
+    """문서에서 누를 수 있는 주소가 되므로 http와 https만 받는다(javascript: 같은 주소를 막는다)."""
+    if not text:
+        return ""
+    if len(text) > MAX_LINK:
+        raise EdocError(f"{label}: 링크는 {MAX_LINK:,}자까지 쓸 수 있습니다.")
+    try:
+        parts = urlsplit(text)
+        good = parts.scheme in ("http", "https") and bool(parts.hostname)
+        _ = parts.port  # 숫자가 아닌 포트면 ValueError
+    except ValueError:
+        good = False
+    if not good or re.search(r"[\s\x00-\x1f\x7f]", text):
+        raise EdocError(f"{label}: 링크는 http:// 또는 https://로 시작하는 주소로 적어 주세요.")
+    return text
+
+
 def parse_values(fields: Sequence[dict], data: FormData, *, require: bool) -> Parsed:
     """항목의 값을 검사한다. require가 False면(임시저장) 필수 검사만 건너뛴다."""
     parsed = Parsed({})
@@ -477,6 +498,8 @@ def parse_values(fields: Sequence[dict], data: FormData, *, require: bool) -> Pa
             if (require and (start or end) or require and spec["required"]) and not (start and end):
                 raise EdocError(f"{label}: 시작하는 날과 끝나는 날을 모두 적어 주세요.")
             value = [start or "", end or ""] if start or end else None
+        elif kind == "link":
+            value = _link(first, label)
         elif kind == "department":
             if first and not (first.isascii() and first.isdigit() and len(first) < 10):
                 raise EdocError(f"{label}: 입력값을 확인해 주세요.")

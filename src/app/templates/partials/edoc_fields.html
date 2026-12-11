@@ -4,7 +4,7 @@
 {% for row in inputs %}
 {% set spec = row.spec %}
 {% set name = "v_" ~ spec.key %}
-{% if spec.kind in ("markdown", "money", "period", "department", "table") %}
+{% if spec.kind in ("markdown", "money", "period", "link", "department", "table") %}
 <div class="flow-field">
   {% if spec.kind == "markdown" %}
   {# 서식 단추와 미리보기 없이 글만 적는다. 줄바꿈은 문서에 그대로 나온다. #}
@@ -19,6 +19,10 @@
   <fieldset class="flow-options"><legend>{{ mark(spec) }}</legend>
     <div class="row edoc-period"><input type="date" name="{{ name }}" value="{{ row.value[0] if row.value else '' }}" aria-label="{{ spec.label }} 시작"{% if spec.required %} required{% endif %}> ~ <input type="date" name="{{ name }}" value="{{ row.value[1] if row.value else '' }}" aria-label="{{ spec.label }} 끝"{% if spec.required %} required{% endif %}></div>
   </fieldset>
+  {% elif spec.kind == "link" %}
+  <label><span>{{ mark(spec) }}</span>
+    <input type="url" name="{{ name }}" maxlength="2000" placeholder="https://" data-link value="{{ row.value or '' }}"{% if spec.required %} required{% endif %}>
+  </label>
   {% elif spec.kind == "department" %}
   <label><span>{{ mark(spec) }}</span>
     <select name="{{ name }}"{% if spec.required %} required{% endif %}>

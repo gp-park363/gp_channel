@@ -954,5 +954,25 @@ a.button.soft { background: var(--accent-soft); color: var(--accent-soft-text); 
 .edoc-view .mail-header dt { color: var(--text-2); }
 .edoc-view .edoc-part { color: var(--text); margin: 8px 0 0; padding: 0 0 8px; }
 .edoc-view .edoc-progress { margin: 0; }
-.edoc-view .flow-values dt { color: var(--text); font-size: 14px; font-weight: 700; }
-.edoc-view .flow-values dd { color: var(--text-2); }
+/* 문서의 내용은 기안 화면의 입력 칸처럼 상자에 값을 담는다. 이름은 왼쪽에, 표만 위에 둔다. */
+.edoc-values { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.edoc-values > div { align-items: start; display: grid; gap: 6px 16px; grid-template-columns: 140px minmax(0, 1fr); min-width: 0; }
+.edoc-values > .wide { grid-template-columns: minmax(0, 1fr); }
+.edoc-values dt { color: var(--text-2); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.edoc-values > :not(.wide) > dt { padding-top: 13px; }
+.edoc-values > :not(.wide) > dd { grid-column: 2; }
+.edoc-values dd { margin: 0; }
+.edoc-value { background: var(--fill); border-radius: var(--radius-sm); min-height: 48px; overflow-wrap: anywhere; padding: 11px 14px; }
+.edoc-value.is-long { min-height: 96px; }
+.edoc-value.num { text-align: right; }
+.edoc-values .attachments { margin: 0; }
+.edoc-options { display: flex; flex-direction: column; gap: 8px; padding: 11px 0; }
+.edoc-options .check { color: var(--text-3); font-size: 15px; }
+.edoc-options .is-chosen { color: var(--text); font-weight: 600; }
+.edoc-options .is-chosen > [aria-hidden] { color: var(--accent); }
+.edoc-table-scroll td .edoc-value { font-size: 14px; min-height: 38px; min-width: 80px; padding: 8px 10px; }
+@media (max-width: 720px) {
+  .edoc-values > :not(.wide) { gap: 6px 10px; grid-template-columns: 84px minmax(0, 1fr); }
+  .edoc-values .edoc-table-scroll tbody tr { background: none; border: 1.5px solid var(--fill-strong); }
+  .edoc-table-scroll td .edoc-value { flex: 1; min-width: 0; }
+}

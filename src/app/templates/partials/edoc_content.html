@@ -1,20 +1,25 @@
-{# 문서의 내용과 결재 의견. 지금 내용과 지난 차수의 이력이 함께 쓴다. #}
+{# 문서의 내용과 결재 의견. 지금 내용과 지난 차수의 이력이 함께 쓴다. 내용은 기안 화면의 입력 칸처럼 보인다. #}
 {% from "partials/flow_values.html" import flow_files %}
+{% macro edoc_link(url) %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% endmacro %}
 {% macro edoc_values(views) %}
   {% if views %}
-  <dl class="flow-values">
+  <dl class="edoc-values">
     {% for value in views %}
-    <div{% if value.kind in ("markdown", "file", "table") %} class="wide"{% endif %}>
-      <dt>{{ value.label }}</dt>
-      {% if value.kind == "markdown" %}<dd class="body">{{ value.html|safe }}</dd>
+    <div{% if value.kind == "table" %} class="wide"{% endif %}>
+      <dt{% if value.kind == "check" %} class="sr-only"{% endif %}>{{ value.label }}</dt>
+      {% if value.options %}
+      <dd class="edoc-options">{% for name, chosen in value.options %}<span class="check{% if chosen %} is-chosen{% endif %}"><span aria-hidden="true">{{ "☑" if chosen else "☐" }}</span> {{ name }}<span class="sr-only"> {{ "선택함" if chosen else "선택 안 함" }}</span></span>{% endfor %}</dd>
+      {% elif value.empty %}<dd class="edoc-value muted">-</dd>
+      {% elif value.kind == "markdown" %}<dd class="edoc-value is-long body">{{ value.html|safe }}</dd>
       {% elif value.kind == "file" %}<dd>{{ flow_files(value.files) }}</dd>
+      {% elif value.kind == "link" %}<dd class="edoc-value">{{ edoc_link(value.text) }}</dd>
       {% elif value.kind == "table" %}
       <dd class="edoc-table-scroll"><table>
         <thead><tr>{% for column in value.columns %}<th scope="col"{% if column.kind in ("number", "money") %} class="num"{% endif %}>{{ column.label }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for row in value.rows %}<tr>{% for cell in row %}<td data-label="{{ value.columns[loop.index0].label }}"{% if value.columns[loop.index0].kind in ("number", "money") %} class="num"{% endif %}>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        <tbody>{% for row in value.rows %}<tr>{% for cell in row %}{% set column = value.columns[loop.index0] %}<td data-label="{{ column.label }}"{% if column.kind in ("number", "money") %} class="num"{% endif %}><div class="edoc-value">{% if column.kind == "link" and cell %}{{ edoc_link(cell) }}{% else %}{{ cell or "-" }}{% endif %}</div></td>{% endfor %}</tr>{% endfor %}</tbody>
         {% if value.totals %}<tfoot><tr>{% for cell in value.totals %}<td{% if cell %} class="num" data-label="{{ value.columns[loop.index0].label }}"{% endif %}>{% if loop.first and not cell %}합계{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr></tfoot>{% endif %}
       </table></dd>
-      {% else %}<dd>{{ value.text }}</dd>{% endif %}
+      {% else %}<dd class="edoc-value{% if value.kind in ("number", "money") %} num{% endif %}">{{ value.text }}</dd>{% endif %}
     </div>
     {% endfor %}
   </dl>

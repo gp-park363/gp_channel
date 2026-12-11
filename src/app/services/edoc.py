@@ -227,6 +227,9 @@ class ValueView:
     columns: list[dict] = field(default_factory=list)
     rows: list[list[str]] = field(default_factory=list)
     totals: list[str] = field(default_factory=list)
+    # 체크와 여러 개 선택은 고르지 않은 선택지까지 [(이름, 골랐는지)]로 보인다.
+    options: list[tuple[str, bool]] = field(default_factory=list)
+    empty: bool = False
 
 
 async def value_views(
@@ -236,7 +239,7 @@ async def value_views(
     values: Mapping,
     round_no: int | None = None,
 ) -> list[ValueView]:
-    """적은 항목만 양식의 순서대로 돌려준다."""
+    """기안 화면과 같은 모양으로 보이도록 비운 항목까지 양식의 순서대로 돌려준다."""
     users, departments = set(), set()
     for spec in fields:
         value = values.get(spec["key"])
@@ -258,9 +261,16 @@ async def value_views(
     views = []
     for spec in fields:
         value = values.get(spec["key"])
-        if value in (None, "", []):
+        view = ValueView(spec["label"], spec["kind"], empty=value in (None, "", [], False))
+        if spec["kind"] == "multiselect":
+            view.options = [(one, one in (value or [])) for one in spec["options"]]
+        elif spec["kind"] == "check":
+            view.options = [(spec["label"], bool(value))]
+        elif spec["kind"] == "table":
+            view.columns = spec["columns"]
+        views.append(view)
+        if view.empty:
             continue
-        view = ValueView(spec["label"], spec["kind"])
         if spec["kind"] == "person":
             view.text = ", ".join(names.get(one, "") for one in value)
         elif spec["kind"] == "department":
@@ -270,7 +280,6 @@ async def value_views(
         elif spec["kind"] == "markdown":
             view.text, view.html = value, render_markdown(value)
         elif spec["kind"] == "table":
-            view.columns = spec["columns"]
             view.rows = [
                 [cell_text(column, row.get(column["key"])) for column in spec["columns"]]
                 for row in value
@@ -280,7 +289,6 @@ async def value_views(
                 view.totals = [found.get(column["key"], "") for column in spec["columns"]]
         else:
             view.text = cell_text(spec, value)
-        views.append(view)
     return views
 
 
@@ -288,6 +296,8 @@ def body_text(views: Sequence[ValueView]) -> str:
     """검색에 쓰려고 글의 본문에 담는 사본."""
     lines = []
     for view in views:
+        if view.empty:
+            continue
         if view.kind == "file":
             text = ", ".join(file.file_name for file in view.files)
         elif view.kind == "table":
