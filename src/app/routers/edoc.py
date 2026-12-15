@@ -41,7 +41,7 @@ from app.services import edoc as engine
 from app.services import edoc_forms as forms
 from app.services import edoc_handoff as handoff
 from app.services import suggest as suggestions
-from app.services.approvals import people_rows, search_people
+from app.services.approvals import people_rows, primary_departments, search_people
 from app.services.audit import record_audit
 from app.services.dispatch import copy_files
 from app.services.edoc_rules import MAX_PEOPLE, EdocError, clean_line, parse_values, pass_values
@@ -601,6 +601,7 @@ async def read(
         department=department,
         steps=steps,
         people=names,
+        places=await primary_departments(session, ids),
         references=await people_rows(session, references),
         views=await engine.value_views(session, post_id, fields, edoc.values),
         attachments=[

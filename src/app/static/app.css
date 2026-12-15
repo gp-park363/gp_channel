@@ -909,13 +909,6 @@ a.button:not(.primary):not(.soft):not(.mine):hover { background: color-mix(in sr
 .edoc-table-scroll td input, .edoc-table-scroll td select { font-size: 14px; min-height: 38px; min-width: 110px; padding: 4px 10px; width: 100%; }
 .edoc-table-scroll td button { border-radius: 8px; font-size: 13px; min-height: 32px; padding: 0 8px; white-space: nowrap; }
 .edoc-columns { margin-left: 14px; }
-.edoc-progress { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 14px 0; padding: 0; }
-.edoc-progress li { background: var(--fill); border: 1.5px solid transparent; border-radius: var(--radius-sm); display: flex; flex-direction: column; font-size: 14px; gap: 2px; min-width: 110px; padding: 8px 12px; }
-.edoc-progress li.is-current { border-color: var(--accent); }
-.edoc-progress li.is-rejected .edoc-step-status { color: var(--danger-text); }
-.edoc-progress li.is-approved .edoc-step-status { color: var(--ok-text); }
-.edoc-step-status { font-size: 13px; font-weight: 600; }
-.edoc-progress time { font-size: 12px; }
 @media (max-width: 720px) {
   .edoc-link { grid-template-columns: minmax(0, 1fr) auto; }
   .edoc-link .mail-title { align-items: flex-start; flex-direction: column; gap: 2px; grid-column: 1 / -1; grid-row: 2; }
@@ -955,7 +948,6 @@ a.button:not(.primary):not(.soft):not(.mine):hover { background: color-mix(in sr
 .edoc-rounds details[open] > summary::before { content: "▾"; }
 .edoc-round { border-left: 3px solid var(--line); margin: 4px 0 10px 4px; padding-left: 14px; }
 .edoc-rounds .edoc-round h3 { color: var(--text); font-size: 16px; margin: 0; padding: 0; }
-.edoc-round-steps { font-size: 14px; list-style: none; margin: 0; padding: 0; }
 .edoc-form-tabs [role=tab] { font-size: 16px; min-height: 46px; padding: 0 18px; }
 /* 양식의 작성 안내 */
 .edoc-guide { background: var(--accent-soft); border-radius: var(--radius-sm); font-size: 14px; padding: 12px 16px; }
@@ -978,26 +970,39 @@ a.button:not(.primary):not(.soft):not(.mine):hover { background: color-mix(in sr
 .edoc-view .mail-header { background: var(--panel); border-left: 4px solid var(--accent); border-radius: var(--radius-sm); padding: 16px 18px; }
 .edoc-view .mail-header dt { color: var(--text-2); }
 .edoc-view .edoc-part { color: var(--text); margin: 8px 0 0; padding: 0 0 8px; }
-.edoc-view .edoc-progress { margin: 0; }
-/* 문서의 내용은 기안 화면의 입력 칸처럼 상자에 값을 담는다. 이름은 왼쪽에, 표만 위에 둔다. */
-.edoc-values { display: flex; flex-direction: column; gap: 14px; margin: 0; }
-.edoc-values > div { align-items: start; display: grid; gap: 6px 16px; grid-template-columns: 140px minmax(0, 1fr); min-width: 0; }
-.edoc-values > .wide { grid-template-columns: minmax(0, 1fr); }
-.edoc-values dt { color: var(--text-2); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
-.edoc-values > :not(.wide) > dt { padding-top: 13px; }
-.edoc-values > :not(.wide) > dd { grid-column: 2; }
-.edoc-values dd { margin: 0; }
-.edoc-value { background: var(--fill); border-radius: var(--radius-sm); min-height: 48px; overflow-wrap: anywhere; padding: 11px 14px; }
-.edoc-value.is-long { min-height: 96px; }
+/* 문서의 내용은 이름 칸과 값 칸을 나눈 표(그리드)로 보인다. 넓은 화면은 한 줄에 두 항목이다. */
+.edoc-values { border: 1px solid var(--line); border-radius: var(--radius-sm); border-bottom: 0; display: grid; grid-template-columns: 130px minmax(0, 1fr) 130px minmax(0, 1fr); margin: 0; overflow: hidden; }
+.edoc-values > div { display: contents; }
+.edoc-values dt, .edoc-values dd { border-bottom: 1px solid var(--line); margin: 0; min-width: 0; padding: 10px 14px; }
+.edoc-values dt { background: var(--panel); border-right: 1px solid var(--line); color: var(--text-2); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.edoc-values dd { overflow-wrap: anywhere; }
+.edoc-values > .left > dd { border-right: 1px solid var(--line); }
+.edoc-values > .full > dd { grid-column: span 3; }
 .edoc-value.num { text-align: right; }
 .edoc-values .attachments { margin: 0; }
-.edoc-options { display: flex; flex-direction: column; gap: 8px; padding: 11px 0; }
-.edoc-options .check { color: var(--text-3); font-size: 16px; }
+.edoc-options { display: flex; flex-direction: column; gap: 4px; }
+.edoc-options .check { color: var(--text-3); font-size: 14px; }
 .edoc-options .is-chosen { color: var(--text); font-weight: 600; }
 .edoc-options .is-chosen > [aria-hidden] { color: var(--accent-text); }
-.edoc-table-scroll td .edoc-value { font-size: 14px; min-height: 38px; min-width: 80px; padding: 8px 10px; }
+.edoc-values .edoc-table-scroll { padding: 4px 8px; }
+.edoc-values .edoc-table-scroll td .edoc-value { background: none; min-height: 0; min-width: 0; padding: 0; }
+/* 결재선 표 */
+.edoc-line-table { border: 1px solid var(--line); border-collapse: separate; border-radius: var(--radius-sm); border-spacing: 0; font-size: 14px; overflow: hidden; width: 100%; }
+.edoc-line-table th, .edoc-line-table td { border-bottom: 1px solid var(--line); padding: 8px 12px; text-align: left; }
+.edoc-line-table td:first-child { font-size: 14px; font-weight: 400; min-width: 0; text-align: left; white-space: nowrap; width: 1%; }
+.edoc-line-table tbody tr:last-child td { border-bottom: 0; }
+.edoc-line-table td:last-child { white-space: nowrap; }
+.edoc-line-table tr.is-current td { background: var(--accent-soft); }
+.edoc-line-table .edoc-step-status { font-weight: 600; }
+.edoc-line-table .is-approved .edoc-step-status { color: var(--ok-text); }
+.edoc-line-table .is-rejected .edoc-step-status { color: var(--bad-text); }
+.edoc-line-table .is-current .edoc-step-status { color: var(--accent-text); }
+.edoc-round .edoc-line-table { font-size: 13px; }
 @media (max-width: 720px) {
-  .edoc-values > :not(.wide) { gap: 6px 10px; grid-template-columns: 84px minmax(0, 1fr); }
-  .edoc-values .edoc-table-scroll tbody tr { background: none; border: 1.5px solid var(--line); }
-  .edoc-table-scroll td .edoc-value { flex: 1; min-width: 0; }
+  .edoc-values { grid-template-columns: 96px minmax(0, 1fr); }
+  .edoc-values > .full > dd { grid-column: auto; }
+  .edoc-values > .left > dd { border-right: 0; }
+  .edoc-values .edoc-table-scroll tbody tr { background: none; border: 1px solid var(--line); }
+  .edoc-line-table th, .edoc-line-table td { padding: 8px; }
+  .edoc-line-table td:last-child time { font-size: 12px; }
 }

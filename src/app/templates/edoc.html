@@ -1,6 +1,6 @@
 {% extends "edoc_page.html" %}
 {% from "partials/tones.html" import edoc_tone, handoff_tone %}
-{% from "partials/edoc_content.html" import edoc_values, step_comments %}
+{% from "partials/edoc_content.html" import edoc_values, step_comments, step_table %}
 {% from "partials/flow_fields.html" import people_picker %}
 {% from "partials/edoc_fields.html" import handoff_fields %}
 {% block title %}{{ post.title }} · 결재 · 바로채널{% endblock %}
@@ -26,17 +26,7 @@
   {% if revision %}<p class="edoc-note">{{ "이 문서를 고치고 있습니다. 다시 상신하기 전까지 다른 사람에게는 아래 내용만 보입니다." if is_drafter else "기안자가 고치고 있습니다. 아래는 마지막으로 상신한 내용입니다." }}</p>{% endif %}
   {% if steps %}
   <h3 class="edoc-part">결재선</h3>
-  <ol class="edoc-progress" aria-label="결재선">
-    {% for step in steps %}
-    {% set current = edoc.status == "in_progress" and step.step_no == edoc.current_step and step.status == "waiting" %}
-    <li class="is-{{ step.status }}{% if current %} is-current{% endif %}">
-      <small class="muted">{{ step.step_no }}. {{ step_kinds[step.kind] }}</small>
-      <strong>{{ people[step.user_id].name }}</strong>
-      <span class="edoc-step-status">{% if step.status == "approved" %}{{ "동의" if step.kind == "agree" else "승인" }}{% elif step.status == "rejected" %}반려{% elif current %}{{ "차례" if people[step.user_id].is_active else "멈춤(비활성)" }}{% elif edoc.status == "in_progress" %}대기{% else %}진행 안 함{% endif %}</span>
-      {% if step.acted_at %}<time class="muted">{{ step.acted_at|time }}</time>{% endif %}
-    </li>
-    {% endfor %}
-  </ol>
+  {{ step_table(steps, people, places, step_kinds, edoc.current_step if edoc.status == "in_progress" else None) }}
   {{ step_comments(steps, people) }}
   {% endif %}
   {% if views or attachments %}<h3 class="edoc-part">내용</h3>{% endif %}
@@ -60,9 +50,7 @@
     <summary><strong>{{ one.row.round }}차 상신</strong> <span class="tag {{ edoc_tone(one.row.status) }}">{{ statuses[one.row.status] }}</span> <span class="muted">{{ one.row.submitted_at|time }} → {{ one.row.closed_at|time }}</span></summary>
     <div class="stack edoc-round">
       <h3>{{ one.row.title }}</h3>
-      <ul class="edoc-round-steps">
-        {% for step in one.steps %}<li><span class="muted">{{ step.step_no }}. {{ step_kinds[step.kind] }}</span> {{ people[step.user_id].name }} · {% if step.status == "approved" %}{{ "동의" if step.kind == "agree" else "승인" }}{% elif step.status == "rejected" %}반려{% else %}진행 안 함{% endif %}{% if step.acted_at %} <time class="muted">{{ step.acted_at|time }}</time>{% endif %}</li>{% endfor %}
-      </ul>
+      {{ step_table(one.steps, people, places, step_kinds) }}
       {{ step_comments(one.steps, people) }}
       {{ edoc_values(one.views) }}
       {% with v = {"attachments": one.attachments} %}{% include "partials/attachment_list.html" %}{% endwith %}

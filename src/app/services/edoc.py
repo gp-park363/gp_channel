@@ -283,7 +283,7 @@ async def value_views(
         if spec["kind"] == "multiselect":
             view.options = [(one, one in (value or [])) for one in spec["options"]]
         elif spec["kind"] == "check":
-            view.options = [(spec["label"], bool(value))]
+            view.options = [("예" if value else "아니오", bool(value))]
         elif spec["kind"] == "table":
             view.columns = spec["columns"]
         views.append(view)

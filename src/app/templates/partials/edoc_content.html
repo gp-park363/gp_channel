@@ -1,12 +1,18 @@
 {# 문서의 내용과 결재 의견. 지금 내용과 지난 차수의 이력이 함께 쓴다. 내용은 기안 화면의 입력 칸처럼 보인다. #}
 {% from "partials/flow_values.html" import flow_files %}
 {% macro edoc_link(url) %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% endmacro %}
+{# 내용은 이름 칸과 값 칸을 나눈 표(그리드)로 보인다. 넓은 화면은 한 줄에 두 항목씩 두고,
+   여러 줄 글·표·파일처럼 긴 항목과 짝이 없는 항목은 한 줄을 다 쓴다. #}
 {% macro edoc_values(views) %}
   {% if views %}
+  {% set state = namespace(col=0) %}
   <dl class="edoc-values">
     {% for value in views %}
-    <div{% if value.kind == "table" %} class="wide"{% endif %}>
-      <dt{% if value.kind == "check" %} class="sr-only"{% endif %}>{{ value.label }}</dt>
+    {% set long = value.kind in ("markdown", "table", "file") %}
+    {% set next_long = not loop.last and views[loop.index].kind in ("markdown", "table", "file") %}
+    {% set full = long or (state.col == 0 and (loop.last or next_long)) %}
+    <div class="{{ 'full' if full else ('left' if state.col == 0 else 'right') }}">
+      <dt>{{ value.label }}</dt>
       {% if value.options %}
       <dd class="edoc-options">{% for name, chosen in value.options %}<span class="check{% if chosen %} is-chosen{% endif %}"><span aria-hidden="true">{{ "☑" if chosen else "☐" }}</span> {{ name }}<span class="sr-only"> {{ "선택함" if chosen else "선택 안 함" }}</span></span>{% endfor %}</dd>
       {% elif value.empty %}<dd class="edoc-value muted">-</dd>
@@ -21,9 +27,28 @@
       </table></dd>
       {% else %}<dd class="edoc-value{% if value.kind in ("number", "money") %} num{% endif %}">{{ value.text }}</dd>{% endif %}
     </div>
+    {% set state.col = 0 if full else 1 - state.col %}
     {% endfor %}
   </dl>
   {% endif %}
+{% endmacro %}
+{# 결재선 표: 순서, 소속, 이름, 결과, 시간. live는 진행 중인 문서의 지금 차례 번호다(지난 차수는 None). #}
+{% macro step_table(steps, people, places, kinds, live=None) %}
+<table class="edoc-line-table">
+  <thead><tr><th scope="col">순서</th><th scope="col">소속</th><th scope="col">이름</th><th scope="col">결과</th><th scope="col">시간</th></tr></thead>
+  <tbody>
+    {% for step in steps %}
+    {% set current = live is not none and step.step_no == live and step.status == "waiting" %}
+    <tr class="is-{{ step.status }}{% if current %} is-current{% endif %}">
+      <td class="num">{{ step.step_no }} <small class="muted">{{ kinds[step.kind] }}</small></td>
+      <td>{{ places.get(step.user_id, "") or "-" }}</td>
+      <td><strong>{{ people[step.user_id].name }}</strong></td>
+      <td class="edoc-step-status">{% if step.status == "approved" %}{{ "동의" if step.kind == "agree" else "승인" }}{% elif step.status == "rejected" %}반려{% elif current %}{{ "차례" if people[step.user_id].is_active else "멈춤(비활성)" }}{% elif live is not none %}대기{% else %}진행 안 함{% endif %}</td>
+      <td>{% if step.acted_at %}<time>{{ step.acted_at|time }}</time>{% else %}-{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
 {% endmacro %}
 {% macro step_comments(steps, people) %}
   {% for step in steps if step.comment %}
