@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 from app.services import flow_rules
@@ -45,7 +45,14 @@ COLUMN_KINDS = {
     "date": "날짜",
     "select": "선택",
     "link": "링크",
+    "formula": "계산",
 }
+# 계산 열은 같은 행의 두 열, 또는 한 열과 고정 수를 셈한다.
+FORMULA_OPS = {"*": "×", "/": "÷", "+": "+", "-": "−"}
+FORMULA_RESULTS = {"number": "숫자", "money": "금액(원)"}
+# 합계를 내는 열과 부분합의 기준이 될 수 있는 첫 열
+NUMERIC_KINDS = ("number", "money", "formula")
+GROUP_KINDS = ("text", "select", "date")
 STEP_KINDS = {"approve": "결재", "agree": "합의"}
 ASSIGN_KINDS = {
     "drafter_head": "기안 부서장",
@@ -162,7 +169,48 @@ def _clean_one(raw: object, keys: Keys, used: set[str]) -> dict:
         result["columns"] = [
             clean_field(row, keys, used, f"'{result['label']}' 표의", COLUMN_KINDS) for row in rows
         ]
+        for row, column in zip(rows, result["columns"], strict=True):
+            if column["kind"] == "formula":
+                _clean_formula(row, column, result["columns"])
+        result["subtotal"] = bool(raw.get("subtotal"))
     return result
+
+
+def _clean_formula(raw: Mapping, column: dict, columns: Sequence[Mapping]) -> None:
+    """계산 열. 편집 화면은 셈할 열을 보낸 목록의 순번으로, 저장된 정의는 열 번호로 가리킨다.
+
+    새로 더한 열도 바로 고를 수 있게 순번을 받고, 저장할 때 번호로 바꾼다.
+    가리키는 열이 없으면 비워 두고 발행할 때 막는다(check_publish).
+    """
+    keys = [one["key"] for one in columns]
+
+    def ref(value: object) -> str | None:
+        if type(value) is int and 0 <= value < len(keys):
+            return keys[value]
+        return value if isinstance(value, str) and value in keys else None
+
+    op, result = raw.get("op") or "*", raw.get("result") or "number"
+    if op not in FORMULA_OPS or result not in FORMULA_RESULTS:
+        raise EdocError("설정 형식이 맞지 않습니다.")
+    where = f"'{column['label']}'"
+    right = ref(raw.get("right"))
+    constant = None if right else clean_number(raw.get("constant"), f"{where} 고정 수")
+    try:
+        decimals = int(raw.get("decimals") or 0) if result == "number" else 0
+    except (TypeError, ValueError) as error:
+        raise EdocError(f"{where}: 소수 자릿수를 확인해 주세요.") from error
+    if not 0 <= decimals <= 6:
+        raise EdocError(f"{where}: 소수 자릿수는 6까지입니다.")
+    column |= {
+        "required": False,
+        "left": ref(raw.get("left")),
+        "op": op,
+        "right": right,
+        "constant": constant,
+        "result": result,
+        "unit": clean_text(raw, "unit", 20, f"{where} 단위") if result == "number" else "",
+        "decimals": decimals,
+    }
 
 
 def _clean_step(raw: object, keys: Keys, used: set[str]) -> dict:
@@ -290,7 +338,7 @@ def _pass_rows(source: Mapping, target: Mapping, rows: Sequence[Mapping]) -> lis
     pairs = [
         (known[one["label"], one["kind"]], one)
         for one in target["columns"]
-        if (one["label"], one["kind"]) in known
+        if (one["label"], one["kind"]) in known and one["kind"] != "formula"
     ]
     found = []
     for row in rows:
@@ -302,7 +350,7 @@ def _pass_rows(source: Mapping, target: Mapping, rows: Sequence[Mapping]) -> lis
             if value not in (None, ""):
                 cells[column["key"]] = value
         if cells:
-            found.append(cells)
+            found.append(compute(target["columns"], cells))
     return found
 
 
@@ -367,6 +415,30 @@ def clean_definition(raw: object, earlier: Iterable[Mapping]) -> dict:
         raise EdocError(str(error)) from error
 
 
+def _check_table(spec: Mapping) -> None:
+    """계산 열은 숫자·금액 열이나 자기보다 앞의 계산 열만 셈한다. 그래야 순서대로 한 번에 낸다."""
+    columns = spec["columns"]
+    for at, column in enumerate(columns):
+        if column["kind"] != "formula":
+            continue
+        before = {
+            one["key"]
+            for index, one in enumerate(columns)
+            if one["kind"] in ("number", "money") or one["kind"] == "formula" and index < at
+        }
+        if column["left"] not in before or column["right"] and column["right"] not in before:
+            raise EdocError(f"'{column['label']}': 계산할 열을 다시 골라 주세요.")
+        if not column["right"] and column["constant"] is None:
+            raise EdocError(f"'{column['label']}': 셈할 고정 수를 적어 주세요.")
+    if spec.get("subtotal"):
+        if columns[0]["kind"] not in GROUP_KINDS:
+            raise EdocError(f"'{spec['label']}': 부분합은 첫 열이 글·선택·날짜일 때 냅니다.")
+        if not any(one["kind"] in NUMERIC_KINDS for one in columns):
+            raise EdocError(
+                f"'{spec['label']}': 부분합을 내려면 숫자·금액·계산 열이 있어야 합니다."
+            )
+
+
 def check_publish(definition: Mapping, active: set[int], departments: set[int]) -> None:
     """발행할 때의 검사. active는 활성 사용자, departments는 있는 소속이다."""
     for spec in definition["fields"]:
@@ -375,6 +447,8 @@ def check_publish(definition: Mapping, active: set[int], departments: set[int]) 
                 raise EdocError(f"'{one['label']}': 선택지를 적어 주세요.")
         if spec["kind"] == "table" and not spec["columns"]:
             raise EdocError(f"'{spec['label']}': 표의 열을 하나 이상 더해 주세요.")
+        if spec["kind"] == "table":
+            _check_table(spec)
         if spec.get("scope") == "listed" and spec.get("department_id") not in departments:
             raise EdocError(f"'{spec['label']}': 사용자를 고를 부서를 정해 주세요.")
     if set(definition["departments"]) - departments:
@@ -426,6 +500,7 @@ def _table_rows(spec: Mapping, raw: str) -> list[dict]:
         raise EdocError(f"{spec['label']}: 표의 형식이 맞지 않습니다.") from error
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise EdocError(f"{spec['label']}: 표의 형식이 맞지 않습니다.")
+    entered = {one["key"] for one in spec["columns"] if one["kind"] != "formula"}
     found = []
     for row in rows:
         cells = {}
@@ -434,7 +509,8 @@ def _table_rows(spec: Mapping, raw: str) -> list[dict]:
             if not isinstance(value, str):
                 raise EdocError(f"{spec['label']}: 표의 형식이 맞지 않습니다.")
             cells[column["key"]] = value.strip()
-        if any(cells.values()):
+        # 계산 열은 서버가 다시 내므로 빈 행인지 볼 때 세지 않는다.
+        if any(value for key, value in cells.items() if key in entered):
             found.append(cells)
     if len(found) > MAX_ROWS:
         raise EdocError(f"{spec['label']}: {MAX_ROWS}행까지 쓸 수 있습니다.")
@@ -512,9 +588,12 @@ def parse_values(fields: Sequence[dict], data: FormData, *, require: bool) -> Pa
                 where = [
                     {**one, "label": f"{label} {number}행 {one['label']}"}
                     for one in spec["columns"]
+                    if one["kind"] != "formula"
                 ]
                 cells = FormData({col: [cell] for col, cell in row.items()})
-                value.append(parse_values(where, cells, require=require).values)
+                value.append(
+                    compute(spec["columns"], parse_values(where, cells, require=require).values)
+                )
         else:
             try:
                 values, people = flow_rules.parse_values([spec], data, require=require)
@@ -542,7 +621,7 @@ def cell_text(spec: Mapping, value: object) -> str:
     """글로 풀 수 있는 값. 사람, 부서, 파일, 표는 부르는 쪽이 이름을 찾아 푼다."""
     if value in (None, ""):
         return ""
-    kind = spec["kind"]
+    kind = spec["result"] if spec["kind"] == "formula" else spec["kind"]
     if kind == "money":
         return f"{format_number(value)}원"
     if kind == "number":
@@ -557,14 +636,81 @@ def cell_text(spec: Mapping, value: object) -> str:
     return str(value)
 
 
+def compute(columns: Sequence[Mapping], row: Mapping) -> dict:
+    """표 한 행의 계산 열을 왼쪽부터 채운다. 기안자가 보낸 값은 쓰지 않는다."""
+    found = {key: value for key, value in row.items()}
+    for column in columns:
+        if column["kind"] == "formula":
+            found.pop(column["key"], None)
+            value = _formula(column, found)
+            if value is not None:
+                found[column["key"]] = value
+    return found
+
+
+def _formula(column: Mapping, row: Mapping) -> str | None:
+    """셈할 값이 비었거나 0으로 나누면 비운다. 금액은 원 단위로, 숫자는 정한 자릿수로 반올림한다."""
+    left = row.get(column["left"]) if column["left"] else None
+    right = row.get(column["right"]) if column["right"] else column["constant"]
+    if left in (None, "") or right in (None, ""):
+        return None
+    try:
+        a, b = Decimal(left), Decimal(right)
+        if column["op"] == "/" and b == 0:
+            return None
+        if column["op"] == "*":
+            found = a * b
+        elif column["op"] == "/":
+            found = a / b
+        else:
+            found = a + b if column["op"] == "+" else a - b
+        decimals = 0 if column["result"] == "money" else column["decimals"]
+        found = found.quantize(Decimal(1).scaleb(-decimals), ROUND_HALF_UP)
+    except InvalidOperation:
+        return None
+    return format(found + 0, "f")  # -0을 0으로
+
+
 def totals(spec: Mapping, rows: Sequence[Mapping]) -> dict[str, str]:
-    """표의 숫자·금액 열 합계."""
+    """표의 숫자·금액·계산 열 합계."""
     found = {}
     for column in spec["columns"]:
-        if column["kind"] in ("number", "money"):
+        if column["kind"] in NUMERIC_KINDS:
             numbers = [Decimal(row[column["key"]]) for row in rows if row.get(column["key"])]
             found[column["key"]] = cell_text(column, format(sum(numbers, Decimal(0)), "f"))
     return found
+
+
+def subtotals(spec: Mapping, rows: Sequence[Mapping]) -> list[tuple[str, list[int], dict]]:
+    """첫 열의 값이 같은 행끼리의 부분합 [(이름, 행 순번, 합계)].
+
+    떨어져 있어도 같은 값은 한 묶음이다. 선택 열이면 선택지 순서로, 아니면 처음 나온 순서로
+    두고, 첫 열이 빈 행은 맨 뒤에 모은다. 묶음이 하나뿐이면 합계와 같으니 내지 않는다.
+    """
+    columns = spec["columns"]
+    if (
+        not spec.get("subtotal")
+        or not columns
+        or columns[0]["kind"] not in GROUP_KINDS
+        or not any(one["kind"] in NUMERIC_KINDS for one in columns)
+    ):
+        return []
+    first = columns[0]
+    groups: dict[str, list[int]] = {}
+    for at, row in enumerate(rows):
+        groups.setdefault(row.get(first["key"]) or "", []).append(at)
+    if len(groups) < 2:
+        return []
+    rank = {one: at for at, one in enumerate(first.get("options") or [])}
+    order = sorted(groups, key=lambda one: (one == "", rank.get(one, len(rank))))
+    return [
+        (
+            cell_text(first, name) or "(빈 값)",
+            groups[name],
+            totals(spec, [rows[i] for i in groups[name]]),
+        )
+        for name in order
+    ]
 
 
 # 결재선 ----------------------------------------------------------------------------------------

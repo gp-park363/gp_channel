@@ -10,6 +10,12 @@
   const toRows = (ids) => (ids || []).map((id) => data.people[id]).filter(Boolean);
   definition.references = toRows(definition.references);
   definition.steps.forEach((step) => { step.people = toRows(step.people); });
+  // 계산 열이 셈할 열은 화면에서는 열 자체를 들고 있다가 보낼 때 순번으로 바꾼다.
+  // 그래야 새로 더한 열도 바로 고르고, 열의 순서를 바꿔도 이어진다.
+  definition.fields.filter((field) => field.kind === "table").forEach((field) => (field.columns || []).forEach((column) => {
+    if (column.kind !== "formula") return;
+    ["left", "right"].forEach((name) => { column[name] = field.columns.find((one) => one.key === column[name]) || null; });
+  }));
   let dirty = false;
 
   function make(tag, props = {}, ...children) {
@@ -117,15 +123,47 @@
     ];
   }
 
+  // 계산 열이 셈할 수 있는 열: 숫자·금액 열과 자기보다 앞의 계산 열
+  function operand(rows, column, name, label, allowConstant) {
+    const at = rows.indexOf(column);
+    const usable = rows.filter((one, index) => one !== column
+      && (one.kind === "number" || one.kind === "money" || (one.kind === "formula" && index < at)));
+    const select = make("select", {}, make("option", { value: "", textContent: allowConstant ? "고정 수" : "열을 고르세요" }),
+      ...usable.map((one) => make("option", { value: String(rows.indexOf(one)), textContent: one.label || `${rows.indexOf(one) + 1}번째 열` })));
+    select.value = usable.includes(column[name]) ? String(rows.indexOf(column[name])) : "";
+    select.setAttribute("aria-label", label);
+    select.addEventListener("change", () => { column[name] = select.value ? rows[Number(select.value)] : null; redraw(); });
+    return select;
+  }
+
+  function formulaSettings(rows, column) {
+    column.op = column.op || "*";
+    column.result = column.result || "number";
+    const parts = [
+      operand(rows, column, "left", "계산할 첫 열", false),
+      choice(column, "op", "셈", data.formulaOps),
+      operand(rows, column, "right", "계산할 둘째 열", true),
+    ];
+    if (!column.right) parts.push(textInput(column, "constant", "고정 수", { inputMode: "decimal" }));
+    parts.push(choice(column, "result", "결과 종류", data.formulaResults, redraw));
+    if (column.result === "number") {
+      parts.push(textInput(column, "unit", "단위", { maxLength: 20 }),
+        textInput(column, "decimals", "소수 자릿수", { type: "number", min: 0, max: 6 }));
+    }
+    return [make("div", { className: "row wrap" }, ...parts),
+      make("p", { className: "muted", textContent: "기안자는 입력하지 않고, 같은 행의 값으로 자동 계산됩니다. 금액은 원 단위로 반올림합니다." })];
+  }
+
   function columnRow(rows, column, index) {
     const row = make("li", { className: "flow-item" }, make("div", { className: "flow-item-head" },
       textInput(column, "label", "열 이름", { maxLength: 50 }),
       choice(column, "kind", "열 종류", data.columnKinds, redraw),
-      check(column, "required", "필수"),
+      ...(column.kind === "formula" ? [] : [check(column, "required", "필수")]),
       ...buttons(rows, index, column.label || "열")));
     const more = make("div", { className: "flow-item-more" });
     if (column.kind === "select") more.append(lines(column, "options", "선택지"));
     if (column.kind === "number") more.append(...numberSettings(column));
+    if (column.kind === "formula") more.append(...formulaSettings(rows, column));
     if (more.children.length) row.append(more);
     return row;
   }
@@ -155,7 +193,8 @@
       const add = make("button", { type: "button", className: "link", textContent: "+ 열 추가" });
       add.disabled = field.columns.length >= limits.columns;
       add.addEventListener("click", () => { field.columns.push({ kind: "text", label: "", required: false }); redraw(); });
-      row.append(make("ul", { className: "flow-items edoc-columns" }, ...field.columns.map((one, at) => columnRow(field.columns, one, at))), make("div", {}, add));
+      row.append(make("ul", { className: "flow-items edoc-columns" }, ...field.columns.map((one, at) => columnRow(field.columns, one, at))),
+        make("div", { className: "row wrap" }, add, check(field, "subtotal", "첫 열이 같은 행끼리 부분합 보이기")));
     }
     return row;
   }
@@ -316,8 +355,15 @@
   document.body.addEventListener("htmx:configRequest", (event) => {
     if (!form.contains(event.detail.elt) || !/\/(draft|publish)$/.test(event.detail.path)) return;
     const ids = (rows) => (rows || []).map((person) => person.id);
+    const index = (columns, one) => (columns.includes(one) ? columns.indexOf(one) : null);
+    const fields = definition.fields.map((field) => (field.kind !== "table" ? field : {
+      ...field,
+      columns: (field.columns || []).map(({ left, right, ...one }) => (one.kind !== "formula" ? one
+        : { ...one, left: index(field.columns, left), right: index(field.columns, right) })),
+    }));
     const payload = JSON.stringify({
       ...definition,
+      fields,
       references: ids(definition.references),
       steps: definition.steps.map((step) => ({ ...step, people: ids(step.people) })),
     });

@@ -334,8 +334,9 @@ def test_form_is_created_published_and_used(office) -> None:
         {"kind": kind, "label": label, "required": False, "options": ["가", "나"]}
         for kind, label in rules.FIELD_KINDS.items()
     ]
+    # 계산 열은 둘째 열(숫자)에 고정 수를 곱한다.
     every[-1]["columns"] = [
-        {"kind": kind, "label": label, "options": ["가"]}
+        {"kind": kind, "label": label, "options": ["가"], "left": 1, "constant": "2"}
         for kind, label in rules.COLUMN_KINDS.items()
     ]
     raw = definition(name="구매", fields=every, steps=[HEAD, agree_step()], allow_extra=True)
@@ -738,6 +739,136 @@ def test_values_are_shown_and_checked(office) -> None:
         {"title": " "},
     ):
         assert draft(kim, form, **bad).status_code == 400, bad
+
+
+def _goods(**table) -> dict:
+    """구분(선택)·단가·수량·금액(계산) 표"""
+
+    def column(number, kind, label, **extra):
+        return {"key": f"f{number}", "kind": kind, "label": label, "required": False, **extra}
+
+    return {
+        **column(2, "table", "품목"),
+        "subtotal": True,
+        "columns": [
+            column(3, "select", "구분", options=["전산", "가구"]),
+            column(4, "money", "단가"),
+            column(5, "number", "수량", unit="개", decimals=0, min=None, max=None),
+            column(
+                6,
+                "formula",
+                "금액",
+                left="f4",
+                op="*",
+                right="f5",
+                constant=None,
+                result="money",
+                unit="",
+                decimals=0,
+            ),
+        ],
+        **table,
+    }
+
+
+def test_formula_and_subtotal_rules() -> None:
+    raw = definition(
+        fields=[
+            TEXT,
+            {
+                **_goods(),
+                "columns": [
+                    {"kind": "text", "label": "구분"},
+                    {"kind": "number", "label": "공급가"},
+                    {
+                        "kind": "formula",
+                        "label": "세액",
+                        "left": 1,
+                        "op": "*",
+                        "constant": "0.1",
+                        "result": "number",
+                        "decimals": 1,
+                    },
+                    {
+                        "kind": "formula",
+                        "label": "합계",
+                        "left": 1,
+                        "op": "+",
+                        "right": 2,
+                        "result": "money",
+                        "required": True,
+                    },
+                ],
+            },
+        ]
+    )
+    cleaned = rules.clean_definition(raw, [])["fields"][1]
+    rules._check_table(cleaned)
+    supply, tax, total = (one["key"] for one in cleaned["columns"][1:])
+    assert (
+        cleaned["columns"][2] | {"left": supply, "right": None, "constant": "0.1"}
+        == cleaned["columns"][2]
+    )
+    assert cleaned["columns"][3]["right"] == tax and cleaned["columns"][3]["required"] is False
+    first = cleaned["columns"][0]["key"]
+    row = rules.compute(cleaned["columns"], {first: "가", supply: "1234.5", total: "999"})
+    assert (row[tax], row[total]) == ("123.5", "1358")
+    assert rules.compute(cleaned["columns"], {supply: ""}) == {supply: ""}
+    rows = [
+        {first: "나", supply: "10"},
+        {supply: "5"},
+        {first: "가", supply: "1"},
+        {first: "나", supply: "2"},
+    ]
+    rows = [rules.compute(cleaned["columns"], one) for one in rows]
+    groups = rules.subtotals(cleaned, rows)
+    assert [(name, at, sums[supply]) for name, at, sums in groups] == [
+        ("나", [0, 3], "12"),
+        ("가", [2], "1"),
+        ("(빈 값)", [1], "5"),
+    ]
+    assert rules.subtotals(cleaned, rows[:1]) == []
+    assert rules.subtotals({**cleaned, "subtotal": False}, rows) == []
+    # 나눌 수 없거나 셈할 열이 맞지 않으면 비우거나 막는다.
+    divide = {**cleaned["columns"][2], "op": "/", "constant": "0"}
+    assert rules.compute([divide], {supply: "3"}) == {supply: "3"}
+    for bad in (
+        {"right": total},  # 뒤에 있는 계산 열
+        {"left": None},
+        {"right": None, "constant": None},
+        {"left": first},  # 글 열
+    ):
+        columns = [*cleaned["columns"][:2], {**cleaned["columns"][2], **bad}, cleaned["columns"][3]]
+        with pytest.raises(EdocError):
+            rules._check_table({**cleaned, "columns": columns})
+    with pytest.raises(EdocError):
+        rules._check_table({**cleaned, "columns": cleaned["columns"][1:]})  # 첫 열이 숫자
+    # 다음 문서로 넘길 때 계산 열은 옮기지 않고 받는 양식의 식으로 다시 낸다.
+    source = {"columns": [{"key": "x", "kind": "number", "label": "공급가"}, cleaned["columns"][3]]}
+    moved = rules._pass_rows(source, cleaned, [{"x": "100", total: "1"}])
+    assert moved == [{supply: "100", tax: "10.0", total: "110"}]
+
+
+def test_formula_is_computed_by_server_and_subtotals_shown(office) -> None:
+    form = add_form(fields=[TEXT, _goods()])
+    kim = browser(office.kim)
+    rows = [
+        {"f3": "가구", "f4": "200,000", "f5": "2", "f6": "1"},
+        {"f3": "전산", "f4": "1,500,000", "f5": "3"},
+        {"f3": "가구", "f4": "50000", "f5": "1"},
+    ]
+    post_id = submitted(kim, form, v_f2=json.dumps(rows))
+    assert edoc(post_id).values["f2"] == [
+        {"f3": "가구", "f4": "200000", "f5": "2", "f6": "400000"},
+        {"f3": "전산", "f4": "1500000", "f5": "3", "f6": "4500000"},
+        {"f3": "가구", "f4": "50000", "f5": "1", "f6": "50000"},
+    ]
+    page = kim.get(f"/edoc/{post_id}").text
+    assert page.index("전산 소계") < page.index("가구 소계") < page.index("합계")
+    assert "450,000원" in page and "4,950,000원" in page
+    # 계산 열에만 값이 있는 행은 빈 행이다.
+    assert draft(kim, form, v_f2=json.dumps([{"f6": "5"}])).status_code == 200
+    assert edoc(saved(kim, form, v_f2=json.dumps([{"f6": "5"}]))).values.get("f2") is None
 
 
 def test_links_open_from_the_document(office) -> None:

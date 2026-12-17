@@ -51,14 +51,16 @@
   }
   document.querySelectorAll("input[data-link]").forEach(setupLink);
 
-  // 표
+  // 표. 계산 열과 합계는 입력할 때마다 다시 낸다. 저장되는 값은 서버가 다시 계산한다.
   function setupTable(box) {
     const columns = JSON.parse(box.dataset.columns);
     const rows = JSON.parse(box.dataset.rows);
     const hidden = box.querySelector("input[type=hidden]");
     const body = make("tbody");
     const foot = make("tfoot");
-    const numeric = (column) => column.kind === "number" || column.kind === "money";
+    const numeric = (column) => ["number", "money", "formula"].includes(column.kind);
+    const entered = columns.filter((column) => column.kind !== "formula");
+    let outputs = [];
     if (!rows.length) rows.push({});
     // 좁은 화면은 행을 세로로 펼치므로 칸마다 이름을 붙인다.
     function labeled(column, props, ...children) {
@@ -67,19 +69,76 @@
       return node;
     }
 
+    function toNumber(text) {
+      const value = String(text == null ? "" : text).replace(/,/g, "").trim();
+      return value === "" || Number.isNaN(Number(value)) ? null : Number(value);
+    }
+
+    // 소수가 있으면 자릿수 오차가 보이지 않게 반올림한다.
+    function shown(column, value) {
+      if (value === "" || value == null) return "";
+      const text = Number(value).toLocaleString("ko-KR", { maximumFractionDigits: 6 });
+      return column.kind === "formula" && column.result === "money" ? `${text}원` : text;
+    }
+
+    function compute(row) {
+      columns.filter((column) => column.kind === "formula").forEach((column) => {
+        const a = column.left ? toNumber(row[column.left]) : null;
+        const b = column.right ? toNumber(row[column.right]) : toNumber(column.constant);
+        let value = "";
+        if (a !== null && b !== null && !(column.op === "/" && b === 0)) {
+          const scale = 10 ** (column.result === "money" ? 0 : column.decimals || 0);
+          value = String(Math.round({ "*": a * b, "/": a / b, "+": a + b, "-": a - b }[column.op] * scale) / scale);
+        }
+        row[column.key] = value;
+      });
+    }
+
+    function sumRow(name, picked, className) {
+      const cells = columns.map((column, index) => {
+        if (!numeric(column)) return make("td", { textContent: index === 0 ? name : "" });
+        const sum = picked.reduce((total, row) => total + (toNumber(row[column.key]) || 0), 0);
+        return labeled(column, { className: "num", textContent: shown(column, sum) });
+      });
+      return make("tr", { className }, ...cells, make("td"));
+    }
+
+    // 부분합: 첫 열이 같은 행끼리. 선택 열은 선택지 순서, 아니면 처음 나온 순서, 빈 값은 맨 뒤.
+    function groups() {
+      const first = columns[0];
+      if (box.dataset.subtotal === undefined || !first) return [];
+      const found = new Map();
+      rows.filter((row) => entered.some((column) => String(row[column.key] || "").trim()))
+        .forEach((row) => {
+          const name = String(row[first.key] || "").trim();
+          if (!found.has(name)) found.set(name, []);
+          found.get(name).push(row);
+        });
+      if (found.size < 2) return [];
+      const options = first.options || [];
+      const rank = (name) => (options.includes(name) ? options.indexOf(name) : options.length);
+      return [...found.keys()]
+        .sort((a, b) => (a === "") - (b === "") || rank(a) - rank(b))
+        .map((name) => [name || "(빈 값)", found.get(name)]);
+    }
+
     function store() {
+      rows.forEach(compute);
+      outputs.forEach(([node, row, column]) => { node.textContent = shown(column, row[column.key]); });
       hidden.value = JSON.stringify(rows);
       if (!columns.some(numeric)) return;
-      const cells = columns.map((column, index) => {
-        if (!numeric(column)) return make("td", { textContent: index === 0 ? "합계" : "" });
-        // 소수가 있으면 자릿수 오차가 보이지 않게 반올림한다. 저장되는 합계는 서버가 낸다.
-        const sum = rows.reduce((total, row) => total + (Number(String(row[column.key] || "").replace(/,/g, "")) || 0), 0);
-        return labeled(column, { className: "num", textContent: sum.toLocaleString("ko-KR", { maximumFractionDigits: 6 }) });
-      });
-      foot.replaceChildren(make("tr", {}, ...cells, make("td")));
+      foot.replaceChildren(
+        ...groups().map(([name, picked]) => sumRow(`${name} 소계`, picked, "edoc-subtotal")),
+        sumRow("합계", rows));
     }
 
     function cell(row, column, number) {
+      if (column.kind === "formula") {
+        const node = make("output", { className: "num" });
+        node.setAttribute("aria-label", `${number}행 ${column.label}`);
+        outputs.push([node, row, column]);
+        return labeled(column, { className: "num" }, node);
+      }
       let input;
       if (column.kind === "select") {
         input = make("select", {}, make("option", { value: "", textContent: "고르세요" }),
@@ -99,13 +158,14 @@
     }
 
     function draw() {
+      outputs = [];
       body.replaceChildren(...rows.map((row, index) => make("tr", {},
         ...columns.map((column) => cell(row, column, index + 1)),
         make("td", {}, iconButton("빼기", `${index + 1}행 빼기`, rows.length === 1, () => { rows.splice(index, 1); draw(); })))));
       store();
     }
 
-    const head = columns.map((column) => make("th", { scope: "col", textContent: column.label + (column.unit ? ` (${column.unit})` : "") },
+    const head = columns.map((column) => make("th", { scope: "col", className: numeric(column) ? "num" : "", textContent: column.label + (column.unit ? ` (${column.unit})` : "") },
       ...(column.required ? [make("b", { className: "required", textContent: " 필수" })] : [])));
     box.querySelector(".edoc-table-scroll").append(
       make("table", {}, make("thead", {}, make("tr", {}, ...head, make("th", { textContent: "" }))), body, foot));

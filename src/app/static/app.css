@@ -1025,3 +1025,7 @@ a.button:not(.primary):not(.soft):not(.mine):hover { background: color-mix(in sr
 }
 /* 일정 메뉴의 설명은 제목 옆에 작게 둔다. */
 .channel-head .schedule-note { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 표의 부분합 행 */
+.edoc-table-scroll tr.edoc-subtotal, .edoc-values .edoc-table-scroll tbody tr.edoc-subtotal { background: var(--fill); border-color: transparent; }
+.edoc-table-scroll tr.edoc-subtotal td { font-weight: 600; }
+.edoc-table-scroll td output { display: block; padding: 4px 0; }

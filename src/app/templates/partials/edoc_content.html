@@ -1,6 +1,8 @@
 {# 문서의 내용과 결재 의견. 지금 내용과 지난 차수의 이력이 함께 쓴다. 내용은 기안 화면의 입력 칸처럼 보인다. #}
 {% from "partials/flow_values.html" import flow_files %}
 {% macro edoc_link(url) %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url }}</a>{% endmacro %}
+{# 합계·부분합 행. 첫 칸이 비면 이름을 넣는다. #}
+{% macro sum_cells(columns, cells, name) %}{% for cell in cells %}<td{% if cell %} class="num" data-label="{{ columns[loop.index0].label }}"{% endif %}>{% if loop.first and not cell %}{{ name }}{% else %}{{ cell }}{% endif %}</td>{% endfor %}{% endmacro %}
 {# 내용은 이름 칸과 값 칸을 나눈 표(그리드)로 보인다. 넓은 화면은 한 줄에 두 항목씩 두고,
    여러 줄 글·표·파일처럼 긴 항목과 짝이 없는 항목은 한 줄을 다 쓴다. #}
 {% macro edoc_values(views) %}
@@ -21,9 +23,14 @@
       {% elif value.kind == "link" %}<dd class="edoc-value">{{ edoc_link(value.text) }}</dd>
       {% elif value.kind == "table" %}
       <dd class="edoc-table-scroll"><table>
-        <thead><tr>{% for column in value.columns %}<th scope="col"{% if column.kind in ("number", "money") %} class="num"{% endif %}>{{ column.label }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for row in value.rows %}<tr>{% for cell in row %}{% set column = value.columns[loop.index0] %}<td data-label="{{ column.label }}"{% if column.kind in ("number", "money") %} class="num"{% endif %}><div class="edoc-value">{% if column.kind == "link" and cell %}{{ edoc_link(cell) }}{% else %}{{ cell or "-" }}{% endif %}</div></td>{% endfor %}</tr>{% endfor %}</tbody>
-        {% if value.totals %}<tfoot><tr>{% for cell in value.totals %}<td{% if cell %} class="num" data-label="{{ value.columns[loop.index0].label }}"{% endif %}>{% if loop.first and not cell %}합계{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr></tfoot>{% endif %}
+        <thead><tr>{% for column in value.columns %}<th scope="col"{% if column.kind in ("number", "money", "formula") %} class="num"{% endif %}>{{ column.label }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for name, rows, sums in value.groups or [(None, value.rows, None)] %}
+          {% for row in rows %}<tr>{% for cell in row %}{% set column = value.columns[loop.index0] %}<td data-label="{{ column.label }}"{% if column.kind in ("number", "money", "formula") %} class="num"{% endif %}><div class="edoc-value">{% if column.kind == "link" and cell %}{{ edoc_link(cell) }}{% else %}{{ cell or "-" }}{% endif %}</div></td>{% endfor %}</tr>{% endfor %}
+          {% if sums %}<tr class="edoc-subtotal">{{ sum_cells(value.columns, sums, name ~ " 소계") }}</tr>{% endif %}
+        {% endfor %}
+        </tbody>
+        {% if value.totals %}<tfoot><tr>{{ sum_cells(value.columns, value.totals, "합계") }}</tr></tfoot>{% endif %}
       </table></dd>
       {% else %}<dd class="edoc-value{% if value.kind in ("number", "money") %} num{% endif %}">{{ value.text }}</dd>{% endif %}
     </div>

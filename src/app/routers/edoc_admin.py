@@ -136,6 +136,8 @@ async def editor(
             ],
             "fieldKinds": rules.FIELD_KINDS,
             "columnKinds": rules.COLUMN_KINDS,
+            "formulaOps": rules.FORMULA_OPS,
+            "formulaResults": rules.FORMULA_RESULTS,
             "stepKinds": rules.STEP_KINDS,
             "assignKinds": rules.ASSIGN_KINDS,
             "pickScopes": rules.PICK_SCOPES,

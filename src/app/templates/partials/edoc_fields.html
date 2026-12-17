@@ -31,7 +31,7 @@
     </select>
   </label>
   {% else %}
-  <fieldset class="flow-options edoc-table" data-columns='{{ spec.columns|tojson }}' data-rows='{{ (row.value or [])|tojson }}'>
+  <fieldset class="flow-options edoc-table" data-columns='{{ spec.columns|tojson }}' data-rows='{{ (row.value or [])|tojson }}'{% if spec.subtotal %} data-subtotal{% endif %}>
     <legend>{{ mark(spec) }}</legend>
     <input type="hidden" name="{{ name }}">
     <div class="edoc-table-scroll"></div>

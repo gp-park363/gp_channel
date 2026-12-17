@@ -43,6 +43,7 @@ from app.services.edoc_rules import (
     LineStep,
     arrange,
     cell_text,
+    subtotals,
     totals,
 )
 from app.services.org import HeadFinder, team_ids
@@ -245,6 +246,8 @@ class ValueView:
     columns: list[dict] = field(default_factory=list)
     rows: list[list[str]] = field(default_factory=list)
     totals: list[str] = field(default_factory=list)
+    # 표의 부분합 [(첫 열 값, 행들, 칸별 합계)]. 비면 행을 입력한 순서대로 보인다.
+    groups: list[tuple[str, list[list[str]], list[str]]] = field(default_factory=list)
     # 체크와 여러 개 선택은 고르지 않은 선택지까지 [(이름, 골랐는지)]로 보인다.
     options: list[tuple[str, bool]] = field(default_factory=list)
     empty: bool = False
@@ -305,6 +308,14 @@ async def value_views(
             found = totals(spec, value)
             if found:
                 view.totals = [found.get(column["key"], "") for column in spec["columns"]]
+            view.groups = [
+                (
+                    name,
+                    [view.rows[at] for at in rows],
+                    [sums.get(column["key"], "") for column in spec["columns"]],
+                )
+                for name, rows, sums in subtotals(spec, value)
+            ]
         else:
             view.text = cell_text(spec, value)
     return views
