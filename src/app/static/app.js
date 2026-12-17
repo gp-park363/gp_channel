@@ -1623,7 +1623,7 @@
   document.addEventListener("DOMContentLoaded", () => setupTabs(document));
   document.body.addEventListener("htmx:load", (event) => setupTabs(event.target));
 
-  // 할 일·일정 채널. 목록에서 고른 항목은 그 행 아래에 상세를 펼치고, 쓰레드는 오른쪽 창에 연다.
+  // 할 일 채널. 목록에서 고른 항목은 그 행 아래에 상세를 펼치고, 쓰레드는 오른쪽 창에 연다.
   // 올리기와 고치기는 팝업(task-modal)에서 한다. 서버는 채널 화면에서 저장하면 task-saved를 알린다.
   // 문서 채널의 새 문서도 같은 팝업과 알림을 쓴다.
   const taskModal = document.getElementById("task-modal");
@@ -1631,7 +1631,7 @@
   const plainClick = (event) => !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button);
 
   function taskRow(id) {
-    return document.getElementById(`task-row-${id}`) || document.getElementById(`event-row-${id}`);
+    return document.getElementById(`task-row-${id}`);
   }
 
   function closeDetails() {
@@ -1839,7 +1839,7 @@
   // 실시간으로 바뀐 행에도 펼침 표시를 다시 붙인다.
   document.body.addEventListener("htmx:load", (event) => {
     const row = event.target;
-    if (!row.matches || !row.matches(".task-row, .event-row")) return;
+    if (!row.matches || !row.matches(".task-row")) return;
     const next = row.nextElementSibling;
     if (next && next.matches(".task-detail-slot")) row.classList.add("is-open");
   });
@@ -1900,7 +1900,7 @@
         location.assign(`/tasks/${id}`);
         return;
       }
-      // 새 할 일·일정은 목록을 다시 불러 그 항목을 펼친다.
+      // 새 할 일은 목록을 다시 불러 그 항목을 펼친다.
       const url = new URL(location.href);
       url.searchParams.set("open", id);
       location.assign(url);

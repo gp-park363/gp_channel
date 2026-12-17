@@ -26,6 +26,10 @@ class DepartmentReceiver(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True, index=True)
 
 
+# 소통 채널을 보는 방식. 사람마다 고른다(user.talk_view, 비어 있으면 card).
+TALK_VIEWS = {"card": "기본", "list": "리스트"}
+
+
 class User(Base):
     __tablename__ = "user"
 
@@ -42,6 +46,9 @@ class User(Base):
     pin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # 올리면 이 사람의 다른 기기 세션이 모두 끊긴다. 비밀번호 변경, 모든 기기에서 로그아웃.
     session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # 소통 채널을 보는 방식: 비어 있으면 기본(글 카드), "list"면 한 줄 목록.
+    # 채널 화면 오른쪽 위에서 고른다.
+    talk_view: Mapped[str | None] = mapped_column(String(10))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # 요청마다 current_user가 정한다. 저장하지 않으며 기본값은 관리 권한 없음이다.

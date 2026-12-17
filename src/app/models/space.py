@@ -24,11 +24,11 @@ CHANNEL_TYPES = {
     "approval": "결재",
     "work": "업무",
     "flow": "워크플로우",
-    "task": "할 일·일정",
+    "task": "할 일",
 }
 # 사람이 만들지 않는 채널. 시스템 그룹에 하나씩만 두고 전용 화면으로만 쓴다
-# (mail_channel.md, suggest_channel.md, edoc_channel.md).
-SYSTEM_CHANNEL_TYPES = {"mail": "메일", "suggest": "건의", "edoc": "결재"}
+# (mail_channel.md, suggest_channel.md, edoc_channel.md). 일정은 개인 일정이다(task_channel.md 8절).
+SYSTEM_CHANNEL_TYPES = {"mail": "메일", "suggest": "건의", "edoc": "결재", "schedule": "일정"}
 
 
 class WorkspaceGroup(Base):
@@ -60,7 +60,7 @@ class Channel(Base):
     __table_args__ = (
         CheckConstraint(
             "type IN ('talk', 'vote', 'doc', 'approval', 'work', 'flow', 'task', 'mail',"
-            " 'suggest', 'edoc')",
+            " 'suggest', 'edoc', 'schedule')",
             name="type",
         ),
         CheckConstraint("pin_limit >= 0", name="pin_limit"),
@@ -74,7 +74,7 @@ class Channel(Base):
     pin_limit: Mapped[int] = mapped_column(Integer, default=5)
     approval_template_md: Mapped[str | None] = mapped_column(Text)
     default_publish_channel_id: Mapped[int | None] = mapped_column(ForeignKey("channel.id"))
-    # 할 일·일정 채널을 열 때의 보기: list, board, calendar. 비어 있으면 목록이다.
+    # 할 일 채널을 열 때의 보기: list, board, calendar. 비어 있으면 목록이다.
     default_view: Mapped[str | None] = mapped_column(String(10))
 
     group: Mapped[WorkspaceGroup] = relationship(lazy="joined")

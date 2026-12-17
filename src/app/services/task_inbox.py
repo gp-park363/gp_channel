@@ -1,6 +1,7 @@
 """내 할 일 화면의 할 일·일정 묶음과 개수, 오전 8시·오후 1시 모아 보기 알림(task_channel.md 9·10절).
 
-모두 읽기 권한이 있는 할 일·일정 채널의 것만 센다. 채널 권한을 잃으면 바로 빠진다.
+할 일은 읽기 권한이 있는 할 일 채널의 것만 센다. 채널 권한을 잃으면 바로 빠진다.
+일정은 내가 올렸거나 초대받은 개인 일정이다.
 """
 
 import json
@@ -37,7 +38,7 @@ WEEK_DAYS = 7
 
 
 async def readable_channels(session: AsyncSession, authz: Authorizer) -> dict[int, Channel]:
-    """이 사람이 읽을 수 있는 할 일·일정 채널."""
+    """이 사람이 읽을 수 있는 할 일 채널."""
     channels = await session.scalars(
         select(Channel)
         .join(WorkspaceGroup, WorkspaceGroup.id == Channel.group_id)
@@ -78,7 +79,6 @@ class InboxRow:
 @dataclass
 class EventItem:
     row: EventRow
-    channel: Channel
     counted: bool
 
 
@@ -192,12 +192,8 @@ async def my_owned(
     return sorted(found, key=lambda item: order[item.bucket])
 
 
-async def my_events(
-    session: AsyncSession, user_id: int, channels: dict[int, Channel]
-) -> list[EventItem]:
-    """내가 참석자이거나 올린 오늘·이번 주 일정. 응답하지 않은 오늘 일정만 센다."""
-    if not channels:
-        return []
+async def my_events(session: AsyncSession, user_id: int) -> list[EventItem]:
+    """내가 참석자이거나 올린 오늘·이번 주 개인 일정. 응답하지 않은 오늘 일정만 센다."""
     today = now().astimezone(LOCAL_TZ).date()
     end = local(today + timedelta(days=WEEK_DAYS))
     invited = select(EventAttendee.post_id).where(EventAttendee.user_id == user_id)
@@ -206,7 +202,6 @@ async def my_events(
             select(ScheduleEvent, Post)
             .join(Post, Post.id == ScheduleEvent.post_id)
             .where(
-                Post.channel_id.in_(list(channels)),
                 Post.deleted_at.is_(None),
                 ScheduleEvent.canceled_at.is_(None),
                 ScheduleEvent.starts_at < end,
@@ -221,7 +216,6 @@ async def my_events(
     return [
         EventItem(
             row,
-            channels[post.channel_id],
             row.invited and row.mine is None and event.starts_at < tomorrow,
         )
         for (event, post), row in zip(pairs, rows, strict=True)
@@ -285,7 +279,7 @@ async def inbox(session: AsyncSession, authz: Authorizer) -> Inbox:
     return Inbox(
         await my_assigned(session, user_id, channels),
         await my_owned(session, user_id, channels),
-        await my_events(session, user_id, channels),
+        await my_events(session, user_id),
         await orphan_tasks(session, await authz.managed_group_ids()),
     )
 
@@ -345,18 +339,18 @@ def mine_open(user_id: int):
 async def digest_for(session: AsyncSession, user: User, slot: str, at: datetime) -> Digest:
     """보내기 직전에 다시 센다. 그 사이 끝낸 일은 빠진다."""
     channels = await readable_channels(session, Authorizer(session, user))
-    if not channels:
-        return Digest(slot)
     today = at.astimezone(LOCAL_TZ).date()
-    tasks = (
-        await session.execute(
-            live_tasks(list(channels)).where(
-                mine_open(user.id),
-                Task.due_date.is_not(None),
-                Task.due_date <= today + timedelta(days=1),
+    tasks = []
+    if channels:
+        tasks = (
+            await session.execute(
+                live_tasks(list(channels)).where(
+                    mine_open(user.id),
+                    Task.due_date.is_not(None),
+                    Task.due_date <= today + timedelta(days=1),
+                )
             )
-        )
-    ).all()
+        ).all()
     overdue = sum(is_overdue(task, at) for task, _ in tasks)
     due_today = sum(task.due_date == today for task, _ in tasks)
     due_tomorrow = sum(task.due_date == today + timedelta(days=1) for task, _ in tasks)
@@ -367,7 +361,6 @@ async def digest_for(session: AsyncSession, user: User, slot: str, at: datetime)
         .join(Post, Post.id == ScheduleEvent.post_id)
         .join(EventAttendee, EventAttendee.post_id == ScheduleEvent.post_id)
         .where(
-            Post.channel_id.in_(list(channels)),
             Post.deleted_at.is_(None),
             ScheduleEvent.canceled_at.is_(None),
             EventAttendee.user_id == user.id,

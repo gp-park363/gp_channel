@@ -1,4 +1,4 @@
-"""할 일·일정 채널의 할 일. 올리기, 상태, 책임자·담당자, 고치기, 목록."""
+"""할 일 채널의 할 일. 올리기, 상태, 책임자·담당자, 고치기, 옮기기, 목록."""
 
 from collections.abc import Iterable
 from typing import Annotated
@@ -24,7 +24,7 @@ from app.routers.posts import (
     post_context,
     store_attachments,
 )
-from app.routers.schedule import back_link, event_detail, event_page, finished, in_modal
+from app.routers.schedule import back_link, event_address, finished, in_modal
 from app.routers.spaces import REFRESH, managed_channel
 from app.services import task_approvals as linking
 from app.services import task_views as views
@@ -367,6 +367,7 @@ async def task_context(
         "is_assignee": doc.is_assignee(user_id),
         "can_change_owner": engine.may_change_owner(doc, user_id, is_manager)
         and doc.task.status not in ("done", "canceled"),
+        **await move_context(session, doc, user_id, is_manager),
         "is_upper_owner": doc.is_upper_owner(user_id),
         "can_change_assignees": doc.is_owner(user_id)
         and doc.task.status not in ("done", "canceled"),
@@ -382,13 +383,23 @@ async def task_context(
     }
 
 
-@router.get("/tasks/{post_id}", response_class=HTMLResponse)
+async def move_context(session: AsyncSession, doc: TaskDoc, user_id: int, is_manager: bool) -> dict:
+    """옮기기 단추. 올리기는 하위 할 일만, 내리기는 같은 단계에 내릴 곳이 있을 때만 보인다."""
+    if not engine.may_change_owner(doc, user_id, is_manager) or doc.task.status == "canceled":
+        return {"can_move_up": False, "move_targets": []}
+    return {
+        "can_move_up": doc.parent is not None,
+        "move_targets": await engine.move_down_targets(session, doc),
+    }
+
+
+@router.get("/tasks/{post_id}", response_class=HTMLResponse, response_model=None)
 async def task_page(
     request: Request, post_id: int, session: SessionDep, authz: AuthzDep
-) -> HTMLResponse:
+) -> Response:
     if await session.get(ScheduleEvent, post_id) is not None:
-        # 할 일·일정 채널의 글은 한 주소로 연다. 일정이면 일정 화면이다.
-        return await event_page(request, session, authz, await session.get(Post, post_id))
+        # 일정은 일정 메뉴로 옮겼다. 예전 알림·링크는 일정 화면으로 보낸다.
+        return event_address(post_id, request.url.query)
     doc, access = await open_doc(session, authz, post_id)
     return templates.TemplateResponse(
         request,
@@ -406,9 +417,7 @@ async def task_page(
 
 @router.get("/tasks/{post_id}/detail", response_class=HTMLResponse)
 async def task_detail(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResponse:
-    """채널 목록에서 고른 할 일·일정을 그 행 아래에 펼친다. 쓰레드는 오른쪽 창에 연다."""
-    if await session.get(ScheduleEvent, post_id) is not None:
-        return await event_detail(session, authz, post_id)
+    """채널 목록에서 고른 할 일을 그 행 아래에 펼친다. 쓰레드는 오른쪽 창에 연다."""
     doc, access = await open_doc(session, authz, post_id)
     context = await task_context(session, authz, doc, access)
     return fragment("partials/task_inline.html", detail="partials/task_detail.html", **context)
@@ -467,6 +476,37 @@ async def change_owner(
     except TaskError as error:
         raise failed(error) from error
     return await respond(request, session, doc, authz.user.id, changed)
+
+
+# 옮기기
+
+
+@router.post("/tasks/{post_id}/level")
+async def move_level(
+    request: Request,
+    post_id: int,
+    session: SessionDep,
+    authz: AuthzDep,
+    direction: Annotated[str, Form(max_length=10)],
+    target: Annotated[int | None, Form()] = None,
+) -> Response:
+    """한 단계 위로 올리거나 같은 단계의 할 일 아래로 내린다.
+
+    목록의 트리가 바뀌므로 화면을 다시 연다."""
+    doc, _ = await open_doc(session, authz, post_id, lock=True)
+    try:
+        touched = await engine.move_task(
+            session,
+            doc,
+            authz.user,
+            direction,
+            target,
+            is_manager=await authz.is_manager(doc.channel),
+        )
+    except TaskError as error:
+        raise failed(error) from error
+    await respond(request, session, doc, authz.user.id, set(), touched)
+    return Response(headers={"HX-Refresh": "true"})
 
 
 # 고치기
@@ -571,7 +611,7 @@ async def save_approval_target(
     """그룹 관리자가 할 일을 올릴 결재 채널을 정한다. 지정하지 않은 채널로는 올릴 수 없다."""
     channel = await managed_channel(session, channel_id, user)
     if channel.type != "task":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일·일정 채널이 아닙니다.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일 채널이 아닙니다.")
     target = await session.get(Channel, target_channel_id)
     if target is None or target.type != "approval" or target.group.archived_at is not None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "결재 채널만 지정할 수 있습니다.")
@@ -680,9 +720,7 @@ async def calendar_view(
     picked = views.parse_day(week)
     data = await views.calendar(
         session,
-        channel,
-        access,
-        authz.user.id,
+        views.channel_sources(channel, access, authz.user.id),
         picked.replace(day=1) if picked and not month else views.parse_month(month),
         picked,
         mode,
@@ -701,7 +739,9 @@ async def calendar_day(
     picked = views.parse_day(day)
     if picked is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "날짜 형식이 맞지 않습니다.")
-    data = await views.one_day(session, channel, access, authz.user.id, picked)
+    data = await views.one_day(
+        session, views.channel_sources(channel, access, authz.user.id), picked
+    )
     return fragment("partials/task_day.html", channel=channel, day=data)
 
 
@@ -714,7 +754,7 @@ async def save_default_view(
 ) -> Response:
     channel = await managed_channel(session, channel_id, user)
     if channel.type != "task":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일·일정 채널이 아닙니다.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일 채널이 아닙니다.")
     if view not in views.VIEWS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "목록, 보드, 달력 중에서 골라 주세요.")
     before = channel.default_view or "list"
@@ -741,7 +781,7 @@ async def manager_people(
 ) -> list[dict[str, object]]:
     channel = await managed_channel(session, channel_id, user)
     if channel.type != "task":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일·일정 채널이 아닙니다.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "할 일 채널이 아닙니다.")
     return await search_people(session, q, within=await engine.channel_readers(session, channel))
 
 

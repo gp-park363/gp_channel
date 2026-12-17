@@ -60,7 +60,7 @@ class PostView:
     flow: FlowView | None = None
     # 워크플로우 쓰레드의 추가 내용 표시. 있으면 고치거나 지울 수 없다.
     note: str = ""
-    # 할 일·일정 채널의 할 일. 제목과 칸은 할 일 화면에서 고친다.
+    # 할 일 채널의 할 일. 제목과 칸은 할 일 화면에서 고친다.
     is_task: bool = False
     # 문서 채널의 문서. 본문 수정은 관리자만 하고 다른 사람은 쓰레드에 남긴다.
     is_doc: bool = False
@@ -85,8 +85,13 @@ class PinnedItem:
     summary: str
 
 
+def compact_talk(channel: Channel, user: User) -> bool:
+    """소통 채널을 한 줄 목록으로 볼지. 사람마다 고르며 기본은 글 카드다."""
+    return channel.type == "talk" and user.talk_view == "list"
+
+
 def timeline_template(view: PostView) -> str:
-    """채널 목록에 넣을 조각. 소통 채널의 원글은 요약 행, 나머지는 글 카드다."""
+    """채널 목록에 넣을 조각. 리스트로 보는 소통 채널의 원글은 요약 행, 나머지는 글 카드다."""
     return "partials/post_row.html" if view.compact else "partials/post_card.html"
 
 
@@ -204,7 +209,8 @@ async def build_views(
         # 건은 전용 화면에서만 고치고, 추가 내용은 고치거나 지울 수 없다.
         if post.id in flows or post.id in notes:
             can_change = False
-        is_task = channel.type == "task" and parent is None
+        # 개인 일정도 할 일처럼 일정 화면에서 고친다.
+        is_task = channel.type in ("task", "schedule") and parent is None
         # 문서 본문과 파일은 채널 관리자만 고친다. 다른 사람은 쓰레드에 남긴다.
         is_doc = channel.type == "doc" and parent is None
         views.append(
@@ -255,7 +261,7 @@ async def build_views(
                 note=notes.get(post.id, ""),
                 is_task=is_task,
                 is_doc=is_doc,
-                compact=channel.type == "talk" and parent is None,
+                compact=compact_talk(channel, user) and parent is None,
                 new_replies=fresh.get(post.id, 0),
             )
         )

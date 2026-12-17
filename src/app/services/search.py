@@ -3,12 +3,13 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import and_, false, or_, select
+from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.orm import aliased
 
 from app.core.markdown import plain_summary
-from app.models import Approval, Channel, Edoc, Post, User, WorkspaceGroup
+from app.models import Approval, Channel, Edoc, Post, ScheduleEvent, User, WorkspaceGroup
 from app.services.edoc_views import search_condition as edoc_search
+from app.services.events import my_events
 from app.services.mail import find_mail_channel, search_condition
 from app.services.permissions import Authorizer
 from app.services.suggest import find_suggest_channel
@@ -71,7 +72,13 @@ async def search_posts(
     edoc = (
         await edoc_search(session, me, parent) if group_id is None and channel_id is None else None
     )
-    if not (read or write_only or mail or suggest) and edoc is None:
+    # 개인 일정은 올린 사람과 참석자만 찾는다.
+    events = (
+        my_events(me).with_only_columns(ScheduleEvent.post_id)
+        if group_id is None and channel_id is None
+        else None
+    )
+    if not (read or write_only or mail or suggest) and edoc is None and events is None:
         return []
 
     approval = aliased(Approval)
@@ -104,6 +111,12 @@ async def search_posts(
                 if suggest
                 else false(),
                 and_(Channel.type == "edoc", edoc) if edoc is not None else false(),
+                and_(
+                    Channel.type == "schedule",
+                    func.coalesce(Post.parent_post_id, Post.id).in_(events),
+                )
+                if events is not None
+                else false(),
             ),
             or_(
                 Post.body_md.icontains(query, autoescape=True),
@@ -126,6 +139,8 @@ async def search_posts(
             page = f"/suggest/{root}"
         if channel_type == "edoc":
             page = f"/edoc/{root}"
+        if channel_type == "schedule":
+            page = f"/schedule/{root}"
         results.append(
             SearchResult(
                 href=page if parent_id is None else f"{page}#post-{post.id}",

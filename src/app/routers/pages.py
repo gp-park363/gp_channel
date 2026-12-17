@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Form, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 
@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.core.db import SessionDep
 from app.core.deps import AuthzDep
 from app.core.templating import templates
-from app.models import Channel, Department, UserDepartment
+from app.models import TALK_VIEWS, Channel, Department, User, UserDepartment
 from app.services.approvals import (
     my_drafts,
     my_handled,
@@ -37,7 +37,15 @@ from app.services.permissions import ChannelAccess
 from app.services.post_views import build_views, pinned_views, timeline_posts
 from app.services.realtime import publish_counts
 from app.services.task_inbox import inbox
-from app.services.task_views import VIEWS, board, calendar, parse_day, parse_month, pick_view
+from app.services.task_views import (
+    VIEWS,
+    board,
+    calendar,
+    channel_sources,
+    parse_day,
+    parse_month,
+    pick_view,
+)
 from app.services.tasks import task_list
 from app.services.unread import COUNTED_TYPES, mark_read
 
@@ -183,6 +191,19 @@ def counts_unread(channel: Channel, access: ChannelAccess) -> bool:
     return access.read and channel.type in COUNTED_TYPES
 
 
+@router.post("/account/talk-view")
+async def save_talk_view(
+    session: SessionDep, authz: AuthzDep, view: Annotated[str, Form(max_length=10)]
+) -> Response:
+    """소통 채널을 보는 방식. 사람마다 저장해 실시간으로 받는 글도 같은 모양이 된다."""
+    if view not in TALK_VIEWS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "기본과 리스트 중에서 골라 주세요.")
+    user = await session.get(User, authz.user.id)
+    user.talk_view = None if view == "card" else view
+    await session.commit()
+    return Response(headers={"HX-Refresh": "true"})
+
+
 @router.post("/channels/{channel_id}/read", status_code=status.HTTP_204_NO_CONTENT)
 async def read_channel(channel_id: int, session: SessionDep, authz: AuthzDep) -> Response:
     """채널을 보고 있는 동안 들어온 새 글을 읽은 것으로 한다. 개수 연결이 다시 센다."""
@@ -200,7 +221,7 @@ async def read_channel(channel_id: int, session: SessionDep, authz: AuthzDep) ->
 async def task_screen(
     request: Request, session, channel: Channel, access: ChannelAccess, user_id: int
 ) -> dict[str, object]:
-    """할 일·일정 채널은 목록·보드·달력 중 고른 보기 하나를 그린다(9절)."""
+    """할 일 채널은 목록·보드·달력 중 고른 보기 하나를 그린다(9절)."""
     view = pick_view(request.query_params.get("view"), channel)
     found: dict[str, object] = {"task_view": view, "task_views": VIEWS, "tasks": None}
     if view == "board":
@@ -211,7 +232,8 @@ async def task_screen(
         month = parse_month(request.query_params.get("month"))
         week = parse_day(request.query_params.get("week"))
         mode = request.query_params.get("mode", "month")
-        found["calendar"] = await calendar(session, channel, access, user_id, month, week, mode)
+        sources = channel_sources(channel, access, user_id)
+        found["calendar"] = await calendar(session, sources, month, week, mode)
     else:
         found["tasks"] = await task_list(session, channel, access, user_id)
     return found

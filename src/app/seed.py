@@ -38,6 +38,7 @@ from app.models import (
     TaskChange,
     User,
     WorkCommand,
+    WorkspaceGroup,
 )
 from app.services.admin import ADMIN_NAME
 from app.services.audit import record_audit
@@ -182,12 +183,10 @@ async def seed_flows(db: Seeder, u: dict[str, User], group_id: int, expense: Cha
 
 
 async def seed_tasks(db: Seeder, u: dict[str, User], group_id: int, expense: Channel) -> None:
-    """할 일·일정: 3단계 하위 할 일, 여러 상태, 시작일, 일정과 응답, 결재 연계."""
+    """할 일 채널(3단계 하위 할 일, 여러 상태, 시작일, 결재 연계)과 개인 일정(응답)."""
     from app.core.templating import LOCAL_TZ
 
-    channel = await db.add(
-        Channel(group_id=group_id, type="task", name="영업 할 일·일정", sort_order=6)
-    )
+    channel = await db.add(Channel(group_id=group_id, type="task", name="영업 할 일", sort_order=6))
     await db.add(
         TaskApprovalTarget(channel_id=channel.id, target_channel_id=expense.id, is_default=True)
     )
@@ -256,8 +255,15 @@ async def seed_tasks(db: Seeder, u: dict[str, User], group_id: int, expense: Cha
     await task("견적서 양식 개편", "sa1", "sa1", ["sa1"], "done", start=-5, due=-2, hours_ago=120)
     await task("신규 거래처 계약서 검토", "sa2", "sa1", ["sa2"], due=1, body="법무 검토 필요")
 
+    # 일정은 할 일 채널이 아니라 시스템 그룹의 일정 채널에 둔다. 올린 사람과 참석자만 본다.
+    schedule_group = await db.add(
+        WorkspaceGroup(name="일정", created_by=u["sa1"].id, is_system=True)
+    )
+    schedule = await db.add(
+        Channel(group_id=schedule_group.id, type="schedule", name="일정", pin_limit=0)
+    )
     tomorrow = today + timedelta(days=1)
-    meeting = await db.post(channel, u["sa1"], "지난주 실적과 이번 주 목표를 공유합니다.", 26)
+    meeting = await db.post(schedule, u["sa1"], "지난주 실적과 이번 주 목표를 공유합니다.", 26)
     meeting.title = "주간 영업 회의"
     await db.add(
         ScheduleEvent(
@@ -278,7 +284,7 @@ async def seed_tasks(db: Seeder, u: dict[str, User], group_id: int, expense: Cha
             )
         )
     visit_day = today + timedelta(days=3)
-    visit = await db.post(channel, u["sa2"], "", 10)
+    visit = await db.post(schedule, u["sa2"], "", 10)
     visit.title = "고객사 방문"
     await db.add(
         ScheduleEvent(

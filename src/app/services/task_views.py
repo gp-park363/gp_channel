@@ -1,4 +1,8 @@
-"""할 일·일정 채널의 보드와 달력(task_channel.md 9절). 목록은 tasks.task_list가 만든다."""
+"""할 일 채널의 보드와 달력, 일정 메뉴의 달력(task_channel.md 9절). 목록은 tasks.task_list가 만든다.
+
+달력은 일정과 할 일을 고르는 쿼리를 받아 그린다. 채널 달력은 그 채널의 할 일만,
+일정 메뉴의 달력은 내 일정과 내가 책임자·담당자인 할 일을 놓는다.
+"""
 
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -6,12 +10,12 @@ from datetime import date, timedelta
 from functools import cache
 
 import holidays
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.templating import LOCAL_TZ
 from app.models import Channel, Post, ScheduleEvent, Task, TaskAssignee
-from app.services.events import local, visible_events
+from app.services.events import local, my_events
 from app.services.permissions import ChannelAccess
 from app.services.tasks import (
     ACTIONS,
@@ -235,28 +239,52 @@ def sunday_on_or_before(day: date) -> date:
     return day - timedelta(days=(day.weekday() + 1) % 7)
 
 
+@dataclass
+class Sources:
+    """달력에 놓을 일정과 할 일의 쿼리. 둘 다 (행, 글) 짝을 고른다. 일정이 None이면 할 일만."""
+
+    tasks: Select
+    events: Select | None = None
+
+
+def channel_sources(channel: Channel, access: ChannelAccess, user_id: int) -> Sources:
+    return Sources(visible_tasks(channel, access, user_id, top_only=False))
+
+
+def my_sources(user_id: int, channel_ids: list[int]) -> Sources:
+    """일정 메뉴: 내 일정과, 읽을 수 있는 할 일 채널에서 내가 책임자·담당자인 할 일."""
+    assigned = select(TaskAssignee.post_id).where(TaskAssignee.user_id == user_id)
+    tasks = (
+        select(Task, Post)
+        .join(Post, Post.id == Task.post_id)
+        .where(
+            Post.channel_id.in_(channel_ids),
+            Post.deleted_at.is_(None),
+            or_(Task.owner_id == user_id, Task.post_id.in_(assigned)),
+        )
+    )
+    return Sources(tasks, my_events(user_id))
+
+
 async def day_items(
-    session: AsyncSession,
-    channel: Channel,
-    access: ChannelAccess,
-    user_id: int,
-    first: date,
-    last: date,
+    session: AsyncSession, sources: Sources, first: date, last: date
 ) -> dict[date, list[DayItem]]:
-    """first부터 last까지 날짜마다 일정과 기한이 있는 할 일. 취소한 것은 뺀다."""
+    """first부터 last까지 날짜마다 일정과 할 일. 취소한 것은 뺀다."""
     found: dict[date, list[DayItem]] = defaultdict(list)
     start, end = local(first), local(last + timedelta(days=1))
     events = (
-        await session.execute(
-            visible_events(channel, access, user_id)
-            .where(
-                ScheduleEvent.starts_at < end,
-                ScheduleEvent.ends_at > start,
-                ScheduleEvent.canceled_at.is_(None),
+        []
+        if sources.events is None
+        else (
+            await session.execute(
+                sources.events.where(
+                    ScheduleEvent.starts_at < end,
+                    ScheduleEvent.ends_at > start,
+                    ScheduleEvent.canceled_at.is_(None),
+                ).order_by(ScheduleEvent.all_day.desc(), ScheduleEvent.starts_at)
             )
-            .order_by(ScheduleEvent.all_day.desc(), ScheduleEvent.starts_at)
-        )
-    ).all()
+        ).all()
+    )
     for event, post in events:
         begin = event.starts_at.astimezone(LOCAL_TZ)
         finish = event.ends_at.astimezone(LOCAL_TZ) - timedelta(microseconds=1)
@@ -274,8 +302,7 @@ async def day_items(
     started = or_(Task.status.in_(("doing", "review")), Task.start_date <= current)
     tasks = (
         await session.execute(
-            visible_tasks(channel, access, user_id, top_only=False)
-            .where(
+            sources.tasks.where(
                 Task.status != "canceled",
                 or_(
                     Task.start_date.between(first, last),
@@ -289,8 +316,7 @@ async def day_items(
                     if shows_today
                     else False,
                 ),
-            )
-            .order_by(Task.due_time.nulls_last(), Task.post_id)
+            ).order_by(Task.due_time.nulls_last(), Task.post_id)
         )
     ).all()
     for task, post in tasks:
@@ -346,9 +372,7 @@ def task_marks(task: Task, post: Post, current: date) -> list[tuple[date, DayIte
 
 async def calendar(
     session: AsyncSession,
-    channel: Channel,
-    access: ChannelAccess,
-    user_id: int,
+    sources: Sources,
     month: date,
     week_of: date | None = None,
     mode: str = "month",
@@ -363,9 +387,7 @@ async def calendar(
     week_start = sunday_on_or_before(week_of)
     items = await day_items(
         session,
-        channel,
-        access,
-        user_id,
+        sources,
         min(first, week_start),
         max(last, week_start + timedelta(days=6)),
     )
@@ -382,8 +404,6 @@ async def calendar(
     return Calendar(month, weeks, week, week_start, "week" if mode == "week" else "month")
 
 
-async def one_day(
-    session: AsyncSession, channel: Channel, access: ChannelAccess, user_id: int, day: date
-) -> Day:
-    items = await day_items(session, channel, access, user_id, day, day)
+async def one_day(session: AsyncSession, sources: Sources, day: date) -> Day:
+    items = await day_items(session, sources, day, day)
     return Day(day, True, day == today(), items.get(day, []))

@@ -1,12 +1,12 @@
-{% extends "channel_page.html" %}
+{% extends "schedule_page.html" %}
 {% from "partials/icons.html" import icon %}
 {% block title %}{{ "일정 고치기" if doc else "새 일정" }} · 바로채널{% endblock %}
 {% block content %}
 {% if doc %}
-<a class="back" href="/tasks/{{ doc.post.id }}">{{ icon("back") }}{{ doc.post.title }}</a>
+<a class="back" href="/schedule/{{ doc.post.id }}">{{ icon("back") }}{{ doc.post.title }}</a>
 <h1>일정 고치기</h1>
 {% else %}
-<a class="back" href="/channels/{{ channel.id }}">{{ icon("back") }}{{ channel.name }}</a>
+<a class="back" href="/schedule">{{ icon("back") }}일정</a>
 <h1>새 일정</h1>
 {% endif %}
 {% include "partials/event_form_body.html" %}

@@ -1,11 +1,14 @@
+{# 할 일 채널의 달력과 일정 메뉴의 달력이 함께 쓴다. 일정 메뉴는 calendar_base, calendar_page,
+   with_events를 넘긴다. 일정은 /schedule/{글}, 할 일은 /tasks/{글}로 연다. #}
 {% set marks = {"event": "", "start": "▶", "progress": "…", "due": "⚑", "overdue": "!", "done": "✓"} %}
-{# 할 일 화면의 되돌아가기가 지금 보는 달·주로 돌아오게 한다. #}
-{% set back = "/channels/%d?view=calendar&month=%s&week=%s%s" % (channel.id, calendar.month.strftime("%Y-%m"), calendar.week_start.isoformat(), "&mode=week" if calendar.mode == "week" else "") %}
-{% macro item_link(item, back) %}<a class="calendar-item {{ item.kind }} phase-{{ item.phase }}{% if not item.starts_here %} continues{% endif %}" href="/tasks/{{ item.post_id }}?back={{ back|urlencode }}" title="{{ item.label }} · {{ item.title }}">{% if marks[item.phase] %}<b aria-hidden="true">{{ marks[item.phase] }}</b> {% endif %}{{ item.title }}</a>{% endmacro %}
-{% set base = "/channels/%d/calendar" % channel.id %}
+{% set base = calendar_base if calendar_base is defined else "/channels/%d/calendar" % channel.id %}
+{% set page = calendar_page if calendar_page is defined else "/channels/%d?view=calendar" % channel.id %}
+{# 할 일·일정 화면의 되돌아가기가 지금 보는 달·주로 돌아오게 한다. #}
+{% set back = "%s%smonth=%s&week=%s%s" % (page, "&" if "?" in page else "?", calendar.month.strftime("%Y-%m"), calendar.week_start.isoformat(), "&mode=week" if calendar.mode == "week" else "") %}
+{% macro item_link(item, back) %}<a class="calendar-item {{ item.kind }} phase-{{ item.phase }}{% if not item.starts_here %} continues{% endif %}" href="{{ '/schedule/' if item.kind == 'event' else '/tasks/' }}{{ item.post_id }}?back={{ back|urlencode }}" title="{{ item.label }} · {{ item.title }}">{% if marks[item.phase] %}<b aria-hidden="true">{{ marks[item.phase] }}</b> {% endif %}{{ item.title }}</a>{% endmacro %}
 <div class="calendar" id="task-calendar">
   <p class="calendar-legend muted">
-    <span class="calendar-item event">일정</span>
+    {% if with_events|default(false) %}<span class="calendar-item event">일정</span>{% endif %}
     <span class="calendar-item task phase-start"><b>▶</b> 시작</span>
     <span class="calendar-item task phase-progress"><b>…</b> 진행</span>
     <span class="calendar-item task phase-due"><b>⚑</b> 마감</span>

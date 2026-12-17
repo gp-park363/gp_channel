@@ -21,7 +21,7 @@
   <div class="tab-panel stack" role="tabpanel" data-panel="content">
 {% include "partials/post_card.html" %}
 {# 상태 단추를 내용 아래 왼쪽에도 둔다. 고치기는 오른쪽 끝. 의견·사유를 적는 단추는 상태 탭으로 보낸다. #}
-{% if simple or noted or can_edit %}
+{% if simple or noted or can_edit or can_move_up or move_targets %}
 <div class="detail-edit">
   {% if simple %}
   <form class="row" hx-post="/tasks/{{ v.post.id }}/status" hx-swap="none">
@@ -30,6 +30,20 @@
   </form>
   {% endif %}
   {% for key, action in noted %}<button type="button"{% if key == "request" %} class="primary"{% endif %} data-goto-tab="status">{{ action.label }}</button>{% endfor %}
+  {% if can_move_up or move_targets %}
+  {# 옮기기: 한 단계 위로, 또는 같은 단계의 할 일 아래로. 내릴 곳이 여럿이면 고른다. #}
+  <details class="task-move">
+    <summary class="button soft">옮기기</summary>
+    <div class="task-move-menu stack">
+      {% if can_move_up %}<form hx-post="/tasks/{{ v.post.id }}/level" hx-swap="none"><input type="hidden" name="direction" value="up"><button>↑ 한 단계 위로</button> <small class="muted">{{ "최상위로" if task.depth == 2 else "상위와 같은 단계로" }}</small></form>{% endif %}
+      {% if move_targets %}<form class="row" hx-post="/tasks/{{ v.post.id }}/level" hx-swap="none">
+        <input type="hidden" name="direction" value="down">
+        {% if move_targets|length == 1 %}<input type="hidden" name="target" value="{{ move_targets[0][0] }}"><button>↓ 한 단계 아래로</button> <small class="muted">{{ move_targets[0][1] }} 아래로</small>
+        {% else %}<select name="target" aria-label="새 상위 할 일" required><option value="">어느 할 일 아래로?</option>{% for id, title in move_targets %}<option value="{{ id }}">{{ title }}</option>{% endfor %}</select> <button>↓ 한 단계 아래로</button>{% endif %}
+      </form>{% endif %}
+    </div>
+  </details>
+  {% endif %}
   {% if can_edit %}<a class="button soft detail-edit-button" href="/tasks/{{ v.post.id }}/edit" data-task-modal>고치기</a>{% endif %}
 </div>
 {% endif %}

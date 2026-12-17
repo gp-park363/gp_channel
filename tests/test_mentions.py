@@ -113,7 +113,9 @@ def test_mention_shows_button_only_to_target_and_counts(space) -> None:
     owner, channel = space
     target = reader_of(channel, "target")
     other = reader_of(channel, "other")
-    response = write(browser(owner), channel, "@target 공지 확인")
+    mine = browser(owner)
+    mine.post("/account/talk-view", data={"view": "list"})  # 리스트 보기
+    response = write(mine, channel, "@target 공지 확인")
     post = post_id(response)
     # 목록의 요약 행에는 확인 수만, 미확인 이름과 버튼은 글 카드(쓰레드 창)에 있다.
     assert "0/1 확인" in response.text and "확인 필요" not in response.text
@@ -125,6 +127,7 @@ def test_mention_shows_button_only_to_target_and_counts(space) -> None:
     assert "읽음 확인</button>" not in browser(other).get(f"/channels/{channel.id}").text
     # 쓰레드를 여는 사람은 목록에 표시만 보고, 버튼은 쓰레드 창의 카드에서 누른다.
     full = reader_of(channel, "full", **FULL)
+    browser(full).post("/account/talk-view", data={"view": "list"})
     write(browser(owner), channel, "@full 확인 부탁")
     assert "확인 필요" in browser(full).get(f"/channels/{channel.id}").text
     assert "확인 필요" not in browser(target).get(f"/channels/{channel.id}").text

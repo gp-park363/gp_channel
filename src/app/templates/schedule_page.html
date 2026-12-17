@@ -1,0 +1,6 @@
+{# 일정 화면의 틀. 왼쪽 메뉴 없이 가운데에 일정, 오른쪽에 대화 창을 둔다. #}
+{% extends "layout.html" %}
+{% block main %}
+<main class="page-scroll"><div class="page">{% block content %}{% endblock %}</div></main>
+{% include "partials/thread_pane.html" %}
+{% endblock %}

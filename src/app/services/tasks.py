@@ -1,4 +1,4 @@
-"""할 일·일정 채널의 할 일. 책임자 1명과 담당자 1명 이상, 기한, 상태를 다룬다.
+"""할 일 채널의 할 일. 책임자 1명과 담당자 1명 이상, 기한, 상태를 다룬다.
 
 완료는 책임자만 한다. 담당자는 시작하고, 마치면 완료 요청을 한다(task_channel.md 6절).
 제목과 본문은 글(post)에 두므로 검색과 쓰레드는 다른 채널과 같다.
@@ -219,10 +219,11 @@ async def names(session: AsyncSession, user_ids: Iterable[int]) -> dict[int, str
 
 
 async def expand_people(
-    session: AsyncSession, channel: Channel, picks: Sequence[str | int]
+    session: AsyncSession, channel: Channel | None, picks: Sequence[str | int]
 ) -> list[int]:
     """사람 번호와 @소속("d번호")을 사람 번호로 펼친다. 멘션과 같이 하위 소속까지 펼치고,
-    소속으로 펼친 사람 중 이 채널을 읽을 수 없는 사람은 뺀다. 직접 고른 사람은 그대로 둔다."""
+    소속으로 펼친 사람 중 이 채널을 읽을 수 없는 사람은 뺀다. 직접 고른 사람은 그대로 둔다.
+    채널이 없으면(개인 일정) 활성 사용자를 모두 넣는다."""
     # mentions는 post_views를 거쳐 이 모듈과 이어진다. 여기서 부른다.
     from app.services.mentions import _department_members
 
@@ -240,7 +241,15 @@ async def expand_people(
     if not departments:
         return list(dict.fromkeys(people))
     members = await _department_members(session, set(departments))
-    allowed = await eligible(session, channel, {one for found in members.values() for one in found})
+    everyone = {one for found in members.values() for one in found}
+    if channel is None:
+        allowed = set(
+            await session.scalars(
+                select(User.id).where(User.id.in_(everyone), User.status == "active")
+            )
+        )
+    else:
+        allowed = await eligible(session, channel, everyone)
     found_names = await names(session, allowed)
     expanded: list[int] = []
     for one in people:
@@ -716,6 +725,121 @@ async def change_owner(
     return {before, owner_id}
 
 
+# 옮기기: 한 단계 위로 올리거나, 같은 단계의 다른 할 일 아래로 내린다. 하위도 함께 옮긴다.
+
+
+async def subtree_height(session: AsyncSession, doc: TaskDoc) -> int:
+    """이 할 일부터 가장 깊은 하위까지의 단계 수. 하위가 없으면 1."""
+    ids = await descendant_ids(session, doc.post.id)
+    if not ids:
+        return 1
+    deepest = await session.scalar(select(func.max(Task.depth)).where(Task.post_id.in_(ids)))
+    return deepest - doc.task.depth + 1
+
+
+async def move_down_targets(session: AsyncSession, doc: TaskDoc) -> list[tuple[int, str]]:
+    """아래로 내릴 때 새 상위가 될 수 있는 같은 단계의 할 일. 3단계를 넘으면 없다."""
+    if doc.task.depth + await subtree_height(session, doc) > MAX_DEPTH:
+        return []
+    same_parent = (
+        Task.parent_id.is_(None)
+        if doc.task.parent_id is None
+        else Task.parent_id == doc.task.parent_id
+    )
+    rows = await session.execute(
+        select(Task.post_id, Post.title)
+        .join(Post, Post.id == Task.post_id)
+        .where(
+            same_parent,
+            Post.channel_id == doc.channel.id,
+            Post.deleted_at.is_(None),
+            Task.status != "canceled",
+            Task.post_id != doc.post.id,
+        )
+        .order_by(Task.post_id)
+    )
+    return [(post_id, title or "") for post_id, title in rows]
+
+
+async def move_task(
+    session: AsyncSession,
+    doc: TaskDoc,
+    actor: User,
+    direction: str,
+    target_id: int | None,
+    *,
+    is_manager: bool,
+) -> list[int]:
+    """옮긴 할 일과 함께 바뀐 할 일 번호(이전·새 상위, 하위, 다시 열린 상위)를 돌려준다.
+
+    옮길 수 있는 사람은 책임자를 바꿀 수 있는 사람이다. doc은 잠가서 넘긴다.
+    """
+    if not may_change_owner(doc, actor.id, is_manager):
+        raise TaskError(
+            "할 일은 책임자, 상위 할 일의 책임자, 그룹 관리자가 옮길 수 있습니다.", forbidden=True
+        )
+    if doc.task.status == "canceled":
+        raise TaskError("취소한 할 일은 옮길 수 없습니다.", stale=True)
+    old_parent = doc.parent
+    if direction == "up":
+        if old_parent is None:
+            raise TaskError("최상위 할 일은 더 올릴 수 없습니다.", stale=True)
+        new_ancestors = list(doc.ancestors[:-1])
+        delta = -1
+    elif direction == "down":
+        if target_id not in dict(await move_down_targets(session, doc)):
+            raise TaskError(
+                "같은 단계의 할 일 아래로만 내릴 수 있고, "
+                f"최상위를 포함해 {MAX_DEPTH}단계까지 둡니다.",
+                stale=True,
+            )
+        target = (await lock_tasks(session, [target_id]))[target_id]
+        new_ancestors = [*doc.ancestors, target]
+        delta = 1
+    else:
+        raise TaskError("옮길 방향이 맞지 않습니다.")
+    new_parent = new_ancestors[-1] if new_ancestors else None
+    if new_parent is not None and len(await children(session, new_parent.post_id)) >= MAX_CHILDREN:
+        raise TaskError(f"한 할 일 바로 아래에는 하위 할 일을 {MAX_CHILDREN}개까지 둡니다.")
+    below = await descendant_ids(session, doc.post.id)
+    for row in [doc.task, *(await lock_tasks(session, below)).values()]:
+        row.depth += delta
+    doc.task.parent_id = new_parent.post_id if new_parent else None
+    titles = await post_titles(
+        session, [row.post_id for row in (old_parent, new_parent) if row is not None]
+    )
+    before = titles.get(old_parent.post_id) if old_parent else None
+    after = titles.get(new_parent.post_id) if new_parent else None
+    add_change(session, doc.post.id, actor.id, "parent", before or "최상위", after or "최상위")
+    record_audit(
+        session,
+        actor_id=actor.id,
+        action="task.move",
+        target_type="post",
+        target_id=doc.post.id,
+        before=old_parent.post_id if old_parent else None,
+        after=new_parent.post_id if new_parent else None,
+    )
+    reopened: list[int] = []
+    if doc.task.status in OPEN_STATUSES:
+        reopened = reopen_ancestors(
+            session, new_ancestors, actor.id, f"하위 할 일 '{doc.post.title}'이(가) 옮겨 와"
+        )
+    doc.ancestors = new_ancestors
+    return [
+        *(row.post_id for row in (old_parent, new_parent) if row is not None),
+        *below,
+        *reopened,
+    ]
+
+
+async def post_titles(session: AsyncSession, ids: Sequence[int]) -> dict[int, str]:
+    if not ids:
+        return {}
+    rows = await session.execute(select(Post.id, Post.title).where(Post.id.in_(ids)))
+    return {post_id: title or "" for post_id, title in rows}
+
+
 async def edit_task(
     session: AsyncSession,
     doc: TaskDoc,
@@ -828,6 +952,7 @@ def change_sentence(change: TaskChange, actor: str) -> str:
         "period": "일시를",
         "location": "장소를",
         "attendees": "참석자를",
+        "parent": "상위를",
     }.get(change.field, change.field)
     before, after = change.before or "없음", change.after or "없음"
     return f"{actor}님이 {label} {before}에서 {after}(으)로 바꿨습니다"

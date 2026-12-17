@@ -10,6 +10,13 @@
       <a class="head-back" href="/" aria-label="홈으로">{{ icon("back") }}</a>
       <h1>{{ channel.name }}</h1>
       <span class="tag blue">{{ CHANNEL_TYPES[channel.type] }}</span>
+      {% if channel.type == "talk" %}
+      {# 보는 방식은 사람마다 고르고 모든 소통 채널에 같이 쓴다. 기본은 글 카드다. #}
+      {% set talk_view = user.talk_view or "card" %}
+      <div class="talk-view" role="group" aria-label="보는 방식">
+        {% for key, label in TALK_VIEWS.items() %}<button type="button" class="chip{% if key == talk_view %} mine{% endif %}" hx-post="/account/talk-view" hx-vals='{"view": "{{ key }}"}' hx-swap="none" aria-pressed="{{ 'true' if key == talk_view else 'false' }}">{{ label }}</button>{% endfor %}
+      </div>
+      {% endif %}
       {% if is_manager %}<a class="head-link" href="/channels/{{ channel.id }}/settings">설정</a>{% endif %}
     </header>
     <section id="pinned" sse-swap="pins-{{ channel.id }}" hx-swap="innerHTML">
@@ -36,7 +43,7 @@
       </nav>
       <div id="task-box">{% if task_view == "board" %}{% include "partials/task_board.html" %}{% elif task_view == "calendar" %}{% include "partials/task_calendar.html" %}{% else %}{% include "partials/task_list.html" %}{% endif %}</div>
       {% else %}
-      <div id="timeline" sse-swap="ch-{{ channel.id }}" hx-swap="beforeend"{% if channel.type == "talk" %} class="compact-timeline"{% endif %}>
+      <div id="timeline" sse-swap="ch-{{ channel.id }}" hx-swap="beforeend"{% if channel.type == "talk" and user.talk_view == "list" %} class="compact-timeline"{% endif %}>
         {% include "partials/post_page.html" %}
       </div>
       {% endif %}
@@ -63,7 +70,7 @@
     {% elif access.write and channel.type == "flow" %}
     {% if listing.ready %}<p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/flows/new">새 등록</a></p>{% else %}<p class="notice">아직 준비 중인 채널입니다.{% if is_manager %} <a href="/channels/{{ channel.id }}/flow">워크플로우 설정</a>에서 발행해 주세요.{% endif %}</p>{% endif %}
     {% elif access.write and channel.type == "task" %}
-    <p class="notice row"><a class="button primary" href="/channels/{{ channel.id }}/tasks/new" data-task-modal>+ 할 일</a> <a class="button soft" href="/channels/{{ channel.id }}/events/new" data-task-modal>+ 일정</a></p>
+    <p class="notice row"><a class="button primary" href="/channels/{{ channel.id }}/tasks/new" data-task-modal>+ 할 일</a></p>
     {% elif access.write and channel.type == "approval" %}
     <p class="notice"><a class="button primary" href="/channels/{{ channel.id }}/approvals/new">새 결재</a></p>
     {% elif access.write and channel.type != "talk" %}

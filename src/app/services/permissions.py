@@ -36,6 +36,7 @@ from app.models import (
     EdocPastStep,
     EdocReference,
     EdocStep,
+    EventAttendee,
     FlowAssignee,
     FlowItem,
     FlowPick,
@@ -101,6 +102,10 @@ def is_suggest(channel: Channel) -> bool:
 
 def is_edoc(channel: Channel) -> bool:
     return channel.type == "edoc"
+
+
+def is_schedule(channel: Channel) -> bool:
+    return channel.type == "schedule"
 
 
 def is_system_channel(channel: Channel) -> bool:
@@ -245,6 +250,8 @@ async def document_users(session: AsyncSession, channel: Channel, root_post_id: 
         return await suggest_viewers(session, root_post_id)
     if is_edoc(channel):
         return await edoc_participants(session, root_post_id)
+    if is_schedule(channel):
+        return await event_people(session, root_post_id)
     rows = await session.execute(
         _document_posts_query(lambda people: people.c.post_id == root_post_id)
     )
@@ -349,6 +356,15 @@ async def reply_targets(session: AsyncSession, reply_ids: Iterable[int]) -> dict
 def can_see_mail_reply(targets: set[int] | None, reply: Post, user_id: int) -> bool:
     """특정인 회신은 쓴 사람과 대상만 본다."""
     return not targets or reply.author_id == user_id or user_id in targets
+
+
+async def event_people(session: AsyncSession, root_post_id: int) -> set[int]:
+    """개인 일정을 보는 사람: 올린 사람과 참석자."""
+    author = await session.scalar(select(Post.author_id).where(Post.id == root_post_id))
+    attendees = await session.scalars(
+        select(EventAttendee.user_id).where(EventAttendee.post_id == root_post_id)
+    )
+    return {*attendees, *([author] if author is not None else [])}
 
 
 async def suggest_managers(session: AsyncSession) -> set[int]:
@@ -596,6 +612,12 @@ class Authorizer:
             return await self._suggest_access(channel, parent or post)
         if is_edoc(channel):
             return await self.edoc_access((parent or post).id)
+        if is_schedule(channel):
+            root = parent or post
+            if is_closed(channel) or self.user.id not in await event_people(self.session, root.id):
+                return NO_ACCESS
+            # 올린 사람은 일정 글을 지울 수 있다. 고치기는 일정 화면이 따로 판정한다.
+            return ChannelAccess(True, root.author_id == self.user.id, True, True)
         access = await self.access(channel)
         root = parent.id if parent else post.id
         if root in self._document_posts and not is_closed(channel):

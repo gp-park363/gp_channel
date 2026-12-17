@@ -759,6 +759,7 @@ def test_publish_attachments_are_optional(office: Office) -> None:
     talk = add_channel(add_group(office.manager, "소통"), "공지")
     grant(talk, office.drafter, **FULL)
     author = browser(office.drafter)
+    author.post("/account/talk-view", data={"view": "list"})  # 리스트 보기
     response = author.post(
         f"/channels/{office.channel.id}/approvals",
         data={"title": "x", "body": "y"},

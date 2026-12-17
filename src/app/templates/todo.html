@@ -59,7 +59,7 @@
   <ul class="list">
     {% for item in task_inbox.owned %}
     <li class="row">
-      <a class="list-link" href="/tasks/{{ item.row.post_id }}">{{ item.row.title }}</a>
+      <a class="list-link" href="/schedule/{{ item.row.post_id }}">{{ item.row.title }}</a>
       <span class="tag{% if item.counted %} blue{% endif %}">{{ task_labels[item.bucket] }}</span>
       <span class="spacer"></span>
       <span class="muted">{{ item.channel.name }}{% if item.row.path %} · {{ item.row.path|join(" › ") }}{% endif %}{% if item.row.due %} · {{ item.row.due }}{% endif %}</span>
@@ -93,7 +93,7 @@
       <a class="list-link" href="/tasks/{{ item.row.post_id }}">{{ item.row.title }}</a>
       {% if item.row.invited and item.row.mine is none %}<span class="tag{% if item.counted %} blue{% endif %}">응답 전</span>{% endif %}
       <span class="spacer"></span>
-      <span class="muted">{{ item.channel.name }}{% if item.row.location %} · {{ item.row.location }}{% endif %}</span>
+      {% if item.row.location %}<span class="muted">{{ item.row.location }}</span>{% endif %}
     </li>
     {% endfor %}
   </ul>

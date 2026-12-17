@@ -47,7 +47,7 @@ from app.models.flow import (
     FlowTask,
 )
 from app.models.mail import MAIL_ROLES, Mail, MailBox, MailReplyTarget
-from app.models.org import Department, DepartmentReceiver, User, UserDepartment
+from app.models.org import TALK_VIEWS, Department, DepartmentReceiver, User, UserDepartment
 from app.models.poll import Poll, PollOption, PollVote, PollVoteHistory
 from app.models.push import PushOutbox, PushPreference, PushSubscription
 from app.models.space import (
@@ -155,6 +155,7 @@ __all__ = [
     "ThreadRead",
     "TaskChange",
     "TaskDigestRun",
+    "TALK_VIEWS",
     "User",
     "UserDepartment",
     "WorkCommand",

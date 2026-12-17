@@ -295,7 +295,10 @@ def test_post_page_shows_single_post_and_redirects_replies(board) -> None:
     post = int(created.text.split('id="post-')[1].split('"')[0])
     reply = signed_in.post(f"/posts/{post}/replies", data={"body": "답글"})
     reply_id = int(reply.text.split('id="post-')[1].split('"')[0])
-    # 소통 채널의 글은 채널 화면에서 쓰레드 창을 열어 보여 준다.
+    # 기본 보기에서는 글 화면을 그대로 보여 준다.
+    assert signed_in.get(f"/posts/{post}").status_code == 200
+    signed_in.post("/account/talk-view", data={"view": "list"})
+    # 리스트 보기에서 소통 채널의 글은 채널 화면에서 쓰레드 창을 열어 보여 준다.
     opened = signed_in.get(f"/posts/{post}")
     assert opened.status_code == 303
     assert opened.headers["location"] == f"/channels/{talk.id}?thread={post}"

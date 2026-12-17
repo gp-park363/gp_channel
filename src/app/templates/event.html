@@ -1,8 +1,8 @@
-{% extends "channel_page.html" %}
+{% extends "schedule_page.html" %}
 {% from "partials/icons.html" import icon %}
-{% block title %}{{ v.post.title }} · 바로채널{% endblock %}
+{% block title %}{{ v.post.title }} · 일정 · 바로채널{% endblock %}
 {% block content %}
-<a class="back" href="{{ back[0] if back else '/channels/%d' % channel.id }}">{{ icon("back") }}{{ back[1] if back else channel.name }}</a>
+<a class="back" href="{{ back[0] }}">{{ icon("back") }}{{ back[1] }}</a>
 <h1 class="task-title">{{ v.post.title }}
   <span class="tag">일정</span>
   {% if doc.is_canceled %}<span class="tag danger">취소</span>{% elif doc.is_over %}<span class="tag">지난 일정</span>{% endif %}

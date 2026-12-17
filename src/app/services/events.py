@@ -1,5 +1,6 @@
-"""할 일·일정 채널의 일정(task_channel.md 8절). 시작·종료, 장소, 참석자, 참석 응답을 다룬다.
+"""개인 일정(task_channel.md 8절). 시작·종료, 장소, 참석자, 참석 응답을 다룬다.
 
+일정은 시스템 그룹의 일정 채널 하나에 모아 두고, 올린 사람과 참석자만 본다.
 일정에는 책임자·담당자가 없다. 작성자가 고치고 취소하며, 지나간 일정은 고칠 수 없다.
 """
 
@@ -8,20 +9,26 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.templating import LOCAL_TZ
-from app.models import EVENT_RESPONSES, Channel, EventAttendee, Post, ScheduleEvent, User
+from app.models import (
+    EVENT_RESPONSES,
+    Channel,
+    EventAttendee,
+    Post,
+    ScheduleEvent,
+    User,
+    WorkspaceGroup,
+)
 from app.services import notify
 from app.services.audit import record_audit
-from app.services.permissions import ChannelAccess
 from app.services.tasks import (
     WEEKDAYS,
     TaskError,
     add_change,
     clean_title,
-    eligible,
     names,
     now,
     people_text,
@@ -30,6 +37,33 @@ from app.services.tasks import (
 MAX_LOCATION = 100
 MAX_ATTENDEES = 100
 MAX_DAYS = 31
+SCHEDULE_NAME = "일정"
+# 일정 그룹과 채널을 처음 만들 때 두 요청이 겹치지 않게 잡는 잠금 번호(메일 7_330_001, 건의 _002)
+CREATE_LOCK = 7_330_004
+
+
+async def find_schedule_channel(session: AsyncSession) -> Channel | None:
+    return await session.scalar(select(Channel).where(Channel.type == "schedule").limit(1))
+
+
+async def schedule_channel(session: AsyncSession, user_id: int) -> Channel:
+    """일정 채널은 하나다. 없으면 처음 올리는 사람이 시스템 그룹과 함께 만든다."""
+    channel = await find_schedule_channel(session)
+    if channel is not None:
+        return channel
+    await session.execute(select(func.pg_advisory_xact_lock(CREATE_LOCK)))
+    channel = await find_schedule_channel(session)
+    if channel is not None:
+        return channel
+    group = WorkspaceGroup(name=SCHEDULE_NAME, created_by=user_id, is_system=True)
+    session.add(group)
+    await session.flush()
+    channel = Channel(
+        group_id=group.id, group=group, type="schedule", name=SCHEDULE_NAME, pin_limit=0
+    )
+    session.add(channel)
+    await session.flush()
+    return channel
 
 
 @dataclass
@@ -139,17 +173,18 @@ def form_values(event: ScheduleEvent) -> dict[str, str]:
     }
 
 
-async def check_attendees(
-    session: AsyncSession, channel: Channel, user_ids: Sequence[int]
-) -> list[int]:
+async def check_attendees(session: AsyncSession, user_ids: Sequence[int]) -> list[int]:
+    """참석자는 활성 사용자 누구나다. 초대하면 그 일정을 볼 수 있다."""
     picked = list(dict.fromkeys(user_ids))
     if len(picked) > MAX_ATTENDEES:
         raise TaskError(f"참석자는 {MAX_ATTENDEES}명까지입니다.")
-    allowed = await eligible(session, channel, picked)
-    if missing := [user_id for user_id in picked if user_id not in allowed]:
+    active = set(
+        await session.scalars(select(User.id).where(User.id.in_(picked), User.status == "active"))
+    )
+    if missing := [user_id for user_id in picked if user_id not in active]:
         found = await names(session, missing)
         raise TaskError(
-            "참석자는 이 채널을 읽을 수 있는 사람이어야 합니다: "
+            "참석자로 넣을 수 없는 사람입니다: "
             + ", ".join(found.get(user_id, str(user_id)) for user_id in missing)
         )
     return picked
@@ -157,7 +192,6 @@ async def check_attendees(
 
 async def create_event(
     session: AsyncSession,
-    channel: Channel,
     author: User,
     *,
     title: str,
@@ -169,7 +203,8 @@ async def create_event(
     title = clean_title(title)
     starts, ends = parse_period(*period)
     place = clean_location(location)
-    picked = await check_attendees(session, channel, attendees)
+    picked = await check_attendees(session, attendees)
+    channel = await schedule_channel(session, author.id)
     post = Post(channel_id=channel.id, author_id=author.id, body_md=body, title=title)
     session.add(post)
     await session.flush()
@@ -215,7 +250,7 @@ async def edit_event(
     title = clean_title(title)
     starts, ends = parse_period(*period)
     place = clean_location(location)
-    picked = await check_attendees(session, doc.channel, attendees)
+    picked = await check_attendees(session, attendees)
     event, post = doc.event, doc.post
     changed: set[int] = set()
     before_text = period_text(event)
@@ -364,23 +399,17 @@ async def build_event_rows(
     ]
 
 
-def visible_events(channel: Channel, access: ChannelAccess, user_id: int):
-    query = (
+def my_events(user_id: int):
+    """내가 올렸거나 초대받은 일정."""
+    invited = select(EventAttendee.post_id).where(EventAttendee.user_id == user_id)
+    return (
         select(ScheduleEvent, Post)
         .join(Post, Post.id == ScheduleEvent.post_id)
-        .where(Post.channel_id == channel.id, Post.deleted_at.is_(None))
+        .where(
+            Post.deleted_at.is_(None),
+            or_(Post.author_id == user_id, ScheduleEvent.post_id.in_(invited)),
+        )
     )
-    if not access.read:
-        query = query.where(Post.author_id == user_id)
-    return query
-
-
-async def event_row(session: AsyncSession, post: Post, user_id: int) -> EventRow | None:
-    event = await session.get(ScheduleEvent, post.id)
-    if event is None:
-        return None
-    (row,) = await build_event_rows(session, [(event, post)], user_id)
-    return row
 
 
 async def attendee_rows(session: AsyncSession, doc: EventDoc) -> list[tuple[str, str]]:

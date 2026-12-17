@@ -20,7 +20,6 @@ from app.services.edoc import badge_count as edoc_badge_count
 from app.services.edoc import stalled as edoc_stalled
 from app.services.edoc import waiting_count as edoc_waiting_count
 from app.services.edoc_views import activity_marker as edoc_activity_marker
-from app.services.events import event_row
 from app.services.flow_views import flow_todo_count, rows_for, stalled_flows
 from app.services.mail import activity_marker as mail_activity_marker
 from app.services.mail import unread_count as mail_unread_count
@@ -219,11 +218,7 @@ async def task_row_messages(
         return [(f"row-{root.id}", REMOVED_HTML)]
     row = await task_row(session, root, user_id)
     if row is None:
-        # 일정은 목록에 없고 달력에만 보인다. 열려 있는 일정 행이 있으면 그 행만 바꾼다.
-        found = await event_row(session, root, user_id)
-        if found is None or (event.kind == "created" and event.post_id == root.id):
-            return []
-        return [(f"row-{root.id}", render_text("partials/event_row.html", row=found))]
+        return []
     created = event.kind == "created" and event.post_id == root.id
     if created and row.path:
         # 하위 할 일은 최상위 목록에 붙이지 않는다. 상위의 진행률은 상위 행이 받는다.

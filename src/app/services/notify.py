@@ -238,8 +238,10 @@ async def decide_digest(session: AsyncSession, row: PushOutbox, user: User) -> D
 
 
 def url_for(kind: str, post_id: int) -> str:
-    if kind.startswith(("task_", "event_")):
+    if kind.startswith("task_"):
         return f"/tasks/{post_id}"
+    if kind.startswith("event_"):
+        return f"/schedule/{post_id}"
     if kind.startswith("approval_"):
         return f"/approvals/{post_id}"
     if kind.startswith("edoc_"):

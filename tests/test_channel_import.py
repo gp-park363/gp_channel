@@ -201,7 +201,7 @@ def test_any_wrong_row_applies_nothing() -> None:
         "채널 시트 5행: 채널 유형은 바꿀 수 없습니다.",
         "채널 시트 6행: 순서는 0~10000 사이의 숫자로 적어 주세요.",
         "채널 시트 6행: 고정 글 수는 0~50 사이의 숫자로 적어 주세요.",
-        "채널 시트 7행: 유형은 소통, 투표, 문서, 결재, 업무, 워크플로우, 할 일·일정 중 "
+        "채널 시트 7행: 유형은 소통, 투표, 문서, 결재, 업무, 워크플로우, 할 일 중 "
         "하나로 적어 주세요.",
         "권한 시트 2행: 없는 채널입니다: 없는 채널",
         "권한 시트 2행: 없는 소속입니다: 영업팀",
@@ -247,7 +247,7 @@ def test_export_covers_managed_groups_and_round_trips() -> None:
         "결재",
         "업무",
         "워크플로우",
-        "할 일·일정",
+        "할 일",
     ]
     assert options(lists[("권한", "A2")]) == ["영업"]
     assert lists[("권한", "B2")] == "'채널'!$B$2:$B$5001"
@@ -266,3 +266,11 @@ def test_export_covers_managed_groups_and_round_trips() -> None:
     ]
     again = upload(signed_in, response.content, mode="check")
     assert "변경 없음 3건" in again.page, again.page
+
+
+def test_old_task_type_name_is_still_accepted() -> None:
+    """예전 이름 "할 일·일정"으로 적은 시트도 할 일 채널로 받는다."""
+    _, _, signed_in = setup()
+    response = upload(signed_in, xlsx([["영업", "팀 할 일", "할 일·일정", "", ""]]))
+    assert "반영했습니다" in response.page, response.page
+    assert channel("팀 할 일").type == "task"

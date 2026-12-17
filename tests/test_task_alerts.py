@@ -12,11 +12,11 @@ from app.services.delivery import todo_count
 from app.services.task_inbox import run_digest
 from tests.conftest import add_department, add_user, browser, join, run
 from tests.test_alerts import deliver, device_of, execute, opened, queued, service  # noqa: F401
+from tests.test_schedule import make_event
 from tests.test_tasks import (
     act,
     create,
     created_id,
-    make_event,
     setup_channel,
     status_of,
     sub,
@@ -86,7 +86,7 @@ def test_task_alert_payload_has_only_kind_and_channel(service):  # noqa: F811
 def test_event_invite_change_and_cancel_alerts():
     channel, _, lead, kim, lee, _, _ = setup_channel()
     page = browser(lead)
-    post_id = created_id(make_event(page, channel, attendees=[kim]))
+    post_id = created_id(make_event(page, attendees=[kim]))
     assert kinds(kim) == ["event_invited"]
     clear_outbox()
     page.post(
@@ -141,7 +141,6 @@ def test_todo_shows_upcoming_events_and_counts_unanswered_today():
     post_id = created_id(
         make_event(
             page,
-            channel,
             title="오늘 회의",
             attendees=[kim],
             start_date=today,
@@ -223,7 +222,7 @@ def test_digest_message_counts_and_skips_when_nothing_left(service, monkeypatch)
     create(page, channel, title="지난", owner=lead, assignees=[kim], due_date="2030-12-01")
     create(page, channel, title="오늘", owner=lead, assignees=[kim], due_date="2030-12-02")
     create(page, channel, title="내일", owner=lead, assignees=[kim], due_date="2030-12-03")
-    make_event(page, channel, title="오늘 회의", attendees=[kim], start_date="2030-12-02")
+    make_event(page, title="오늘 회의", attendees=[kim], start_date="2030-12-02")
     clear_outbox()
     morning = at_local(8, 0)
     monkeypatch.setattr(notify, "datetime", _Frozen(morning))

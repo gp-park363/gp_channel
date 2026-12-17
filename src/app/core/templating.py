@@ -7,7 +7,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.core.config import get_settings
 from app.core.security import csrf_token
-from app.models import CHANNEL_TYPES
+from app.models import CHANNEL_TYPES, TALK_VIEWS
 from app.services import push
 from app.services.admin import is_system_admin
 
@@ -41,6 +41,7 @@ templates.env.filters["time"] = format_time
 templates.env.filters["date"] = format_date
 templates.env.filters["filesize"] = format_size
 templates.env.globals["CHANNEL_TYPES"] = CHANNEL_TYPES
+templates.env.globals["TALK_VIEWS"] = TALK_VIEWS
 templates.env.globals["csrf_token"] = csrf_token
 templates.env.globals["asset"] = asset
 templates.env.globals["is_system_admin"] = is_system_admin

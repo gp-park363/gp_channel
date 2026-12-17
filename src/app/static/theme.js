@@ -18,6 +18,11 @@
     const picked = choice();
     const dark = picked === "dark" || (picked === "system" && media.matches);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
+      const label = dark ? "밝은 화면으로 바꾸기" : "어두운 화면으로 바꾸기";
+      button.setAttribute("aria-label", label);
+      button.title = label;
+    });
     document.querySelectorAll("[data-theme-choice]").forEach((button) => {
       const on = button.dataset.themeChoice === picked;
       button.classList.toggle("mine", on);
@@ -42,6 +47,9 @@
   document.addEventListener("DOMContentLoaded", apply);
   document.addEventListener("htmx:load", apply);
   document.addEventListener("click", (event) => {
+    const toggle = event.target.closest && event.target.closest("[data-theme-toggle]");
+    // 오른쪽 위 단추는 지금 보이는 것과 반대 모드로 바꾼다.
+    if (toggle) set(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     const button = event.target.closest && event.target.closest("[data-theme-choice]");
     if (button) set(button.dataset.themeChoice);
   });

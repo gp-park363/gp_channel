@@ -109,6 +109,7 @@ def test_reply_event_requires_reply_read(space) -> None:
 
     full = add_user("full")
     grant(channel, full, **FULL)
+    browser(full).post("/account/talk-view", data={"view": "list"})  # 리스트 보기
     messages = dict(deliver("created", channel, child, owner, full))
     assert "답글비밀" in messages[f"thread-{parent}"]
     # 소통 채널의 원글은 목록에 요약 행으로 있으므로 행을 받는다.

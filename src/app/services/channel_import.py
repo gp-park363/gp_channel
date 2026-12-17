@@ -40,6 +40,8 @@ from app.services.spreadsheet import Choice, Row, SheetSpec, build_workbook
 CHANNEL_SHEET = "채널"
 GRANT_SHEET = "권한"
 CHANNEL_COLUMNS = ("그룹", "채널", "유형", "순서", "고정 글 수")
+# 바뀌기 전의 유형 이름(2026-12-17 "할 일·일정"을 "할 일"로).
+OLD_TYPE_NAMES = {"할 일·일정": "task"}
 PERMISSION_COLUMNS = dict(zip(("읽기", "쓰기", "답글 읽기", "답글 쓰기"), PERMISSIONS, strict=True))
 GRANT_COLUMNS = ("그룹", "채널", "대상", *PERMISSION_COLUMNS)
 CHANNEL_SPECS = {
@@ -92,6 +94,8 @@ class Scope:
     ) -> None:
         # 새로 만들 수 있는 유형의 이름과 값.
         self.types = {label: key for key, label in types.items()}
+        # 예전 이름으로 적은 시트도 받는다. 안내 문구에는 지금 이름만 보인다.
+        self.aliases = {old: key for old, key in OLD_TYPE_NAMES.items() if key in types}
         self.groups: dict[str, list[WorkspaceGroup]] = {}
         for group in groups:
             self.groups.setdefault(group.name, []).append(group)
@@ -143,6 +147,8 @@ def _check_channels(
         if not name or len(name) > NAME_MAX:
             problems.append(f"채널 이름은 1~{NAME_MAX}자로 적어 주세요.")
         label = row.get("유형")
+        if label in scope.aliases:
+            label = CHANNEL_TYPES[scope.aliases[label]]
         if label and label not in scope.types:
             problems.append(f"유형은 {', '.join(scope.types)} 중 하나로 적어 주세요.")
         order, order_ok = _number(row.get("순서"), ORDER_MAX)

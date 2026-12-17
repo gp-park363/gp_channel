@@ -357,7 +357,7 @@ def test_authoring_pages_have_preview_toggle(kind: str, path: str) -> None:
     # 미리보기는 처음에는 닫혀 있고 단추로 열고 닫는다.
     assert page.count("data-preview-toggle") == 1
     assert 'id="editor-body-preview" class="editor-preview"' in page
-    assert 'data-preview-pane hidden' in page
+    assert "data-preview-pane hidden" in page
     assert 'id="editor-body" name="body"' in page
     assert page.count('class="md-toolbar"') == 1
 
@@ -426,12 +426,39 @@ def test_type_order_is_per_group_and_shapes_sidebar() -> None:
     assert outsider.post(url, data={"type": "doc", "direction": "down"}).status_code == 403
 
 
-# 소통 채널: 목록은 요약 행, 글 전체는 쓰레드 창 맨 위
+# 소통 채널: 기본은 글 카드, 리스트로 바꾸면 목록은 요약 행, 글 전체는 쓰레드 창 맨 위
+
+
+def as_list(signed_in) -> None:
+    assert signed_in.post("/account/talk-view", data={"view": "list"}).status_code == 200
+
+
+def test_talk_view_defaults_to_card_and_switches_per_user(space) -> None:
+    owner, channel = space
+    other = add_user("other")
+    grant(channel, other, **FULL)
+    mine, theirs = browser(owner), browser(other)
+    write(mine, channel, "보기 방식 확인")
+    page = mine.get(f"/channels/{channel.id}").text
+    assert 'class="talk-view"' in page and 'class="post-row' not in page
+    assert "compact-timeline" not in page
+
+    switched = mine.post("/account/talk-view", data={"view": "list"})
+    assert switched.headers.get("HX-Refresh") == "true"
+    page = mine.get(f"/channels/{channel.id}").text
+    assert 'class="post-row' in page and "compact-timeline" in page
+    # 다른 사람의 보기 방식은 그대로다.
+    assert 'class="post-row' not in theirs.get(f"/channels/{channel.id}").text
+
+    assert mine.post("/account/talk-view", data={"view": "card"}).status_code == 200
+    assert 'class="post-row' not in mine.get(f"/channels/{channel.id}").text
+    assert mine.post("/account/talk-view", data={"view": "nope"}).status_code == 400
 
 
 def test_talk_list_shows_rows_and_thread_shows_full_post(space) -> None:
     owner, channel = space
     signed_in = browser(owner)
+    as_list(signed_in)
     post = write(signed_in, channel, "**첫 줄** 요약\n\n둘째 문단")
     reply(signed_in, post)
     page = signed_in.get(f"/channels/{channel.id}").text
@@ -448,6 +475,7 @@ def test_talk_list_shows_rows_and_thread_shows_full_post(space) -> None:
 def test_talk_root_actions_return_thread_card(space) -> None:
     owner, channel = space
     signed_in = browser(owner)
+    as_list(signed_in)
     post = write(signed_in, channel)
     reacted = signed_in.post(f"/posts/{post}/reactions", data={"emoji": "👍"}).text
     assert "thread-card" in reacted and f'id="post-{post}"' not in reacted
@@ -460,7 +488,9 @@ def test_talk_root_event_sends_row_to_list_and_card_to_thread(space) -> None:
     from app.services.realtime import Event
 
     owner, channel = space
-    post = write(browser(owner), channel)
+    signed_in = browser(owner)
+    as_list(signed_in)
+    post = write(signed_in, channel)
     messages = dict(run(messages_for(Event("updated", channel.id, post, owner.id), owner.id)))
     assert 'class="post-row' in messages[f"post-{post}"]
     assert "thread-card" in messages[f"root-{post}"]

@@ -79,12 +79,13 @@ def not_found() -> HTTPException:
 
 
 def reject_mail(channel: Channel) -> None:
-    """메일, 건의, 결재는 전용 화면에서만 답하고 고친다.
+    """메일, 건의, 결재는 전용 화면에서만 답하고 고친다. 일정은 쓰레드만 함께 쓴다.
 
     일반 글 경로의 쓰레드, 수정, 삭제, 반응은 막는다.
     """
     label = SYSTEM_CHANNEL_TYPES.get(channel.type)
-    if label is not None:
+    # 개인 일정의 쓰레드는 일반 글 경로를 그대로 쓴다. 볼 사람은 post_access가 정한다.
+    if label is not None and channel.type != "schedule":
         raise HTTPException(status.HTTP_409_CONFLICT, f"{label} 화면에서 다룹니다.")
 
 

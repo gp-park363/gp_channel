@@ -28,6 +28,7 @@
 {% endif %}
 <section class="section menu">
   <header class="menu-head"><h2>바로채널</h2></header>
+  <a class="menu-row" href="/schedule"><span class="menu-icon">{{ icon("schedule") }}</span><span class="menu-text"><strong>일정</strong><small>내 일정과 할 일을 달력으로, 일정 추가</small></span>{{ icon("chevron") }}</a>
   <a class="menu-row" href="/edoc"><span class="menu-icon">{{ icon("edoc") }}</span><span class="menu-text"><strong>결재</strong><small>기안과 결재, 결재함</small></span><b class="menu-count js-edoc-count" hidden></b>{{ icon("chevron") }}</a>
   {% if is_edoc_manager %}<a class="menu-row" href="/admin/edoc-forms"><span class="menu-icon">{{ icon("settings") }}</span><span class="menu-text"><strong>결재 양식</strong><small>양식 만들기와 고치기, 멈춘 결재</small></span>{{ icon("chevron") }}</a>{% endif %}
   <a class="menu-row" href="/suggest"><span class="menu-icon">{{ icon("suggest") }}</span><span class="menu-text"><strong>시스템 건의</strong><small>불편한 점, 바라는 점 남기기</small></span><b class="menu-count js-suggest-count" hidden></b>{{ icon("chevron") }}</a>
