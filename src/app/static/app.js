@@ -597,6 +597,15 @@
       const link = badge.closest("a[data-channel]");
       if (link) link.classList.toggle("has-unread", count > 0);
     });
+    // 새 글이 없고 쓰레드에 새 답글만 있는 채널은 점을 보인다. 답글은 쓰레드를 열어야 읽은 것이 되므로
+    // 보고 있는 채널에도 띄운다.
+    const replies = data.replies || {};
+    document.querySelectorAll("[data-replies]").forEach((dot) => {
+      const id = dot.dataset.replies;
+      if (!(id in replies)) return;
+      const posts = id === currentId ? 0 : data.channels[id] || 0;
+      dot.hidden = posts > 0 || replies[id] === 0;
+    });
     document.querySelectorAll("[data-unread-group]").forEach((dot) => {
       const id = dot.dataset.unreadGroup;
       if (id in data.groups) dot.hidden = data.groups[id] === 0;

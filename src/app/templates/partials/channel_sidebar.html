@@ -20,7 +20,7 @@
         <ul>
           {% for row in rows %}
           {% set count = current_group.unread.get(row.id, 0) %}
-          <li><a href="/channels/{{ row.id }}" data-channel="{{ row.id }}" class="{% if count %}has-unread{% endif %}"{% if row.id == channel.id %} aria-current="page"{% endif %}><span class="channel-name"># {{ row.name }}</span>{{ unread_badge(count, row.id) }}</a></li>
+          <li><a href="/channels/{{ row.id }}" data-channel="{{ row.id }}" class="{% if count %}has-unread{% endif %}"{% if row.id == channel.id %} aria-current="page"{% endif %}><span class="channel-name"># {{ row.name }}</span>{{ unread_badge(count, row.id, current_group.replies.get(row.id, 0)) }}</a></li>
           {% endfor %}
         </ul>
       </section>

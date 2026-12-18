@@ -14,7 +14,7 @@
   <a class="menu-row" href="/channels/{{ channel.id }}">
     <span class="menu-icon {{ channel.type }}">{{ icon(channel.type) }}</span>
     <span class="menu-text"><strong>{{ channel.name }}</strong><small>{{ CHANNEL_TYPES[channel.type] }}</small></span>
-    {{ unread_badge(item.unread.get(channel.id, 0), channel.id) }}
+    {{ unread_badge(item.unread.get(channel.id, 0), channel.id, item.replies.get(channel.id, 0)) }}
     {{ icon("chevron") }}
   </a>
   {% else %}

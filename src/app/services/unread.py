@@ -1,4 +1,4 @@
-"""채널별 새 글 개수. 채널의 글만 세고 답글은 세지 않는다.
+"""채널별 새 글 개수. 채널의 글만 세고 답글은 세지 않는다(새 답글은 thread_reads가 센다).
 
 소통·문서·투표·업무·할 일 채널만 센다. 결재는 내 할 일에 처리할 건이 따로 나온다.
 읽기 권한이 없는 채널(쓰기만 되는 건의함 등)은 남의 글이 있다는 사실이 새지 않도록 세지 않는다.
@@ -48,15 +48,20 @@ async def ensure_marks(user_id: int, channel_ids: Iterable[int]) -> None:
         missing = wanted - known
         if not missing:
             return
-        latest = dict(
-            (
-                await session.execute(
-                    select(Post.channel_id, func.max(Post.id))
-                    .where(Post.channel_id.in_(missing), Post.parent_post_id.is_(None))
-                    .group_by(Post.channel_id)
-                )
-            ).all()
-        )
+        latest: dict[int, int] = {}
+        newest: dict[int, int] = {}
+        # 채널의 마지막 글 번호와, 답글까지 넣은 마지막 번호(thread_reads의 출발점)
+        for channel_id, top, every in await session.execute(
+            select(
+                Post.channel_id,
+                func.max(Post.id).filter(Post.parent_post_id.is_(None)),
+                func.max(Post.id),
+            )
+            .where(Post.channel_id.in_(missing))
+            .group_by(Post.channel_id)
+        ):
+            latest[channel_id] = top or 0
+            newest[channel_id] = every or 0
         await session.execute(
             insert(ChannelRead)
             .values(
@@ -65,6 +70,7 @@ async def ensure_marks(user_id: int, channel_ids: Iterable[int]) -> None:
                         "user_id": user_id,
                         "channel_id": channel_id,
                         "last_post_id": latest.get(channel_id, 0),
+                        "first_seen_post_id": newest.get(channel_id, 0),
                     }
                     for channel_id in sorted(missing)
                 ]

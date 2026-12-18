@@ -261,7 +261,9 @@ async def thread(post_id: int, session: SessionDep, authz: AuthzDep) -> HTMLResp
     replies = list(replies)
     if channel.type in TRACKED_TYPES:
         # 할 일·소통 목록의 새 답글 수는 쓰레드를 연 때까지 본 것으로 친다.
+        # 채널 목록의 새 답글 점도 지워지도록 개수 연결을 깨운다.
         await mark_read(session, authz.user.id, post.id)
+        await publish_counts(session, [authz.user.id])
         await session.commit()
     (root,) = await build_views(session, [post], authz, channel, access)
     views = await build_views(session, replies, authz, channel, access, post)
@@ -329,6 +331,7 @@ async def read_thread(post_id: int, session: SessionDep, authz: AuthzDep) -> Res
     tracked = parent is None and channel.type in TRACKED_TYPES
     if tracked and can_view_replies(access, post, authz.user.id):
         await mark_read(session, authz.user.id, post.id)
+        await publish_counts(session, [authz.user.id])
         await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

@@ -120,6 +120,9 @@ class ChannelRead(Base):
 
     처음 채널 목록에 보일 때 그때의 마지막 글 번호로 만든다.
     그래야 예전 글이 한꺼번에 새 글로 뜨지 않는다.
+    first_seen_post_id는 그때 채널에 있던 답글까지 넣은 마지막 번호다. 움직이지 않는다.
+    한 번도 열지 않은 쓰레드는 이 번호까지 본 것으로 쳐서, 나중에 들어온 사람에게
+    예전 답글이 새 답글로 뜨지 않게 한다(thread_reads).
     """
 
     __tablename__ = "channel_read"
@@ -127,6 +130,9 @@ class ChannelRead(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), primary_key=True)
     channel_id: Mapped[int] = mapped_column(ForeignKey("channel.id"), primary_key=True)
     last_post_id: Mapped[int] = mapped_column(Integer, default=0)
+    first_seen_post_id: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0")
+    )
 
 
 class ThreadRead(Base):

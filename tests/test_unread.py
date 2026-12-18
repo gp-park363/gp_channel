@@ -180,3 +180,88 @@ def test_unread_event_carries_only_numbers() -> None:
     assert unread.startswith("event: unread\n") and "비밀내용" not in unread
     data = unread.split("data: ", 1)[1].strip()
     assert re.fullmatch(r'[{}":, 0-9a-z]+', data), data
+
+
+# 쓰레드의 새 답글. 새 글이 없으면 채널 옆에 숫자 대신 점을 보인다(thread_reads).
+
+
+def reply_dot(page: str, channel_id: int) -> bool:
+    """새 답글 점이 보이는가."""
+    found = re.search(rf'<i class="reply-dot" data-replies="{channel_id}"[^>]*>', page)
+    assert found, f"{channel_id} 채널의 새 답글 자리가 없습니다."
+    return "hidden" not in found.group(0)
+
+
+def reply(signed_in, post: int, body="답글") -> int:
+    response = signed_in.post(f"/posts/{post}/replies", data={"body": body})
+    assert response.status_code == 200, response.text
+    return post_id(response)
+
+
+def test_new_reply_shows_dot_until_thread_is_opened() -> None:
+    owner, reader, group, talk, other = setup()
+    viewer = browser(reader)
+    mine = write(viewer, talk, "내 글")
+    viewer.get(f"/channels/{talk.id}")  # 내 글까지 읽은 상태
+    reply(browser(owner), mine)
+    page = viewer.get(f"/channels/{other.id}").text
+    assert badge(page, talk.id) is None
+    assert reply_dot(page, talk.id)
+    assert f'class="rail-dot" data-unread-group="{group.id}"><span' in page
+    # 채널을 여는 것만으로는 답글을 읽은 것이 아니다.
+    assert reply_dot(viewer.get(f"/channels/{talk.id}").text, talk.id)
+    assert viewer.get(f"/posts/{mine}/thread").status_code == 200
+    assert not reply_dot(viewer.get(f"/channels/{other.id}").text, talk.id)
+
+
+def test_new_post_number_hides_reply_dot() -> None:
+    owner, reader, _, talk, other = setup()
+    viewer = browser(reader)
+    viewer.get("/")
+    author = browser(owner)
+    first = write(author, talk)
+    reply(author, first)
+    page = viewer.get(f"/channels/{other.id}").text
+    assert badge(page, talk.id) == "1"
+    assert not reply_dot(page, talk.id)
+    state = run(count_state(reader.id))
+    assert state.unread["replies"] == {str(talk.id): 1, str(other.id): 0}
+
+
+def test_own_and_deleted_replies_are_not_new() -> None:
+    owner, reader, _, talk, other = setup()
+    viewer = browser(reader)
+    first = write(viewer, talk)
+    viewer.get(f"/channels/{talk.id}")
+    reply(viewer, first, "내 답글")
+    author = browser(owner)
+    reply_id = reply(author, first, "지울 답글")
+    assert run(count_state(reader.id)).unread["replies"][str(talk.id)] == 1
+    assert author.post(f"/posts/{reply_id}/delete").status_code == 200
+    assert not reply_dot(viewer.get(f"/channels/{other.id}").text, talk.id)
+
+
+def test_replies_before_first_visit_are_not_new() -> None:
+    owner, _, _, talk, other = setup()
+    author = browser(owner)
+    first = write(author, talk)
+    reply(author, first)
+    late = add_user("late")
+    for channel in (talk, other):
+        grant(channel, late, **FULL)
+    page = browser(late).get(f"/channels/{other.id}").text
+    assert not reply_dot(page, talk.id)
+
+
+def test_reply_dot_needs_reply_read() -> None:
+    owner, _, _, talk, other = setup()
+    plain = add_user("plain")
+    grant(talk, plain, read="allow", reply_read="deny")
+    grant(other, plain, **FULL)
+    viewer = browser(plain)
+    viewer.get("/")
+    author = browser(owner)
+    first = write(author, talk)
+    viewer.get(f"/channels/{talk.id}")
+    reply(author, first)
+    assert not reply_dot(viewer.get(f"/channels/{other.id}").text, talk.id)

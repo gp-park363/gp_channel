@@ -1,4 +1,6 @@
-{# 새 글 수 표시. 실시간으로 바뀌므로 0이어도 자리를 두고 숨긴다. #}
-{% macro unread_badge(count, channel_id) -%}
+{# 새 글 수 표시. 실시간으로 바뀌므로 0이어도 자리를 두고 숨긴다.
+   새 글이 없고 쓰레드에 새 답글만 있으면 숫자 대신 점(reply-dot)을 보인다. #}
+{% macro unread_badge(count, channel_id, replies=0) -%}
 <b class="unread-badge" data-unread="{{ channel_id }}"{% if not count %} hidden{% endif %}><span class="sr-only">새 글 </span><span class="unread-number">{{ "99+" if count > 99 else count }}</span></b>
+<i class="reply-dot" data-replies="{{ channel_id }}" title="새 답글"{% if count or not replies %} hidden{% endif %}><span class="sr-only">새 답글 있음</span></i>
 {%- endmacro %}

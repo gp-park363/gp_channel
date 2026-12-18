@@ -502,10 +502,12 @@ button.danger:hover { background: var(--danger-press); }
 .sr-only { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
 .unread-badge { background: var(--accent); border-radius: 999px; color: var(--on-accent); flex: none; font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 700; line-height: 18px; min-width: 18px; padding: 0 6px; text-align: center; }
 .unread-badge[hidden] { display: none; }
+.reply-dot { background: var(--accent); border-radius: 50%; flex: none; height: 8px; margin: 0 5px; width: 8px; }
+.reply-dot[hidden] { display: none; }
 .sidebar li a { align-items: center; display: flex; gap: 8px; }
 .sidebar li a .channel-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar li a.has-unread { color: var(--text); font-weight: 700; }
-.menu-row .unread-badge { margin-left: auto; }
+.menu-row .unread-badge, .menu-row .reply-dot { margin-left: auto; }
 .rail-item { position: relative; }
 .rail-dot { background: var(--danger); border: 2px solid var(--surface); border-radius: 50%; height: 12px; position: absolute; right: 5px; top: 5px; width: 12px; }
 .rail-dot[hidden] { display: none; }
